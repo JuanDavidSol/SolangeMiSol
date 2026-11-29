@@ -386,7 +386,70 @@
     h('label',{},v3BufferOption,' Esperar dos fragmentos antes de hablar (opcional; aumenta la espera inicial).'),
     h('div',{class:'as-fish-actions'},cloudClose),voiceTransferPanel,fishPanel);
   savedReplyPanel.querySelector('summary').textContent='Audios para descargar';
-  const cloudPanel=h('div',{},cloudLogin,cloudStatus,voiceOwner);
+  // Independent temporary sample test. No change to the active profile, R2 or localStorage.
+  let trialRef='',trialName='',trialTicket=0,trialController=null,trialURL=null;
+  const trialFile=h('input',{type:'file',accept:'audio/*,.wav,.mp3,.ogg,.m4a,.flac,.webm','aria-label':'Grabación de prueba'});
+  const trialConsent=h('input',{type:'checkbox'});
+  const trialStatus=h('p',{role:'status','aria-live':'polite'},'Selecciona una grabación para probar.');
+  const trialOriginal=h('audio',{controls:'controls',preload:'metadata'});
+  const trialOutput=h('audio',{controls:'controls',preload:'none'});
+  trialOriginal.hidden=trialOutput.hidden=true;
+  const trialRun=h('button',{type:'button',onclick:()=>runTrial()},'Generar prueba V3');
+  const trialCancel=h('button',{type:'button',onclick:()=>resetTrial(false)},'Cancelar prueba');
+  trialCancel.hidden=true;trialRun.disabled=true;
+  function refreshTrial(){trialRun.disabled=!trialRef||!trialConsent.checked||!!trialController;trialCancel.hidden=!trialController;}
+  function clearTrialAudio(){trialOutput.pause();trialOutput.removeAttribute('src');trialOutput.load();trialOutput.hidden=true;if(trialURL)URL.revokeObjectURL(trialURL);trialURL=null;}
+  function resetTrial(clear){
+    ++trialTicket;if(trialController)trialController.abort();trialController=null;clearTrialAudio();
+    if(clear){trialRef='';trialName='';trialOriginal.pause();trialOriginal.removeAttribute('src');trialOriginal.load();trialOriginal.hidden=true;trialConsent.checked=false;trialFile.value='';}
+    trialStatus.textContent=trialRef?'Prueba cancelada. Grabación: '+trialName:'Selecciona una grabación para probar.';
+    refreshTrial();
+  }
+  trialFile.addEventListener('change',()=>{
+    const file=trialFile.files?.[0];resetTrial(false);trialRef='';trialName='';trialConsent.checked=false;
+    trialOriginal.pause();trialOriginal.removeAttribute('src');trialOriginal.load();trialOriginal.hidden=true;refreshTrial();
+    if(!file)return;
+    if(file.size>3000000||!file.size||!/\.(wav|mp3|ogg|m4a|flac|webm)$/i.test(file.name)){trialStatus.textContent='Selecciona un audio WAV, MP3 u OGG de menos de 3 MB.';return;}
+    const ticket=++trialTicket,reader=new FileReader();
+    reader.onload=()=>{
+      if(ticket!==trialTicket)return;
+      let data=String(reader.result||'');
+      if(!data.startsWith('data:audio/')){
+        const mime={wav:'audio/wav',mp3:'audio/mpeg',ogg:'audio/ogg',m4a:'audio/mp4',flac:'audio/flac',webm:'audio/webm'}[file.name.split('.').pop().toLowerCase()];
+        if(!mime||!/^data:[^,]*;base64,/.test(data)){trialStatus.textContent='No se reconoce el formato del audio.';return;}
+        data=data.replace(/^data:[^,]*;base64,/,'data:'+mime+';base64,');
+      }
+      trialRef=data;trialName=file.name;trialOriginal.src=data;trialOriginal.hidden=false;
+      trialStatus.textContent='Grabación: '+trialName+'. Marca la autorización para generar una prueba.';
+      refreshTrial();
+    };
+    reader.onerror=()=>{if(ticket===trialTicket)trialStatus.textContent='No se pudo leer el archivo.';};
+    reader.readAsDataURL(file);
+  });
+  trialConsent.addEventListener('change',()=>{if(!trialConsent.checked&&trialController)resetTrial(false);refreshTrial();});
+  async function runTrial(){
+    if(!trialRef||!trialConsent.checked||trialController)return;
+    if(speechState||busy||voiceConversation){trialStatus.textContent='Finaliza la respuesta o conversación actual antes de probar.';return;}
+    clearTrialAudio();trialOriginal.pause();
+    const controller=new AbortController(),ticket=++trialTicket,name=trialName;
+    trialController=controller;refreshTrial();
+    trialStatus.textContent='Generando con VoxCPM2 V3 · '+name+'…';
+    const timer=setTimeout(()=>controller.abort(),180000);
+    try{
+      const audio=await v3Generate({ref:trialRef,fish:null},'Hola. Esta es una prueba de voz. Hoy tenemos un buen día para aprender algo nuevo.',controller.signal);
+      if(ticket!==trialTicket||controller.signal.aborted)return;
+      trialURL=URL.createObjectURL(audio);trialOutput.src=trialURL;trialOutput.hidden=false;
+      trialStatus.textContent='Prueba lista · '+name+'. Escucha el resultado de abajo. Tu perfil activo sigue intacto.';
+    }catch(e){
+      if(ticket===trialTicket)trialStatus.textContent='No se pudo generar: '+(controller.signal.aborted?'tiempo de espera agotado':String(e.message||'error de conexión').slice(0,130))+'. No se cambió la voz activa.';
+    }finally{clearTimeout(timer);if(trialController===controller){trialController=null;refreshTrial();}}
+  }
+  const trialPanel=h('details',{class:'as-fish'},h('summary',{},'Probar otra grabación (sin guardar)'),
+    h('p',{},'Compara una muestra temporal con la voz actual. No sustituye la grabación de R2.'),
+    trialFile,trialOriginal,h('label',{},trialConsent,' Autorizo enviar esta muestra y la frase de prueba a VoxCPM2. Es mi voz o tengo permiso expreso. No contiene información privada.'),
+    h('div',{class:'as-fish-actions'},trialRun,trialCancel),trialStatus,trialOutput);
+  trialPanel.addEventListener('toggle',()=>{if(!trialPanel.open)resetTrial(true);});
+  const cloudPanel=h('div',{},cloudLogin,cloudStatus,trialPanel,voiceOwner);
   v3Panel.append(cloudPanel,savedReplyPanel,advancedVoice);fishRefresh();
   let cloudBusy=false;
   function forgetCloudVoice(){
