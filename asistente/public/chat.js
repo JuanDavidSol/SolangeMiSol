@@ -360,6 +360,9 @@
   const cloudConsent=h('input',{type:'checkbox'});
   const cloudAdmin=h('input',{type:'password',autocomplete:'off',maxlength:'256',placeholder:'Contraseña de administrador','aria-label':'Contraseña de administrador de voz'});
   const cloudShareConsent=h('input',{type:'checkbox'});
+  const cloudName=h('input',{type:'text',maxlength:'120',placeholder:'Nuevo nombre de la grabación',autocomplete:'off','aria-label':'Nuevo nombre de la grabación privada'});
+  cloudName.style.cssText='width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;margin:6px 0';
+  const cloudRename=h('button',{type:'button',onclick:()=>cloudAction('rename')},'Renombrar voz guardada');
   const cloudStatus=h('p',{role:'status','aria-live':'polite'});
   const cloudOpen=h('button',{type:'button',onclick:()=>cloudAction('login')},'Activar mi voz');
   const cloudClose=h('button',{type:'button',onclick:()=>cloudAction('logout')},'Desactivar en este dispositivo');
@@ -372,7 +375,9 @@
     localVoiceControls,
     h('p',{},'2. Confirma el guardado privado.'),
     cloudAdmin,h('label',{},cloudShareConsent,' Es mi voz o tengo permiso expreso para compartirla, con las autorizaciones necesarias. La persona autorizada podría copiarla.'),
-    h('div',{class:'as-fish-actions'},cloudSave,cloudDelete));
+    h('div',{class:'as-fish-actions'},cloudSave,cloudDelete),
+    h('p',{},'Cambiar solo el nombre en R2 (usa la contraseña de administrador de arriba; no hace falta subir otro audio).'),cloudName,
+    h('div',{class:'as-fish-actions'},cloudRename));
   let v3Buffered=false;
   try{v3Buffered=localStorage.getItem('snoopy-v3-two-part-buffer')==='1'}catch{}
   const v3BufferOption=h('input',{type:'checkbox'});v3BufferOption.checked=v3Buffered;
@@ -399,6 +404,7 @@
     if(typeof profile.ref!=='string'||profile.ref.length>4100000||!profile.ref.startsWith('data:audio/'))throw Error('Perfil de voz no válido.');
     stopVoice();fishDeactivate();v3CloudLoaded=true;v3Ref=profile.ref;v3Name=typeof profile.name==='string'&&profile.name.trim()?profile.name.slice(0,120):'Grabación privada sin nombre';v3Allowed=true;v3Consent.checked=true;
     try{localStorage.removeItem(V3_KEY);localStorage.setItem(CLOUD_VOICE_KEY,'1')}catch{}
+    cloudName.value=v3Name;
     v3Refresh();cloudStatus.textContent='Voz privada V3 activa en este dispositivo.';
     if(voiceConversation&&!busy)resumeVoiceConversation();
   }
@@ -408,7 +414,7 @@
   }
   async function cloudAction(action){
     if(cloudBusy)return;cloudBusy=true;let secret='';
-    for(const el of [cloudOpen,cloudClose,cloudSave,cloudDelete])el.disabled=true;
+    for(const el of [cloudOpen,cloudClose,cloudSave,cloudDelete,cloudRename])el.disabled=true;
     try{
       if(action==='login'){
         if(!cloudConsent.checked)throw Error('Confirma el uso de VoxCPM2.');
@@ -425,6 +431,14 @@
         if(!confirm('¿Guardar esta referencia en R2? Sustituirá el perfil compartido anterior, si existe.'))return;
         await cloudApi('profile','PUT',{admin:secret,ref:v3Ref,name:v3Name,consent:true});
         cloudStatus.textContent='Voz guardada. En el otro dispositivo, abre Mi voz e introduce la clave de voz.';voiceOwner.open=false;
+      }else if(action==='rename'){
+        secret=cloudAdmin.value;if(!secret)throw Error('Introduce tu contraseña de administrador.');
+        const name=cloudName.value.trim();if(!name||name.length>120)throw Error('Escribe un nombre de hasta 120 caracteres.');
+        const updated=await cloudApi('profile','PATCH',{admin:secret,name});
+        if(v3CloudLoaded){v3Name=updated.name;v3Refresh();}
+        cloudName.value=updated.name;
+        cloudStatus.textContent='Nombre guardado: '+updated.name+'. La grabación no ha cambiado.';
+        voiceOwner.open=false;
       }else if(action==='delete'){
         secret=cloudAdmin.value;if(!secret)throw Error('Introduce tu contraseña de administrador.');
         if(!confirm('¿Retirar la voz de R2? No se eliminarán las copias que ya se hayan descargado.'))return;
@@ -432,7 +446,7 @@
         cloudStatus.textContent='Perfil retirado de R2. Las copias previas no se eliminan.';
       }
     }catch(e){cloudStatus.textContent=e.message}
-    finally{secret='';cloudPass.value='';cloudAdmin.value='';cloudShareConsent.checked=false;cloudBusy=false;for(const el of [cloudOpen,cloudClose,cloudSave,cloudDelete])el.disabled=false}
+    finally{secret='';cloudPass.value='';cloudAdmin.value='';cloudShareConsent.checked=false;cloudBusy=false;for(const el of [cloudOpen,cloudClose,cloudSave,cloudDelete,cloudRename])el.disabled=false}
   }
   let transferBusy=false,lastReplyBlob=null,lastReplyURL=null,replyAssembly=0;
   const transferAAD=new TextEncoder().encode('Snoopy:private-voice-transfer:v1');
@@ -522,7 +536,7 @@
     }catch(_){v3Label.textContent+=' · No se pudo guardar; vuelve a cargarla al recargar la página.';}
   }
   function v3Refresh(){
-    voiceSummary.textContent='🎙 Mi voz · '+(fishOn?'Fish Audio':v3CloudLoaded&&v3Allowed?'Activa desde R2':v3Allowed&&v3Ref?'Activa en este navegador':'Activar');
+    voiceSummary.textContent='🎙 Mi voz · '+(fishOn?'Fish Audio':v3CloudLoaded&&v3Allowed?'Activa desde R2 · '+v3Name:v3Allowed&&v3Ref?'Activa en este navegador':'Activar');
     cloudLogin.hidden=Boolean(v3CloudLoaded&&v3Allowed&&!fishOn);
     v3Label.textContent=v3Ref?v3Name+(fishOn?' · Fish Audio V4 activo':v3Allowed?' · VoxCPM2 V3 activo':' · Pendiente de autorización'):'Sin audio seleccionado.';
     if(v3Ref){if(v3Preview.getAttribute('src')!==v3Ref)v3Preview.src=v3Ref;v3Preview.hidden=false;}

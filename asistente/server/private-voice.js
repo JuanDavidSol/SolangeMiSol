@@ -52,11 +52,21 @@ async function body(req,limit){
   for await(const c of req){size+=c.length;if(size>limit)throw {status:413,error:'Solicitud demasiado grande.'};chunks.push(c)}
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw {status:400,error:'JSON inválido.'}}
 }
+function cleanProfileName(value){
+  return typeof value==='string'?value.split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,120):'';
+}
+// Serialize profile writes within this server so renaming cannot race a replacement or deletion.
+let profileWrite=Promise.resolve();
+function updateProfile(fn){
+  const next=profileWrite.then(fn,fn);
+  profileWrite=next.catch(()=>{});
+  return next;
+}
 function validateProfile(data){
   if(!data||typeof data.ref!=='string'||data.ref.length>4100000||!/^data:audio\/(?:mpeg|mp3|wav|x-wav|flac|x-flac|ogg|opus|mp4|x-m4a|webm|aac);base64,[A-Za-z0-9+/]+={0,2}$/i.test(data.ref))throw {status:400,error:'Referencia de audio no válida.'};
   const sample=Buffer.from(data.ref.split(',')[1],'base64');
   if(sample.length<100||sample.length>3000000)throw {status:400,error:'La referencia debe pesar menos de 3 MB.'};
-  const name=typeof data.name==='string'?data.name.split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,120):'';
+  const name=cleanProfileName(data.name);
   return {ref:data.ref,name:name||'Grabación privada sin nombre'};
 }
 function encrypt(data){
@@ -110,15 +120,26 @@ module.exports=async function privateVoice(req,res,url){
       const bytes=await r2('GET');
       return bytes?send(res,200,decrypt(bytes)):send(res,404,{error:'Todavía no hay una voz guardada.'});
     }
-    if(p==='/api/private-voice/profile'&&(method==='PUT'||method==='DELETE')){
+    if(p==='/api/private-voice/profile'&&(method==='PUT'||method==='DELETE'||method==='PATCH')){
       if(!sec.limit('private-voice-admin:'+ip,6,600000))return send(res,429,{error:'Demasiados intentos de administración. Espera diez minutos.'});
-      const b=await body(req,maxBytes);
+      const b=await body(req,method==='PATCH'?2048:maxBytes);
       if(typeof b.admin!=='string'||!b.admin||b.admin.length>200||b.admin===password||!(admin?same(b.admin,admin):Boolean(sec.login(b.admin))))return send(res,403,{error:'Introduce la contraseña de administración de Snoopy, distinta de la clave privada de voz.'});
       if(method==='PUT'){
         if(b.consent!==true)return send(res,400,{error:'Confirma la autorización para compartir la voz.'});
         const profile=validateProfile(b);
-        await r2('PUT',encrypt(profile));
-      }else await r2('DELETE');
+        await updateProfile(()=>r2('PUT',encrypt(profile)));
+      }else if(method==='PATCH'){
+        const name=cleanProfileName(b.name);
+        if(!name||typeof b.name!=='string'||b.name.length>120)return send(res,400,{error:'Escribe un nombre válido de hasta 120 caracteres.'});
+        const updated=await updateProfile(async()=>{
+          const bytes=await r2('GET');
+          if(!bytes)return false;
+          const profile=decrypt(bytes);
+          await r2('PUT',encrypt({...profile,name}));
+          return true;
+        });
+        return updated?send(res,200,{ok:true,name}):send(res,404,{error:'Todavía no hay una voz guardada.'});
+      }else await updateProfile(()=>r2('DELETE'));
       return send(res,200,{ok:true});
     }
     return send(res,404,{error:'No encontrado.'});
