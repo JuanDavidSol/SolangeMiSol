@@ -56,7 +56,8 @@ function validateProfile(data){
   if(!data||typeof data.ref!=='string'||data.ref.length>4100000||!/^data:audio\/(?:mpeg|mp3|wav|x-wav|flac|x-flac|ogg|opus|mp4|x-m4a|webm|aac);base64,[A-Za-z0-9+/]+={0,2}$/i.test(data.ref))throw {status:400,error:'Referencia de audio no válida.'};
   const sample=Buffer.from(data.ref.split(',')[1],'base64');
   if(sample.length<100||sample.length>3000000)throw {status:400,error:'La referencia debe pesar menos de 3 MB.'};
-  return {ref:data.ref,name:'Voz privada de Snoopy'};
+  const name=typeof data.name==='string'?data.name.split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,120):'';
+  return {ref:data.ref,name:name||'Grabación privada sin nombre'};
 }
 function encrypt(data){
   const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',derive('storage'),iv);

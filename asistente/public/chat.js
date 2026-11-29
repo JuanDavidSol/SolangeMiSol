@@ -36,7 +36,16 @@
   const micSupported = typeof SpeechRecognizer === 'function';
   let micSession = null, micSilenceTimer = null;
   let voiceConversation = false, voiceGeneration = 0;
-  let tabPaused = false, manualPaused = false, pendingVoiceText = '', speechState = null;
+  let tabPaused = false, manualPaused = false, pendingVoiceText = '', pendingVoiceMessage = null, speechState = null;
+  const voiceLabels=new WeakMap();
+  function setVoiceLabel(s,label){
+    const m=s?.message;if(!m)return;
+    m.voiceLabel=String(label).slice(0,240);
+    const el=voiceLabels.get(m);if(el){el.textContent=m.voiceLabel;el.hidden=false;}
+    save();
+  }
+  function referenceLabel(s){return (s.fish?'Fish Audio':'VoxCPM2 V3')+' · '+(s.refName||'Grabación sin nombre')+' · '+(s.refCloud?'R2 privado':'Este navegador');}
+  function recordVoicePlayed(s,label){s.playedVoice=label;setVoiceLabel(s,'Voz utilizada: '+label);}
 
   /* ---------- Estilos ---------- */
   const css = `
@@ -59,6 +68,7 @@
   .as-head button:disabled{opacity:.55;cursor:not-allowed}
   .as-replay{margin-top:7px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:4px 10px;font:500 12px inherit;cursor:pointer}
   .as-replay:hover{border-color:var(--r)}
+  .as-voice-used{display:block;margin-top:6px;font-size:11px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}.as-voice-used[hidden]{display:none}
   .as-log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#fffaf5}
   .as-msg{max-width:86%;padding:10px 13px;border-radius:16px;font-size:14px;line-height:1.45;overflow-wrap:anywhere;animation:as-in .2s ease}
   .as-msg.as-a{align-self:flex-start;background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:4px}
@@ -387,7 +397,7 @@
     const profile=await cloudApi('profile');
     if(ticket!==v3Load)return;
     if(typeof profile.ref!=='string'||profile.ref.length>4100000||!profile.ref.startsWith('data:audio/'))throw Error('Perfil de voz no válido.');
-    stopVoice();fishDeactivate();v3CloudLoaded=true;v3Ref=profile.ref;v3Name='Voz privada guardada';v3Allowed=true;v3Consent.checked=true;
+    stopVoice();fishDeactivate();v3CloudLoaded=true;v3Ref=profile.ref;v3Name=typeof profile.name==='string'&&profile.name.trim()?profile.name.slice(0,120):'Grabación privada sin nombre';v3Allowed=true;v3Consent.checked=true;
     try{localStorage.removeItem(V3_KEY);localStorage.setItem(CLOUD_VOICE_KEY,'1')}catch{}
     v3Refresh();cloudStatus.textContent='Voz privada V3 activa en este dispositivo.';
     if(voiceConversation&&!busy)resumeVoiceConversation();
@@ -413,7 +423,7 @@
         if(!cloudShareConsent.checked)throw Error('Confirma la autorización para compartir la voz.');
         secret=cloudAdmin.value;if(!secret)throw Error('Introduce tu contraseña de administrador.');
         if(!confirm('¿Guardar esta referencia en R2? Sustituirá el perfil compartido anterior, si existe.'))return;
-        await cloudApi('profile','PUT',{admin:secret,ref:v3Ref,consent:true});
+        await cloudApi('profile','PUT',{admin:secret,ref:v3Ref,name:v3Name,consent:true});
         cloudStatus.textContent='Voz guardada. En el otro dispositivo, abre Mi voz e introduce la clave de voz.';voiceOwner.open=false;
       }else if(action==='delete'){
         secret=cloudAdmin.value;if(!secret)throw Error('Introduce tu contraseña de administrador.');
@@ -902,19 +912,21 @@
     const partial=s.fish&&s.segmentStarted;
     if(s.controller)s.controller.abort();
     v3Dispose(s);s.v3=false;s.loading=false;
-    if(!s.fish){v3Status('Voz V3 no disponible ('+reason+'). Tu voz sigue seleccionada; pulsa Escuchar otra vez para reintentar. No se cambiará a otra voz.');finishSpeech(s);return;}
+    if(!s.fish){setVoiceLabel(s,s.playedVoice?'Voz utilizada: '+s.playedVoice+' · Interrumpida':'No se reprodujo audio · '+referenceLabel(s));v3Status('Voz V3 no disponible ('+reason+'). Tu voz sigue seleccionada; pulsa Escuchar otra vez para reintentar. No se cambiará a otra voz.');finishSpeech(s);return;}
     if(partial){
+      setVoiceLabel(s,s.playedVoice?'Voz utilizada: '+s.playedVoice+' · Interrumpida':'No se completó el audio de Fish Audio');
       v3Status('La transmisión de voz se interrumpió. Pulsa Escuchar otra vez si quieres repetir la respuesta.');
       finishSpeech(s);return;
     }
-    v3Status((s.fish?'Fish Audio V4':'Voz V3')+' no disponible ('+reason+'). Se utilizará la voz anterior.');
+    s.browserFallback=true;setVoiceLabel(s,'Fish Audio no disponible · preparando voz del navegador.');
+    v3Status((s.fish?'Fish Audio V4':'Voz V3')+' no disponible ('+reason+'). Se utilizará la voz del navegador.');
     if(s.paused){s.fallbackPending=true;return;}
     speakSegment(s);
   }
   function v3PlayAudio(s){
     if(speechState!==s||!s.audio||s.paused||s.finished||(s.fish&&(!s.bufferReady||s.buffering)))return;
     s.audio.play().then(()=>{
-      if(speechState===s&&!s.paused)v3Status(s.v3Queue?v3QueueStatus(s):'Snoopy está hablando con '+(s.fish?'Fish Audio V4.9.'+(s.latencyLabel?' · '+s.latencyLabel:''):'su voz V3.'));
+      if(speechState===s&&!s.paused){recordVoicePlayed(s,referenceLabel(s));v3Status(s.v3Queue?v3QueueStatus(s):'Snoopy está hablando con '+(s.fish?'Fish Audio V4.9.'+(s.latencyLabel?' · '+s.latencyLabel:''):'su voz V3.'));}
     }).catch(()=>{
       if(speechState===s&&!s.paused)v3Status('Pulsa Reproducir respuesta para escuchar a Snoopy.',true);
     });
@@ -1037,6 +1049,7 @@
     voiceGeneration++;
     const previous=speechState;
     speechState = null;
+    if(previous&&!previous.finished&&!previous.playedVoice)setVoiceLabel(previous,'Voz: reproducción cancelada antes de comenzar.');
     if(previous&&previous.controller)previous.controller.abort();
     if(previous&&previous.warmup)previous.warmup.controller.abort();
     if(previous&&previous.v3){v3Dispose(previous);v3Status('');}
@@ -1083,6 +1096,9 @@
     const chosen = preferredVoice();
     if (chosen) { utterance.voice = chosen; utterance.lang = chosen.lang; }
     else utterance.lang = 'es-PE';
+    const browserLabel='Voz del navegador · '+(chosen?(chosen.name||'Voz en español')+' ('+chosen.lang+')':'Predeterminada (es-PE)')+(state.browserFallback?' · Alternativa a Fish Audio':'');
+    setVoiceLabel(state,'Preparando: '+browserLabel);
+    utterance.onstart=()=>{if(speechState===state&&state.utterance===utterance)recordVoicePlayed(state,browserLabel);};
     utterance.rate = 1.4;
     utterance.pitch = 0.94;
     utterance.volume = 0.82;
@@ -1108,12 +1124,13 @@
         state.interrupted = true;
         return;
       }
+      if(!state.playedVoice)setVoiceLabel(state,'No se pudo reproducir: '+browserLabel);
       finishSpeech(state);
     };
     try { window.speechSynthesis.speak(utterance); }
-    catch (_) { finishSpeech(state); }
+    catch (_) { if(!state.playedVoice)setVoiceLabel(state,'No se pudo reproducir: '+browserLabel);finishSpeech(state); }
   }
-  function speakReply(text, force = false, onFinished = null, turnStartedAt = null) {
+  function speakReply(text, force = false, onFinished = null, turnStartedAt = null, message = null) {
     if (!voiceSupported || (!voiceEnabled && !force)) {
       if (onFinished) onFinished();
       return;
@@ -1126,9 +1143,10 @@
     const warmup=null; // una única petición de voz por respuesta, sin dividir la primera frase
     stopVoice();
     speechState = { words, cursor: 0, utterance: null, paused: false,
-      interrupted: false, finished: false, onFinished, turnStartedAt };
+      interrupted: false, finished: false, onFinished, turnStartedAt, message };
     if(v3Enabled()){
-      Object.assign(speechState,{v3:true,v3Buffered,ref:v3Ref,refName:v3Name,loading:false,fish:fishOn?{key:fishKey,transcript:fishTranscript,latency:fishLatency,continuous:fishContinuous,noCuts:fishNoCuts,concise:fishConcise,ahead:fishAhead}:null,warmup});
+      Object.assign(speechState,{v3:true,v3Buffered,ref:v3Ref,refName:v3Name,refCloud:v3CloudLoaded,loading:false,fish:fishOn?{key:fishKey,transcript:fishTranscript,latency:fishLatency,continuous:fishContinuous,noCuts:fishNoCuts,concise:fishConcise,ahead:fishAhead}:null,warmup});
+      setVoiceLabel(speechState,'Preparando: '+referenceLabel(speechState));
       v3Segment(speechState);
     }else speakSegment(speechState);
   }
@@ -1202,7 +1220,7 @@
     voiceConversation = false;
     manualPaused = false;
     tabPaused = false;
-    pendingVoiceText = '';
+    pendingVoiceText = '';pendingVoiceMessage=null;
     stopMic(true);
     stopVoice();
     markMicListening(false);
@@ -1257,7 +1275,7 @@
     voiceConversation = true;
     tabPaused = false;
     manualPaused = false;
-    pendingVoiceText = '';
+    pendingVoiceText = '';pendingVoiceMessage=null;
     startListening();
   }
   function startListening() {
@@ -1450,10 +1468,12 @@
     }
     if (last && m.r === 'a' && m.s && m.s.length) el.append(h('div', { class: 'as-chips' }, m.s.map(q => h('button', { type: 'button', onclick: () => ask(q) }, q))));
     if (m.r === 'a' && m.q) {
+      const used=h('small',{class:'as-voice-used','aria-live':'polite'},typeof m.voiceLabel==='string'?m.voiceLabel:'');
+      used.hidden=!m.voiceLabel;voiceLabels.set(m,used);el.append(used);
       el.append(rates(m));   // solo las respuestas reales se pueden valorar
       if (voiceSupported) el.append(h('button', {
         type: 'button', class: 'as-replay', title: 'Escuchar esta respuesta',
-        'aria-label': 'Escuchar esta respuesta', onclick: () => speakReply(m.t, true)
+        'aria-label': 'Escuchar esta respuesta', onclick: () => speakReply(m.t, true, null, null, m)
       }, '🔈 Escuchar otra vez'));
     }
     return el;
@@ -1574,7 +1594,7 @@
     state.msgs.push(bot); state.msgs = state.msgs.slice(-60); save(); render();
     if (voiceConversation) {
       if (tabPaused || manualPaused || document.visibilityState === 'hidden') {
-        pendingVoiceText = bot.t;
+        pendingVoiceText = bot.t;pendingVoiceMessage=bot;
         showMicStatus(tabPaused || document.visibilityState === 'hidden'
           ? '⏸ Conversación pausada al cambiar de pestaña; continúa al volver.'
           : '⏸ Conversación pausada. Pulsa Alt + M para reanudar.');
@@ -1582,11 +1602,11 @@
         showMicStatus('🔊 Snoopy está hablando. Después volveré a escucharte…');
         speakReply(bot.t, false, () => {
           if (voiceConversation && !tabPaused && !manualPaused && document.visibilityState !== 'hidden' && (MODE === 'page' || state.open)) startListening();
-        },turnStartedAt);
+        },turnStartedAt,bot);
       }
     } else {
       showMicStatus('');
-      if (bot.q && bot.t && (MODE === 'page' || state.open)) speakReply(bot.t,false,null,turnStartedAt);
+      if (bot.q && bot.t && (MODE === 'page' || state.open)) speakReply(bot.t,false,null,turnStartedAt,bot);
     }
     markMicListening(false);
     if (!voiceConversation && (MODE === 'page' || state.open)) input.focus();
@@ -1616,12 +1636,12 @@
       return;
     }
     if (pendingVoiceText) {
-      const message = pendingVoiceText;
-      pendingVoiceText = '';
+      const message = pendingVoiceText,bot=pendingVoiceMessage;
+      pendingVoiceText = '';pendingVoiceMessage=null;
       showMicStatus('🔊 Snoopy responde a la pregunta pendiente…');
       speakReply(message, false, () => {
         if (voiceConversation && !tabPaused && !manualPaused) startListening();
-      });
+      },null,bot);
     } else startListening();
   }
   function toggleManualVoicePause() {
