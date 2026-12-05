@@ -92,6 +92,17 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     .disc-spectrum { position:absolute; inset:-42px; width:calc(100% + 84px); height:calc(100% + 84px); pointer-events:none; opacity:0; transition:opacity .35s ease; }
     .disc.audio-reactive .disc-spectrum { opacity:1; }
+    .dj-stage { display:grid; min-width:0; width:100%; justify-items:center; align-content:center; gap:34px; }
+    .dj-stage[hidden] { display:none; }
+    .dj-equalizer { display:block; width:100%; max-width:230px; aspect-ratio:2/1; height:auto; border:1px solid #6553a0; border-radius:15px; background:radial-gradient(ellipse at 50% 82%,#282460,#160d33 74%); box-shadow:0 5px 15px #33235426; }
+    @media(max-width:680px) {
+      .dj-stage { gap:14px; }
+      .dj-stage .disc { position:relative; right:auto; bottom:auto; width:116px; opacity:1; }
+      .dj-stage .disc-spectrum { display:none; }
+      .dj-stage .disc.has-cover::before { width:70px; }
+      .dj-equalizer { max-width:260px; }
+    }
+    @media(prefers-reduced-motion:reduce) { .dj-equalizer { opacity:.55; } }
     .disc::before { position:relative; z-index:2; }
     @media(prefers-reduced-motion:reduce) {
       .disc.playing { animation:none; }
@@ -401,7 +412,10 @@
           <audio id="audio-player" controls preload="metadata"></audio>
         </div>
       </div>
-      <div class="disc" id="disc" hidden aria-hidden="true"><canvas class="disc-spectrum" id="disc-spectrum" width="640" height="640" aria-hidden="true"></canvas></div>
+      <div class="dj-stage" id="dj-stage" hidden aria-hidden="true">
+        <div class="disc" id="disc" hidden aria-hidden="true"><canvas class="disc-spectrum" id="disc-spectrum" width="640" height="640" aria-hidden="true"></canvas></div>
+        <canvas class="dj-equalizer" id="dj-equalizer" width="480" height="240" aria-hidden="true"></canvas>
+      </div>
     </section>
 
     <section class="cloud-library" id="cloud-library" aria-labelledby="cloud-library-title">
@@ -748,6 +762,7 @@
         document.querySelector('#empty-player').hidden = !empty;
         document.querySelector('#active-player').hidden = empty;
         document.querySelector('#disc').hidden = empty;
+        document.querySelector('#dj-stage').hidden = empty;
         document.querySelector('#transport').hidden = empty;
         document.querySelector('#player-options').hidden = empty;
         const playButton = document.querySelector('#toggle-play');
@@ -820,6 +835,9 @@
       const discVisual = document.querySelector('#disc');
       const spectrumCanvas = document.querySelector('#disc-spectrum');
       const spectrumDrawing = spectrumCanvas.getContext('2d');
+      const djEqCanvas = document.querySelector('#dj-equalizer');
+      const djEqCtx = djEqCanvas.getContext('2d');
+      const djEqLevels = new Float32Array(12), djEqPeaks = new Float32Array(12);
       const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
       const spectrumBars = new Float32Array(64);
       const voiceWave = new Float32Array(96);
@@ -827,10 +845,52 @@
       let spectrumHue = 300, spectrumEnergy = 0, djBass = 0, djVoice = 0, djTreble = 0, djPhase = 0;
       const mixTo = (current, target, dt, speed) => current + (target - current) * (1 - Math.exp(-dt / speed));
 
+      // Ecualizador LED horizontal: segmentos de color, indicador de pico y reflejo.
+      function drawDjEqualizer(band, dt, idle = false) {
+        if (!djEqCtx) return;
+        const ctx = djEqCtx, w = 480, h = 240, base = 177;
+        const n = djEqLevels.length, segs = 12, pitch = 13, left = 11, step = 38, bar = 31;
+        ctx.clearRect(0, 0, w, h);
+        for (let i = 0; i < n; i++) {
+          const low = 45 * Math.pow(240, i / n), high = 45 * Math.pow(240, (i + 1) / n);
+          // Realza las frecuencias medias, donde suele concentrarse la voz.
+          const isVoice = low < 3400 && high > 300;
+          const target = idle ? 0 : Math.min(1, Math.pow(band(low, high), .78) * (isVoice ? 1.13 : 1.03));
+          djEqLevels[i] = mixTo(djEqLevels[i], target, dt, target > djEqLevels[i] ? 85 : 230);
+          djEqPeaks[i] = Math.max(djEqLevels[i], djEqPeaks[i] - dt * .00065);
+          const level = Math.min(segs, Math.ceil(djEqLevels[i] * segs));
+          const x = left + i * step;
+          for (let j = 0; j < segs; j++) {
+            const y = base - (j + 1) * pitch;
+            const hue = (220 - 20 * i + 360 + (spectrumHue - 270) * .22 + j * 3) % 360;
+            const lit = j < level;
+            ctx.fillStyle = lit ? 'hsl(' + hue + ', 93%, ' + (50 + j * 1.7) + '%)' : 'rgba(110,111,194,.105)';
+            ctx.fillRect(x, y + 1, bar, pitch - 3);
+            if (lit) {
+              const reflectY = base + j * 8 + 7;
+              if (reflectY < h) {
+                ctx.fillStyle = 'hsla(' + hue + ', 90%, 57%, ' + Math.max(0,.23 * (1 - j / 7)) + ')';
+                ctx.fillRect(x, reflectY, bar, 6);
+              }
+            }
+          }
+          if (djEqPeaks[i] > .03) {
+            const y = base - Math.min(segs,Math.max(1,Math.ceil(djEqPeaks[i] * segs))) * pitch - 4;
+            ctx.strokeStyle = 'rgba(240,246,255,.93)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(x + 2,y); ctx.lineTo(x + bar - 2,y); ctx.stroke();
+          }
+        }
+        const line = ctx.createLinearGradient(0,0,w,0);
+        line.addColorStop(0,'rgba(50,153,255,.22)'); line.addColorStop(.5,'rgba(209,214,255,.86)'); line.addColorStop(1,'rgba(140,75,240,.22)');
+        ctx.fillStyle = line; ctx.fillRect(0,base+1,w,3);
+      }
+      drawDjEqualizer(() => 0, 0, true);
+
       function stopDiscSpectrum() {
         if (spectrumFrame !== null) cancelAnimationFrame(spectrumFrame);
         spectrumFrame = null; spectrumLast = -Infinity;
         spectrumBars.fill(0); voiceWave.fill(0); spectrumEnergy = 0; spectrumHue = 300;
+        djEqLevels.fill(0); djEqPeaks.fill(0); drawDjEqualizer(() => 0, 0, true);
         djBass = djVoice = djTreble = djPhase = 0;
         discVisual.classList.remove('audio-reactive');
       }
@@ -872,6 +932,7 @@
         djPhase = (djPhase + dt * (.0006 + djVoice * .0011 + djBass * .0005)) % (Math.PI * 2);
         const ctx = spectrumDrawing, center = 320, size = 640, radius = 228;
         ctx.clearRect(0, 0, size, size);
+        drawDjEqualizer(band, dt);
         if (spectrumEnergy < .015) { discVisual.classList.remove('audio-reactive'); return; }
         discVisual.classList.add('audio-reactive');
         // Halo de color amplio y surcos del vinilo iluminados.
