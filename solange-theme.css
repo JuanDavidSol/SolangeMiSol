@@ -575,7 +575,191 @@ html[data-solange-theme="dark"] .solange-theme-toggle {background:#322437!import
 :where(html[data-solange-page="paint"][data-solange-theme="dark"]) footer{color:hsl(0 5% 77% / 1)}
 
 /* chess */
-
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"]){color-scheme:dark;--paper:hsl(111 17% 18% / 1);--ink:hsl(168 34% 81% / 1);--muted:hsl(155 8% 77% / 1);--pale:hsl(108 25% 19% / 1);--coral:hsl(12 76% 75% / 1);--line:hsl(130 13% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) body{color:hsl(223 8% 81% / 1);background-color:hsl(43 34% 18% / 1);background-image:radial-gradient(ellipse at 78% 6%, hsl(34 34% 22% / 0.396) 0, transparent 31%),
+        repeating-linear-gradient(0deg, #183d2e08 0 1px, transparent 1px 5px)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .topbar{border-bottom:1px solid hsl(41 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .brand-mark{background:hsl(3 67% 32% / 1);color:#f0dfab}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .brand-name small{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .live-label{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .live-dot{background:hsl(140 25% 31% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .kicker{color:hsl(12 43% 77% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .heading-note{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .mode-switch{border:1px solid hsl(129 14% 34% / 1);background:hsl(120 15% 19% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .mode-button{background:transparent;color:hsl(147 10% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .mode-button[aria-pressed="true"]{background:hsl(3 67% 32% / 1);color:#f1f0df}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .setting{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .setting select{border:1px solid hsl(133 16% 34% / 1);background:hsl(69 28% 17% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .turn-strip{border:1px solid hsl(129 14% 34% / 1);background:hsl(69 28% 17% / 0.8)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .turn-meta{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .turn-status{color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board-shell{border:1px solid hsl(152 35% 35% / 1);background:linear-gradient(135deg, #38604b, #1d4037 62%, #18382f)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board{border:1px solid hsl(163 35% 35% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .light .coord{color:hsl(143 14% 77% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .dark .coord{color:#f0e9ce}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board-foot{color:#d5e0d1}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .section-heading{border-bottom:1px solid hsl(41 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .section-heading span{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .captures{border-bottom:1px solid hsl(120 12% 33% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .capture-label{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .material{color:hsl(147 10% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-row{border-bottom:1px solid hsl(113 13% 33% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-number{color:hsl(128 7% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-san{background:transparent;color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-san.latest{background:hsl(113 25% 20% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .empty-history{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .new-game{border:1px solid hsl(3 32% 39% / 1);background:hsl(3 67% 32% / 1);color:#f1f0df}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .new-game:hover{background:#32634f}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .icon-button{border:1px solid hsl(133 16% 34% / 1);background:hsl(73 29% 18% / 1);color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .icon-button:hover:not(:disabled){background:hsl(120 23% 19% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .rules-note{border-left:3px solid hsl(12 32% 38% / 1);background:hsl(28 34% 19% / 0.439);color:hsl(129 7% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .rules-note strong{color:hsl(159 25% 79% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .footer{border-top:1px solid hsl(41 32% 34% / 1);color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) dialog{border:1px solid hsl(133 11% 39% / 1);background:hsl(66 29% 18% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) dialog::backdrop{background:#142820a8}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) dialog p{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .promotion-options button{border:1px solid hsl(133 16% 34% / 1);background:hsl(108 25% 19% / 1);color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .promotion-options button:hover{border-color:hsl(12 32% 38% / 1);background:hsl(32 34% 20% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .toast{border:1px solid #63816e;background:hsl(3 67% 32% / 1);color:#f4f0dc}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .elo-disclaimer{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .quality-bar label{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .quality-bar select, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .quality-bar button{border:1px solid hsl(133 16% 34% / 1);background:hsl(60 34% 18% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .quality-bar button[aria-pressed="true"]{background:hsl(124 25% 20% / 1);border-color:#5e9778}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .clock-box{border:1px solid hsl(41 32% 34% / 1);background:hsl(69 28% 17% / 0.722);color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .clock-box strong{color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .clock-box.active{background:hsl(44 34% 18% / 1);border-color:hsl(43 32% 37% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .clock-box.low strong{color:hsl(9 54% 77% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .engine-disclosure{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .analysis-note{background:hsl(114 19% 19% / 1);color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .sidebar-actions button{border:1px solid hsl(133 16% 34% / 1);background:hsl(65 34% 18% / 1);color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .icon-button:focus-visible, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .new-game:focus-visible, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .sidebar-actions button:focus-visible, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .quality-bar button:focus-visible{outline:3px solid hsl(30 32% 40% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="wood"]{--paper:hsl(37 34% 19% / 1);--ink:hsl(30 26% 80% / 1);--muted:hsl(32 18% 77% / 1);--line:hsl(34 32% 35% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"]{--muted:hsl(156 12% 74% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="rose"]{--paper:hsl(353 33% 17% / 1);--ink:hsl(330 16% 79% / 1);--muted:hsl(334 13% 76% / 1);--forest:hsl(340 22% 29% / 1);--line:hsl(336 32% 33% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .turn-strip, :root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .clock-box, :root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .analysis-note, :root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .sidebar-actions button, :root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .quality-bar select, :root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .quality-bar button, :root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .setting select, :root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .icon-button{background:#344653;color:#f4f8f1;border-color:#596d77}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .move-san{color:#eff2ec}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .move-row{border-color:#49606b}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"]){--card:hsl(48 34% 16% / 1);--card-edge:hsl(93 19% 32% / 1);--quiet:hsl(80 29% 18% / 1);--accent:hsl(35 61% 75% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="wood"]{--card:hsl(39 34% 17% / 1);--card-edge:hsl(35 32% 33% / 1);--quiet:hsl(36 34% 18% / 1);--accent:hsl(28 45% 76% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"]{--accent:hsl(38 51% 75% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="rose"]{--card:hsl(351 34% 16% / 1);--card-edge:hsl(346 29% 32% / 1);--quiet:hsl(344 34% 17% / 1);--accent:hsl(340 34% 75% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) body{background-image:radial-gradient(ellipse at 81% 9%, hsl(39 34% 22% / 0.314) 0,transparent 33%),radial-gradient(ellipse at 5% 77%, hsl(115 21% 25% / 0.122) 0,transparent 44%)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) button:focus-visible, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) select:focus-visible, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) summary:focus-visible{outline:3px solid hsl(41 32% 38% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .topbar{border-bottom:1px solid hsl(41 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .brand-mark{color:#f4d397}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .brand-name{color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .version-chip{border:1px solid hsl(41 32% 34% / 1);color:hsl(37 8% 78% / 1);background:hsl(47 34% 16% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .live-label{color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .heading{background:linear-gradient(118deg,#163a31 5%,#235346 68%,#306752);color:#fdf6e6}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .kicker{color:#edc184}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .mini-line{background:hsl(36 34% 24% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) h1 em{color:#f1c68c}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .hero-description{color:#d0e0d3}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .hero-features span{background:hsl(0 0% 16% / 0.071);border:1px solid hsl(0 0% 32% / 0.137);color:#e4eee2}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .hero-art{color:#efd6a1}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .hero-orbit{border:1px solid hsl(41 32% 34% / 0.239)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .setup-card{background:hsl(47 34% 16% / 1);border:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .eyebrow{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .setup-hint{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .mode-switch{background:hsl(41 34% 18% / 1);border:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .mode-button{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .mode-button[aria-pressed="true"]{background:hsl(3 67% 32% / 1);color:#fff6e3}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .setting select, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .quality-bar select{border:1px solid hsl(40 32% 34% / 1);background:hsl(47 34% 16% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .quality-bar{border-top:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .quality-bar label{background:hsl(41 34% 18% / 1);border:1px solid hsl(40 32% 34% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .quality-bar select{background:hsl(47 34% 16% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .setting-icon{color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) #sound-toggle{background:hsl(41 34% 18% / 1);border:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) #sound-toggle[aria-pressed="true"]{background:hsl(128 26% 19% / 1);color:hsl(162 50% 80% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .rhythm-pill{background:hsl(47 34% 16% / 1);border:1px solid hsl(40 32% 34% / 1);color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .rhythm-dot{background:hsl(140 22% 32% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .clock-box{background:hsl(47 34% 16% / 1);border:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .turn-strip{border:1px solid hsl(40 32% 34% / 1);background:hsl(47 34% 16% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .turn-piece{background:hsl(41 34% 18% / 1);color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .status-beacon{background:hsl(133 24% 32% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .turn-status.check{color:hsl(9 52% 77% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board-shell{border:1px solid #214539;background:linear-gradient(155deg,#305e4e,#11372f)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board{border:1px solid hsl(158 35% 35% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board-foot{color:#e5eddf}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board-tip{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board-tip span{color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .side-section{background:hsl(47 34% 16% / 1);border:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .section-heading{border-bottom:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .section-mini{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .new-game{background:hsl(3 67% 32% / 1);color:#fff}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .icon-button{border:1px solid hsl(40 32% 34% / 1);background:hsl(41 34% 18% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .icon-button small{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .hint-button:not(:disabled){background:hsl(41 34% 20% / 1);border-color:hsl(42 32% 35% / 1);color:hsl(38 60% 79% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .hint-button small{color:inherit}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .analysis-note{background:hsl(41 34% 18% / 1);border:1px solid hsl(40 32% 34% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-row{border-color:hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-san.latest{background:hsl(41 34% 18% / 1);color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .captures{border-color:hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .sidebar-actions button{background:hsl(41 34% 18% / 1);border-color:hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .autosave-hint{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .guide-details{background:hsl(47 34% 16% / 1);border:1px solid hsl(40 32% 34% / 1);color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .guide-details[open] summary{border-bottom:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .footer i{color:hsl(41 76% 75% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) dialog{background:hsl(47 34% 16% / 1);border:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .difficulty-warning .warn-icon{background:hsl(39 34% 19% / 1);color:hsl(38 59% 79% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .difficulty-summary{background:hsl(41 34% 18% / 1);border:1px solid hsl(40 32% 34% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .difficulty-actions .keep-game{color:hsl(223 8% 81% / 1);border:1px solid hsl(40 32% 34% / 1);background:hsl(41 34% 18% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .difficulty-actions .confirm-reset{color:#fff;border:1px solid hsl(3 32% 39% / 1);background:hsl(3 67% 32% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .difficulty-actions button:focus-visible{outline:3px solid hsl(43 32% 37% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-narration{background:hsl(47 34% 16% / 1);border:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-narration-top .eyebrow{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-narration p{color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .notation-chip{background:hsl(41 34% 18% / 1);border:1px solid hsl(40 32% 34% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .history-intro{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .history-entry{border-bottom:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .history-entry.latest{background:hsl(41 34% 18% / 1);border-bottom-color:transparent}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .history-entry-header{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .history-entry-description{color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .history-entry-notation{border:1px solid hsl(40 32% 34% / 1);background:hsl(47 34% 16% / 1);color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .notation-help{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .notation-help summary{color:hsl(3 67% 76% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .move-narration, :root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .history-entry-notation{background:hsl(47 34% 16% / 1);color:hsl(223 8% 81% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="night"] .notation-help summary{color:#dbeedc}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"]){--paper:hsl(43 34% 18% / 1);--ink:hsl(223 8% 81% / 1);--muted:hsl(37 8% 78% / 1);--forest:hsl(3 67% 32% / 1);--pale:hsl(44 34% 19% / 1);--line:hsl(41 32% 34% / 1);--card:hsl(47 34% 16% / 1);--card-edge:hsl(40 32% 34% / 1);--quiet:hsl(41 34% 18% / 1);--accent:hsl(41 76% 75% / 1)}
+:root:where(html[data-solange-page="chess"][data-solange-theme="dark"])[data-theme="snoopy"]{--forest:hsl(3 67% 32% / 1);--ink:hsl(223 8% 81% / 1);--muted:hsl(37 8% 78% / 1);--line:hsl(41 32% 34% / 1);--card:hsl(47 34% 16% / 1);--card-edge:hsl(40 32% 34% / 1);--quiet:hsl(41 34% 18% / 1);--accent:hsl(41 76% 75% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) body{background-color:hsl(43 34% 18% / 1);background-image:radial-gradient(circle at 15% 12%,hsl(48 34% 16% / 1) 0 2px,transparent 2.5px),radial-gradient(circle at 84% 22%,hsl(42 34% 21% / 1) 0 2px,transparent 2.5px)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .brand-mark{background:hsl(47 34% 16% / 1);border:2px solid hsl(223 8% 35% / 1);color:hsl(3 67% 76% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .version-chip{color:hsl(4 51% 77% / 1);border:2px solid hsl(25 32% 34% / 1);background:hsl(44 34% 17% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .heading{background:hsl(44 34% 26% / 1);color:hsl(223 8% 81% / 1);border:3px solid hsl(223 8% 35% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .heading::before{border:3px solid #29292b18}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .kicker, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .kicker .mini-line{color:hsl(4 51% 77% / 1);border-color:#a63d36}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .mini-line{background:hsl(4 51% 29% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .heading h1 em{color:hsl(4 56% 77% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .hero-description{color:hsl(25 15% 80% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .hero-features span{background:hsl(46 34% 17% / 1);border:2px solid hsl(223 8% 35% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-scene .scene-caption{color:hsl(225 5% 81% / 1);background:hsl(47 34% 16% / 1);border:2px solid hsl(223 8% 35% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .setup-card, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .side-section, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-narration, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .turn-strip, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .clock-box{border:2px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .setup-card .eyebrow, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .side-section .eyebrow, :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-narration .eyebrow{color:hsl(5 49% 77% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .mode-button[aria-pressed="true"], :where(html[data-solange-page="chess"][data-solange-theme="dark"]) .new-game{background:hsl(3 67% 32% / 1);border-color:#b43b34;color:#fffefa}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .new-game:hover{background:hsl(3 55% 30% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board-shell{border:4px solid hsl(240 2% 35% / 1);background:hsl(3 67% 32% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board{border:2px solid hsl(223 8% 35% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .board-foot{color:#fffaf1}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .turn-piece{background:hsl(43 34% 22% / 1);color:hsl(240 2% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .turn-strip{border-left:5px solid hsl(4 32% 39% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .analysis-note{background:hsl(45 34% 19% / 1);border:1px dashed hsl(40 32% 38% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-narration{border-left:5px solid hsl(41 32% 39% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .side-material{border-left:5px solid hsl(3 32% 39% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .side-history{border-left:5px solid hsl(188 20% 38% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .history-entry.latest{background:hsl(41 34% 19% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .move-san.latest{background:hsl(41 34% 21% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .notation-chip{background:hsl(43 34% 22% / 1);border:1px solid hsl(40 32% 38% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .rhythm-pill{background:hsl(44 34% 17% / 1);border:2px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .footer{border-top:2px dashed hsl(40 32% 37% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-chess-return a{border:1px solid hsl(40 32% 34% / 1);background:hsl(47 34% 16% / 1);color:hsl(223 8% 81% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-chess-return a:hover{background:hsl(41 34% 18% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-chess-return a:focus-visible{outline:3px solid hsl(41 32% 38% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-commentary{border:1px solid hsl(40 32% 34% / 1);background:hsl(47 34% 16% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-commentary-portrait{background:hsl(41 34% 18% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-commentary-bubble{border:1px solid hsl(40 32% 34% / 1);background:hsl(41 34% 18% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-commentary-bubble::before{background:hsl(41 34% 18% / 1);border-left:1px solid hsl(40 32% 34% / 1);border-bottom:1px solid hsl(40 32% 34% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-commentary-label{color:hsl(37 8% 78% / 1)}
+:where(html[data-solange-page="chess"][data-solange-theme="dark"]) .snoopy-commentary-bubble p{color:hsl(223 8% 81% / 1)}
 
 /* adventure */
 :root:where(html[data-solange-page="adventure"][data-solange-theme="dark"]){color-scheme:dark;--sun:hsl(44 76% 75% / 1);--blue:hsl(221 76% 76% / 1);--ink:hsl(220 40% 80% / 1)}
