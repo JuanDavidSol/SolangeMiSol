@@ -1,0 +1,699 @@
+/* Modo oscuro global de Solange. El tema claro original permanece intacto. */
+html[data-solange-theme="dark"] {color-scheme:dark;background-color:#201a24}
+.solange-theme-toggle {
+  position:fixed!important;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));
+  z-index:2147482999;display:inline-flex!important;align-items:center;justify-content:center;gap:7px;
+  width:auto;min-width:44px;min-height:44px;padding:9px 14px!important;margin:0!important;
+  border:1px solid #bd7899!important;border-radius:999px!important;background:#fff8f3!important;
+  color:#732e52!important;font:600 12px/1.2 system-ui,sans-serif!important;box-shadow:0 4px 18px #33182b3b;
+  cursor:pointer;touch-action:manipulation;transition:background-color .15s,color .15s;
+}
+.solange-theme-toggle .solange-theme-icon {font:23px/1 system-ui,sans-serif;color:inherit}
+html[data-solange-theme="dark"] .solange-theme-toggle {background:#322437!important;color:#ffcae1!important;border-color:#93637f!important}
+.solange-theme-toggle:focus-visible {outline:3px solid #d869a0!important;outline-offset:3px}
+@media(max-width:600px) {
+  .solange-theme-toggle {width:44px;height:44px;padding:0!important;left:max(9px,env(safe-area-inset-left));bottom:max(9px,env(safe-area-inset-bottom))}
+  .solange-theme-toggle .solange-theme-label {display:none}
+}
+@media(prefers-reduced-motion:reduce){.solange-theme-toggle{transition:none}}
+/* home */
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .juegos-btn{border:2px solid hsl(356 32% 38% / 1);background:hsl(354 34% 18% / 1);color:hsl(348 56% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .juegos-btn:hover{background:hsl(351 34% 19% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .juegos-btn:focus-visible{outline:3px solid #b44766}
+:root:where(html[data-solange-page="home"][data-solange-theme="dark"]){--sky:hsl(195 34% 20% / 1);--cream:hsl(37 34% 17% / 1);--brown:hsl(0 7% 79% / 1);--white:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) body{color:hsl(0 7% 79% / 1);background:hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .hero{background:linear-gradient(
+            180deg,
+            hsl(195 34% 21% / 1) 0%,
+            hsl(195 34% 18% / 1) 65%,
+            hsl(337 34% 18% / 1) 100%
+        )}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .small-text{color:hsl(344 11% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .hero h1{color:hsl(348 8% 80% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .hero h1 span{color:hsl(338 56% 75% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) button{border:none}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) #startBtn, :where(html[data-solange-page="home"][data-solange-theme="dark"]) #surpriseBtn, :where(html[data-solange-page="home"][data-solange-theme="dark"]) #closeBtn{background:hsl(0 0% 16% / 1);color:hsl(341 10% 79% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) #startBtn:hover, :where(html[data-solange-page="home"][data-solange-theme="dark"]) #surpriseBtn:hover, :where(html[data-solange-page="home"][data-solange-theme="dark"]) #closeBtn:hover{background:hsl(342 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .heart-big{color:#ec8eae}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .sparkle{color:#fff}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .grass{background:hsl(112 34% 22% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .letter-section{background:radial-gradient(
+            circle at 10% 20%,
+            hsl(339 34% 18% / 1) 0 8px,
+            transparent 9px
+        ),
+        radial-gradient(
+            circle at 90% 70%,
+            hsl(195 34% 19% / 1) 0 7px,
+            transparent 8px
+        ),
+        hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .section-title h2{color:hsl(344 10% 79% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .section-title span{color:hsl(339 62% 74% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .letter{background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .letter::before{border:2px dashed hsl(339 32% 33% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .letter-top{color:hsl(338 58% 74% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .hello{color:hsl(339 54% 75% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .final-message{color:hsl(339 54% 75% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .signature{color:hsl(346 12% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .snoopy-section{background:hsl(336 34% 18% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .snoopy-card{background:linear-gradient(
+            120deg,
+            hsl(195 34% 20% / 1),
+            hsl(191 34% 18% / 1)
+        )}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .card-decoration{color:#fff}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section{background:radial-gradient(
+            circle at 15% 20%,
+            hsl(0 0% 16% / 0.9) 0 3px,
+            transparent 4px
+        ),
+        radial-gradient(
+            circle at 85% 30%,
+            hsl(0 0% 16% / 0.8) 0 4px,
+            transparent 5px
+        ),
+        radial-gradient(
+            circle at 20% 80%,
+            hsl(338 34% 20% / 0.45) 0 80px,
+            transparent 81px
+        ),
+        radial-gradient(
+            circle at 85% 80%,
+            hsl(195 34% 20% / 0.5) 0 100px,
+            transparent 101px
+        ),
+        linear-gradient(
+            180deg,
+            hsl(37 34% 17% / 1) 0%,
+            hsl(337 34% 18% / 1) 48%,
+            hsl(195 34% 19% / 1) 100%
+        )}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section::before{color:rgba(231, 142, 175, .18)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section::after{color:rgba(191, 233, 247, .6)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section-title h2{color:hsl(344 10% 79% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section-title span{color:hsl(339 62% 74% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-card{background:linear-gradient(
+            135deg,
+            hsl(0 0% 16% / 0.88),
+            hsl(338 34% 16% / 0.82)
+        );border:1px solid hsl(0 0% 32% / 0.9)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-card::before{border:2px dashed hsl(339 32% 33% / 0.7)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-card::after{background:hsl(195 34% 20% / 0.45)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-decoration-1{color:#e89ab6}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-decoration-2{color:#9bd8ec}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .snoopy-video-container{background:linear-gradient(
+            135deg,
+            hsl(337 34% 20% / 1),
+            hsl(196 34% 20% / 1),
+            hsl(335 34% 18% / 1)
+        )}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .snoopy-video{background:hsl(196 34% 18% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .sound-hint{background:hsl(0 0% 16% / 0.94);color:hsl(338 9% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-message p{color:hsl(338 9% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-message::before{color:hsl(339 62% 74% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .moments{background:hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .moment-card{background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .surprise{background:rgba(60, 45, 50, .55)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .surprise-box{background:hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .close{color:hsl(343 10% 77% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .surprise-heart{color:#ed8eae}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .surprise-box h2{color:hsl(339 54% 75% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .heart-floating{color:#ee9bb8}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) footer{background:hsl(195 34% 20% / 1);color:hsl(340 8% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) footer span{color:hsl(339 54% 75% / 1)}
+:root:where(html[data-solange-page="home"][data-solange-theme="dark"]){--sky:hsl(195 34% 20% / 1);--cream:hsl(37 34% 17% / 1);--brown:hsl(0 7% 79% / 1);--white:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) body{color:hsl(0 7% 79% / 1);background:hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .hero{background:linear-gradient(
+            180deg,
+            hsl(195 34% 21% / 1) 0%,
+            hsl(195 34% 18% / 1) 65%,
+            hsl(337 34% 18% / 1) 100%
+        )}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .small-text{color:hsl(344 11% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .hero h1{color:hsl(348 8% 80% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .hero h1 span{color:hsl(338 56% 75% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) button{border:none}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) #startBtn, :where(html[data-solange-page="home"][data-solange-theme="dark"]) #surpriseBtn, :where(html[data-solange-page="home"][data-solange-theme="dark"]) #closeBtn{background:hsl(0 0% 16% / 1);color:hsl(341 10% 79% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) #startBtn:hover, :where(html[data-solange-page="home"][data-solange-theme="dark"]) #surpriseBtn:hover, :where(html[data-solange-page="home"][data-solange-theme="dark"]) #closeBtn:hover{background:hsl(342 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .heart-big{color:#ec8eae}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .sparkle{color:#fff}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .grass{background:hsl(112 34% 22% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .letter-section{background:radial-gradient(
+            circle at 10% 20%,
+            hsl(339 34% 18% / 1) 0 8px,
+            transparent 9px
+        ),
+        radial-gradient(
+            circle at 90% 70%,
+            hsl(195 34% 19% / 1) 0 7px,
+            transparent 8px
+        ),
+        hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .section-title h2{color:hsl(344 10% 79% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .section-title span{color:hsl(339 62% 74% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .letter{background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .letter::before{border:2px dashed hsl(339 32% 33% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .letter-top{color:hsl(338 58% 74% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .hello{color:hsl(339 54% 75% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .final-message{color:hsl(339 54% 75% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .signature{color:hsl(346 12% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .snoopy-section{background:hsl(336 34% 18% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .snoopy-card{background:linear-gradient(
+            120deg,
+            hsl(195 34% 20% / 1),
+            hsl(191 34% 18% / 1)
+        )}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .card-decoration{color:#fff}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section{background:radial-gradient(
+            circle at 15% 25%,
+            hsl(339 34% 18% / 1) 0 7px,
+            transparent 8px
+        ),
+        radial-gradient(
+            circle at 85% 70%,
+            hsl(195 34% 19% / 1) 0 7px,
+            transparent 8px
+        ),
+        hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section::before{color:rgba(231, 142, 175, .14)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section::after{color:rgba(191, 233, 247, .5)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section-title h2{color:hsl(344 10% 79% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-section-title span{color:hsl(339 62% 74% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-card{background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-card::before{border:2px dashed hsl(339 32% 33% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-decoration-1{color:#e89ab6}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-decoration-2{color:#9bd8ec}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .snoopy-video{background:hsl(196 34% 18% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .sound-hint{background:hsl(0 0% 16% / 0.92);color:hsl(338 9% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-message p{color:hsl(338 9% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .video-message::before{color:hsl(339 62% 74% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .moments{background:hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .moment-card{background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .surprise{background:rgba(60, 45, 50, .55)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .surprise-box{background:hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .close{color:hsl(343 10% 77% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .surprise-heart{color:#ed8eae}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .surprise-box h2{color:hsl(339 54% 75% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .heart-floating{color:#ee9bb8}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) footer{background:hsl(195 34% 20% / 1);color:hsl(340 8% 78% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) footer span{color:hsl(339 54% 75% / 1)}
+
+@media (max-width: 800px){
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .paint-snoopy-btn{background:hsl(0 0% 16% / 0.82);color:hsl(338 43% 75% / 1);border:1.5px solid hsl(339 32% 33% / 1)}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .paint-snoopy-btn::before{background:linear-gradient(
+        90deg,
+        transparent,
+        hsl(0 0% 16% / 0.75),
+        transparent
+    )}
+:where(html[data-solange-page="home"][data-solange-theme="dark"]) .paint-snoopy-btn:hover{background:hsl(338 34% 16% / 1);border-color:hsl(338 32% 35% / 1)}
+}
+
+/* games */
+:root:where(html[data-solange-page="games"][data-solange-theme="dark"]){--bg:hsl(29 34% 17% / 1);--ink:hsl(244 12% 80% / 1);--muted:hsl(243 7% 76% / 1);--red:hsl(356 76% 75% / 1);--red-soft:hsl(356 34% 18% / 1);--sky:hsl(201 34% 20% / 1);--card:hsl(0 0% 16% / 1);--line:hsl(32 32% 33% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) body{background:radial-gradient(circle at 15% 0, hsl(0 0% 16% / 1) 0, hsl(29 34% 17% / 1) 45%);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .back{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .mascot{background:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) h1{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) header p{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .tabs button, :where(html[data-solange-page="games"][data-solange-theme="dark"]) .tool{border:2px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .tabs button[aria-selected="true"]{border-color:hsl(356 32% 38% / 1);background:hsl(356 34% 27% / 1);color:#fff}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .tool:hover, :where(html[data-solange-page="games"][data-solange-theme="dark"]) .tabs button:hover{border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .panel{border:2px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .rules{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) select{border:2px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .status{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .score{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .cell{border:2px solid hsl(32 32% 33% / 1);background:hsl(29 34% 17% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .cell:hover:not(:disabled){background:hsl(356 34% 18% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .cell.win{border-color:hsl(356 32% 38% / 1);background:hsl(356 34% 18% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sudoku{border:3px solid #3b3a4a}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sc{border:1px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(215 49% 77% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sc.given{background:hsl(34 34% 17% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sc.br{border-right:3px solid #3b3a4a}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sc.bb{border-bottom:3px solid #3b3a4a}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sc.peer{background:hsl(207 34% 17% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sc.same{background:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sc.sel{background:hsl(200 34% 23% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sc.bad{background:hsl(356 34% 18% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .pad button{border:2px solid hsl(32 32% 33% / 1);background:hsl(29 34% 17% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .pad button:hover{border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .mc{border:2px solid hsl(32 32% 33% / 1);background:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .mc.open{background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .mc.done{background:hsl(356 34% 18% / 1);border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .clue{background:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .keys button{border:2px solid hsl(32 32% 33% / 1);background:hsl(29 34% 17% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .keys button.ok{border-color:hsl(134 32% 36% / 1);background:hsl(129 34% 19% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .keys button.no{border-color:hsl(356 32% 38% / 1);background:hsl(356 34% 18% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .toast{background:#3b3a4a;color:#fff}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .reward{border:2px solid hsl(32 32% 33% / 1);background:hsl(29 34% 17% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .reward small{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .reward .vale{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .reward button{border:2px solid hsl(356 32% 38% / 1);background:hsl(356 34% 27% / 1);color:#fff}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .reward button:disabled{border-color:hsl(32 32% 33% / 1);background:hsl(32 34% 20% / 1);color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .gem.row::after, :where(html[data-solange-page="games"][data-solange-theme="dark"]) .gem.col::after{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .gem.star{background:hsl(52 34% 19% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .m3{background:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .gem{border:2px solid hsl(0 0% 32% / 1);background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .gem.sel{border-color:hsl(356 32% 38% / 1);background:hsl(356 34% 18% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .gem.hint{border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .stats{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .coins{background:hsl(356 34% 18% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .c4{background:hsl(215 49% 30% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .c4c{background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .c4c.win{background:hsl(52 34% 19% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .g48{background:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .ctrl button{border:2px solid hsl(32 32% 33% / 1);background:hsl(29 34% 17% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .ctrl button:active{background:hsl(356 34% 18% / 1);border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .empty{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .dpad button, :where(html[data-solange-page="games"][data-solange-theme="dark"]) .pad-m button{border:2px solid hsl(32 32% 33% / 1);background:hsl(29 34% 17% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .dpad button:active, :where(html[data-solange-page="games"][data-solange-theme="dark"]) .pad-m button:active{background:hsl(356 34% 18% / 1);border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .aventura-frame{border:2px solid hsl(32 32% 33% / 1);background:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .aventura-label{background:hsl(356 34% 18% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .snoopy-chess-feature{background:linear-gradient(110deg,hsl(41 34% 18% / 1),hsl(324 34% 16% / 1));border:2px solid hsl(34 32% 34% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .snoopy-chess-feature h2{color:hsl(12 25% 79% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .snoopy-chess-feature p{color:hsl(18 9% 77% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .snoopy-chess-feature small{color:hsl(32 29% 77% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .snoopy-chess-feature a{background:hsl(356 34% 27% / 1);color:#fff}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .snoopy-chess-feature a:hover{background:hsl(350 54% 31% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .snoopy-chess-feature a:focus-visible{outline:3px solid #b44766}
+:root:where(html[data-solange-page="games"][data-solange-theme="dark"]){--sn-ink:hsl(244 12% 80% / 1);--sn-cream:hsl(52 34% 19% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) body{background:radial-gradient(circle at 15% 0, hsl(0 0% 16% / 1) 0, hsl(0 0% 16% / 0) 45%),
+    radial-gradient(hsl(356 34% 27% / 0.122) 1.3px, #0000 1.7px) 0 0 / 14px 14px,
+    hsl(29 34% 17% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) :where(button, select, a, [tabindex]):focus-visible{outline:3px solid hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sn-heart{color:hsl(355 76% 74% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sn-star{color:hsl(45 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) header{border:3px solid #3b3a4a;background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .back{border:2px solid #3b3a4a;background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .back:hover{background:hsl(356 34% 18% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .mascot{border:4px solid hsl(0 0% 32% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) model-viewer.sn-3d{background:radial-gradient(circle at 50% 40%, hsl(0 0% 16% / 1), hsl(201 34% 20% / 1));outline:none}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) p.sn-say{border:2px solid #3b3a4a;background:hsl(52 34% 19% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .coins{border:2px solid #3b3a4a;background:hsl(41 34% 20% / 1);color:hsl(36 75% 79% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .tabs button, :where(html[data-solange-page="games"][data-solange-theme="dark"]) .tool{border:2px solid #3b3a4a}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .tabs button:hover{border-color:#3b3a4a;background:hsl(356 34% 18% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .tabs button[aria-selected="true"]{border-color:#3b3a4a;background:hsl(356 34% 27% / 1);color:#fff}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .tool:hover{border-color:#3b3a4a;background:hsl(356 34% 18% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .panel{border:3px solid #3b3a4a}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .panel::before, :where(html[data-solange-page="games"][data-solange-theme="dark"]) .panel::after{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .panel h2{border:3px solid #3b3a4a;background:hsl(356 34% 27% / 1);color:#fff}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .rules{border:2px dashed hsl(32 32% 33% / 1);background:hsl(35 34% 17% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .reward{border:2px solid #3b3a4a}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sn-burst{color:hsl(355 76% 74% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sn-float{color:hsl(36 75% 79% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sn-casita{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .sn-casita b{color:hsl(356 76% 75% / 1)}
+
+@media(max-width:720px){
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .mobile-game-picker label{color:hsl(348 50% 77% / 1)}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .mobile-game-picker select{border:2px solid #3b3a4a;background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1)}
+}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .panel.aventura-compact{background:transparent}
+:where(html[data-solange-page="games"][data-solange-theme="dark"]) .panel.aventura-compact .aventura-frame{background:transparent}
+
+/* music */
+:root:where(html[data-solange-page="music"][data-solange-theme="dark"]){color-scheme:dark;--muted:hsl(115 6% 75% / 1);--lime:hsl(72 68% 75% / 1);--coral:hsl(13 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) body{background:hsl(27 34% 17% / 1);background-image:repeating-linear-gradient(0deg, hsl(0 0% 16% / 0.016) 0 1px, transparent 1px 5px),
+        radial-gradient(ellipse at 75% -12%, #65774525 0, transparent 34%);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .topbar{border-bottom:1px solid hsl(339 32% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .brand-mark{background:hsl(356 34% 27% / 1);color:hsl(133 16% 81% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .brand small{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .eyebrow{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player{border:1px solid #465346;background-color:#25352a;background-image:repeating-linear-gradient(135deg, transparent 0 24px, hsl(0 0% 16% / 0.027) 24px 25px),
+        radial-gradient(ellipse at 72% 15%, hsl(70 34% 27% / 0.251) 0, transparent 46%)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-info{color:#eff2d9}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-label{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-subtitle{color:#c2d4bf}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) audio::-webkit-media-controls-panel{background:hsl(80 21% 19% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .empty-mark{border:1px solid hsl(70 32% 37% / 0.447);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport-count{color:#c2d4bf}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport button{border:1px solid hsl(70 32% 37% / 0.333);background:transparent;color:#eff2d9}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport button:hover:not(:disabled){background:hsl(0 0% 16% / 0.098)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport button.mode-active{border-color:hsl(356 32% 38% / 1);background:hsl(72 34% 27% / 0.133);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport .main-play{border-color:hsl(356 32% 38% / 1);background:hsl(356 34% 27% / 1);color:hsl(133 16% 81% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-options{color:#c2d4bf}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-options select{border:1px solid hsl(70 32% 37% / 0.333);background:#1b2b20;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .eq{color:#c2d4bf}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .eq select{border:1px solid hsl(70 32% 37% / 0.333);background:#1b2b20;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .section-heading{border-bottom:1px solid hsl(339 32% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .section-heading span{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-button{border:1px solid #53614f;background:#20271f;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-button:hover, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-button[aria-pressed="true"]{border-color:hsl(356 32% 38% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-status{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .upload-button{border:1px solid hsl(356 32% 38% / 1);background:hsl(356 34% 27% / 1);color:hsl(133 16% 81% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .upload-button:hover{background:hsl(71 34% 25% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .folder-button{border:1px solid #53614f;background:#20271f;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .folder-button:hover{border-color:hsl(356 32% 38% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .clear-button{border:1px solid #4b574b;background:#1b211b;color:#f0a08a}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .clear-button:hover:not(:disabled){background:#2b3028}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .filter-input{border:1px solid #3c463d;background:#1b211c;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .filter-input:focus{border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .filter-tab{border:1px solid transparent;background:transparent;color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .filter-tab[aria-pressed="true"]{border-color:#485548;background:#20271f;color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .sort-label{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .sort-label select{border:1px solid #3c463d;background:#1b211c;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .drop-zone{border:1px dashed transparent}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .drop-zone.dragging{border-color:hsl(27 32% 37% / 1);background:hsl(72 34% 27% / 0.078)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .empty-library{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track{border-bottom:1px solid hsl(120 7% 35% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track:hover{background:#1b211b}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track.active{background:#283329}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track-play{border:1px solid #495448;background:#242c24;color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track.active .track-play{border-color:hsl(356 32% 38% / 1);background:hsl(356 34% 27% / 1);color:hsl(133 16% 81% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track-name{color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track-meta{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track-duration{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .favorite-button{background:transparent;color:hsl(125 5% 76% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .favorite-button.active{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .remove-button{background:transparent;color:hsl(125 5% 76% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .remove-button:hover{color:hsl(27 76% 74% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .sort-label select, :where(html[data-solange-page="music"][data-solange-theme="dark"]) #playlist-select{border:1px solid #3c463d;background:#1b211c;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .menu-button{background:transparent;color:hsl(125 5% 76% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .menu-button:hover{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) #track-menu{border:1px solid #566449;background:#1f2a21}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) #track-menu button{background:transparent;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) #track-menu button:hover{background:#38533b}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .queue-panel{border:1px solid #3c463d;background:#1b211c}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .queue-head, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .queue-item{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .queue-head{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .queue-panel button{background:transparent;color:#f0a08a}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-button[aria-pressed="true"]{background:hsl(72 34% 27% / 0.133)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-button{border:1px solid #53614f;background:#20271f;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-button:hover{border-color:hsl(356 32% 38% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .ai-input{border:1px solid #3c463d;background:#1b211c;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .ai-input:focus{border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) dialog#settings{border:1px solid #566449;background:#1b231c;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) dialog#settings::backdrop{background:#050805b0}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body h3{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body section{border-top:1px solid hsl(339 32% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body label{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body label.switch{color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body input[type="text"], :where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body input[type="password"]{border:1px solid #3c463d;background:#111510;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-note, :where(html[data-solange-page="music"][data-solange-theme="dark"]) #ai-test-status{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body button{border:1px solid #53614f;background:#20271f;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body button:hover{border-color:hsl(356 32% 38% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) #close-settings{border-color:hsl(356 32% 38% / 1);background:hsl(356 34% 27% / 1);color:hsl(133 16% 81% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) #close-settings:hover{background:hsl(71 34% 25% / 1);color:hsl(133 16% 81% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .lyrics-lines p{color:hsl(125 5% 76% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .lyrics-lines p.plain{color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .lyrics-lines p.active{color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .stats-grid dt{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .stats-grid dd{color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body select{border:1px solid #3c463d;background:#111510;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .notice{border-left:3px solid hsl(27 32% 37% / 1);background:#201e1a;color:hsl(98 7% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .footer{border-top:1px solid hsl(339 32% 32% / 1);color:hsl(114 4% 76% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .toast{border:1px solid #566449;background:#27382c;color:#eff1df}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .sonora-chat{border:1px solid #53694b;background:linear-gradient(155deg,#1d2b21,#171e18)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-heading h2{color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-heading h2 span{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-heading p{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-mode{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-mode select{border:1px solid #53614f;background:#131c15;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-feed{border:1px solid #3b4a3d;background:#101810}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message{border:1px solid #3c4b3c;background:#243329;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message.user{border-color:#9cb84c;background:#354626}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message .who{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message.user .who{color:#d9eeb7}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-compose textarea{border:1px solid #4c5e4e;outline:none;background:#101810;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-compose textarea:focus{border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-compose button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-actions button{border:1px solid #627b44;background:#293927;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-compose #chat-send{background:hsl(356 34% 27% / 1);color:hsl(136 21% 81% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-compose #chat-mic{border-color:#7c9952}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) #chat-mic[aria-pressed="true"]{background:hsl(72 34% 27% / 0.212);border-color:hsl(356 32% 38% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-hints span{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-hints button{border:1px solid #4c6047;background:#263529;color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-hints button:hover{border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message h3, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message h4{color:inherit}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message pre{background:hsl(336 34% 17% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message a{color:hsl(344 53% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-actions .chat-info{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) #chat-status{color:#c8d59d}
+:root:where(html[data-solange-page="music"][data-solange-theme="dark"]){color-scheme:dark;--ink:hsl(244 12% 80% / 1);--muted:hsl(285 7% 77% / 1);--paper:hsl(27 34% 17% / 1);--line:hsl(339 32% 32% / 1);--forest:hsl(347 34% 17% / 1);--forest-light:hsl(349 34% 19% / 1);--lime:hsl(356 76% 75% / 1);--coral:hsl(27 76% 74% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) body{background:radial-gradient(circle at 8% 0%,hsl(203 34% 18% / 1) 0%,transparent 29%),
+        radial-gradient(circle at 95% 5%,hsl(8 34% 18% / 1) 0%,transparent 30%),hsl(27 34% 17% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .topbar{background:hsl(0 0% 16% / 0.851);border:2px solid hsl(351 32% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .brand-mark{border:3px solid hsl(0 0% 32% / 1);background:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .brand{color:hsl(349 53% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .brand small{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .topbar .top-links a{border:1px solid hsl(342 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(351 55% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .topbar .top-links a:hover{background:hsl(352 34% 17% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .eyebrow{color:hsl(347 66% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .intro h1{color:hsl(350 57% 76% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .intro-snoopy{border:2px solid hsl(0 0% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .sonora-chat, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .library, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-library{border:2px solid hsl(339 32% 32% / 1);background:hsl(30 34% 16% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player{background:linear-gradient(125deg,hsl(4 34% 17% / 1),hsl(203 34% 17% / 1) 65%,hsl(46 34% 18% / 1));border-color:hsl(344 32% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-info, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-subtitle, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-options, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .eq, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .track-meta, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-status, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-hints span{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-label{color:hsl(348 60% 76% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport .main-play{background:hsl(0 0% 16% / 1);border:1px solid hsl(344 32% 35% / 1);color:hsl(346 49% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport button:hover:not(:disabled){background:hsl(344 34% 17% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport .main-play{background:hsl(356 34% 27% / 1);color:#fff}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .transport-count{color:hsl(300 9% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .player-options select, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .eq select, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body select, :where(html[data-solange-page="music"][data-solange-theme="dark"]) #playlist-select, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .sort-label select{background:hsl(0 0% 16% / 1);color:hsl(286 10% 80% / 1);border:1px solid hsl(337 32% 33% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .sonora-chat{background:linear-gradient(145deg,hsl(40 34% 16% / 1),hsl(327 34% 17% / 1))}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-heading h2{color:hsl(348 54% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-heading p, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-mode{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-mode-hint{color:hsl(316 10% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-mode select{background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1);border-color:hsl(348 32% 33% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-feed{background:hsl(24 34% 17% / 1);border:1px solid hsl(7 32% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message{background:hsl(343 34% 17% / 1);color:hsl(300 9% 80% / 1);border-color:hsl(340 32% 33% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message.user{background:hsl(204 34% 18% / 1);color:hsl(209 21% 79% / 1);border-color:hsl(200 32% 34% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message .who{color:hsl(348 51% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-message.user .who{color:hsl(207 26% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-compose textarea, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .ai-input, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .filter-input{background:hsl(0 0% 16% / 1);color:hsl(260 12% 80% / 1);border:1px solid hsl(339 32% 33% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-compose button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-actions button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-hints button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .folder-button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .clear-button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body button{background:hsl(340 34% 16% / 1);border:1px solid hsl(341 32% 34% / 1);color:hsl(347 51% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .chat-compose #chat-send, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .upload-button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) #close-settings{background:hsl(356 34% 27% / 1);color:#fff;border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) #chat-mic[aria-pressed="true"], :where(html[data-solange-page="music"][data-solange-theme="dark"]) .voice-button[aria-pressed="true"]{background:hsl(344 34% 17% / 1);color:hsl(351 55% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .section-heading{border-color:hsl(344 32% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .section-heading span{color:hsl(348 56% 76% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track{border-bottom-color:hsl(346 32% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track:hover{background:hsl(344 34% 17% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track.active{background:hsl(343 34% 17% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .track-play, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .track.active .track-play{background:hsl(338 34% 17% / 1);color:hsl(347 55% 77% / 1);border-color:hsl(345 32% 34% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .favorite-button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .menu-button, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .remove-button{color:hsl(335 27% 75% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .filter-tab[aria-pressed="true"]{background:hsl(338 34% 17% / 1);color:hsl(345 50% 77% / 1);border-color:hsl(339 32% 33% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .filter-tab{color:hsl(303 8% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .queue-panel{background:hsl(340 34% 16% / 1);color:hsl(244 12% 80% / 1);border-color:hsl(334 32% 32% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .queue-head, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .queue-item{color:hsl(300 10% 78% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .empty-library{color:hsl(285 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) dialog#settings{background:hsl(17 34% 16% / 1);color:hsl(244 12% 80% / 1);border:2px solid hsl(341 32% 33% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body h2{color:hsl(348 55% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body h3{color:hsl(345 44% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body input[type="text"], :where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body input[type="password"]{background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1);border-color:hsl(344 32% 33% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body label, :where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-note, :where(html[data-solange-page="music"][data-solange-theme="dark"]) #ai-test-status{color:hsl(274 7% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body label.switch{color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body .settings-group{border:1px solid hsl(343 32% 32% / 1);background:hsl(330 34% 16% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body .settings-group summary{color:hsl(346 53% 77% / 1);background:hsl(345 34% 17% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body .settings-group summary:focus-visible{outline:2px solid hsl(345 32% 39% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body #gemini-model-select{border:1px solid hsl(337 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(286 10% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .settings-body #gemini-model-select:focus-visible{outline:2px solid hsl(345 32% 37% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .notice{background:hsl(43 34% 18% / 1);color:hsl(18 17% 77% / 1);border-left-color:hsl(25 32% 37% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .footer{border-color:hsl(343 32% 33% / 1);color:hsl(330 9% 76% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .toast{background:hsl(340 34% 17% / 1);color:hsl(347 52% 77% / 1);border-color:hsl(337 32% 34% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-head h2{color:hsl(348 52% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-head span{color:hsl(277 8% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-actions input{border:1px solid hsl(337 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(256 12% 80% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-actions button{border:1px solid hsl(344 32% 34% / 1);background:hsl(340 34% 17% / 1);color:hsl(344 50% 78% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-actions button.primary{background:hsl(356 34% 27% / 1);border-color:hsl(356 32% 38% / 1);color:#fff}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-status{color:hsl(300 6% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-library .cloud-help{color:hsl(305 5% 77% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-remember{color:hsl(284 7% 78% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-remember button{border:1px solid hsl(341 32% 34% / 1);background:hsl(0 0% 16% / 1);color:hsl(344 50% 78% / 1)}
+:where(html[data-solange-page="music"][data-solange-theme="dark"]) .cloud-remember p{color:hsl(285 8% 77% / 1)}
+
+/* library */
+:root:where(html[data-solange-page="library"][data-solange-theme="dark"]){color-scheme:dark;--ink:hsl(140 10% 80% / 1);--muted:hsl(133 4% 77% / 1);--paper:hsl(45 34% 17% / 1);--line:hsl(71 18% 32% / 1);--green:hsl(141 22% 79% / 1);--cream:hsl(42 34% 18% / 1);--white:hsl(48 34% 16% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) body{background:hsl(45 34% 17% / 1);color:hsl(140 10% 80% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) a{color:hsl(141 22% 79% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) button, :where(html[data-solange-page="library"][data-solange-theme="dark"]) .filebutton{border:1px solid hsl(71 18% 32% / 1);background:hsl(48 34% 16% / 1);color:hsl(140 10% 80% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) button:hover, :where(html[data-solange-page="library"][data-solange-theme="dark"]) .filebutton:hover{border-color:#42674f}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .primary{background:#42674f;color:#fff;border-color:#42674f}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) button:focus-visible, :where(html[data-solange-page="library"][data-solange-theme="dark"]) a:focus-visible, :where(html[data-solange-page="library"][data-solange-theme="dark"]) input:focus-visible, :where(html[data-solange-page="library"][data-solange-theme="dark"]) textarea:focus-visible, :where(html[data-solange-page="library"][data-solange-theme="dark"]) select:focus-visible{outline:3px solid hsl(138 16% 39% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) header{background:hsl(48 34% 16% / 1);border-bottom:1px solid hsl(71 18% 32% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .eyebrow{color:hsl(141 22% 79% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .muted, :where(html[data-solange-page="library"][data-solange-theme="dark"]) small{color:hsl(133 4% 77% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .notice{background:hsl(86 24% 18% / 1);border:1px solid hsl(103 22% 32% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .panel{background:hsl(48 34% 16% / 1);border:1px solid hsl(71 18% 32% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) input[type=text], :where(html[data-solange-page="library"][data-solange-theme="dark"]) input[type=search], :where(html[data-solange-page="library"][data-solange-theme="dark"]) textarea, :where(html[data-solange-page="library"][data-solange-theme="dark"]) select{border:1px solid hsl(71 18% 32% / 1);background:hsl(0 0% 16% / 1);color:hsl(140 10% 80% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) details{border-top:1px solid hsl(71 18% 32% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .book.active{border:1px solid #42674f;background:hsl(93 31% 18% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .cover{background:hsl(116 19% 21% / 1);color:hsl(137 21% 79% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .hero{border-bottom:1px solid hsl(71 18% 32% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .player{background:hsl(42 34% 18% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .track{border-bottom:1px solid hsl(71 18% 32% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .track.active .title{color:hsl(141 22% 79% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .danger{color:hsl(0 45% 77% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) .empty{color:hsl(133 4% 77% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) #status{color:hsl(141 22% 79% / 1)}
+:where(html[data-solange-page="library"][data-solange-theme="dark"]) footer{color:hsl(133 4% 77% / 1)}
+
+/* paint */
+:root:where(html[data-solange-page="paint"][data-solange-theme="dark"]){--pink-dark:hsl(339 58% 75% / 1);--cream:hsl(37 34% 17% / 1);--ink:hsl(0 7% 80% / 1);--muted:hsl(0 5% 77% / 1);--white:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) body{color:hsl(0 7% 80% / 1);background:radial-gradient(circle at 10% 10%, hsl(339 34% 18% / 1) 0 10%, transparent 28%),
+        radial-gradient(circle at 90% 15%, hsl(201 34% 18% / 1) 0 12%, transparent 30%),
+        radial-gradient(circle at 50% 100%, hsl(43 34% 19% / 1) 0 15%, transparent 38%),
+        hsl(37 34% 17% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .floating-hearts span{color:rgba(239, 142, 174, .28)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .back-link{color:hsl(0 7% 80% / 1);background:hsl(0 0% 16% / 0.7);border:1px solid hsl(340 32% 35% / 0.2)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .back-link:hover{background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .mini-logo{color:hsl(339 58% 75% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .eyebrow{background:hsl(0 0% 16% / 0.8);color:hsl(339 58% 75% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .intro h1{color:hsl(339 58% 75% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .intro p{color:hsl(0 5% 77% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .paint-card{background:hsl(0 0% 16% / 0.88);border:1px solid hsl(340 32% 35% / 0.18)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .drawing-selector{background:linear-gradient(
+        135deg,
+        hsl(338 34% 16% / 1),
+        hsl(204 34% 17% / 1)
+    );border:1px solid hsl(340 32% 35% / 0.16)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .selector-label{color:hsl(339 58% 75% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .selector-heading p{color:hsl(0 5% 77% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .selector-decoration{color:#ef8eae}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .drawing-option{border:2px solid transparent;background:hsl(0 0% 16% / 0.85)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .drawing-option img{background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .drawing-option span{color:hsl(0 5% 77% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .drawing-option:hover{border-color:hsl(340 32% 35% / 0.4)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .drawing-option.active{border-color:hsl(340 32% 35% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .drawing-option.active span{color:hsl(339 58% 75% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .tiny-label{color:hsl(339 58% 75% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .progress-box{background:hsl(340 34% 17% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .progress-box span:first-child{color:hsl(339 58% 75% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .progress-box span:last-child{color:hsl(0 5% 77% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .canvas-message, :where(html[data-solange-page="paint"][data-solange-theme="dark"]) .canvas-loading{background:hsl(0 0% 16% / 0.9)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .canvas-message small{color:hsl(0 5% 77% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .selected-name{color:hsl(339 58% 75% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .custom-color{color:hsl(0 5% 77% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .custom-color input{border:none;background:transparent}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .tool-btn{border:1px solid rgba(59,51,51,.15);background:hsl(0 0% 16% / 1);color:hsl(0 7% 80% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .tool-btn:hover{border-color:hsl(340 32% 35% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .tool-btn.save{background:hsl(340 34% 23% / 1);color:#fff;border-color:hsl(340 32% 35% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .tool-btn.save:hover{background:hsl(339 34% 26% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .tip{background:hsl(40 34% 17% / 1);color:hsl(0 5% 77% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .sweet-message span{color:#ef8eae}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) .sweet-message p{color:hsl(0 5% 77% / 1)}
+:where(html[data-solange-page="paint"][data-solange-theme="dark"]) footer{color:hsl(0 5% 77% / 1)}
+
+/* chess */
+
+
+/* adventure */
+:root:where(html[data-solange-page="adventure"][data-solange-theme="dark"]){color-scheme:dark;--sun:hsl(44 76% 75% / 1);--blue:hsl(221 76% 76% / 1);--ink:hsl(220 40% 80% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) body{color:hsl(220 40% 80% / 1);background-color:hsl(201 34% 20% / 1);background-image:linear-gradient(hsl(0 0% 16% / 0.478) 1px,transparent 1px),linear-gradient(90deg,hsl(0 0% 16% / 0.478) 1px,transparent 1px),linear-gradient(180deg,hsl(213 34% 22% / 1),hsl(194 34% 18% / 1) 65%,hsl(45 34% 21% / 1))}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) .eyebrow{color:hsl(219 64% 78% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) h1{color:hsl(6 62% 77% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) h1 .version{background:hsl(44 34% 26% / 1);border:3px solid #24385f;color:hsl(220 45% 80% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) header p{color:hsl(215 44% 79% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) #mario-panel{background:hsl(49 34% 19% / 1);border:5px solid #223964}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) #mario-start{background:hsl(7 68% 32% / 1);color:#fff;border:3px solid #7b211c}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) #mario-start:hover{background:hsl(6 34% 26% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) .hint{color:hsl(216 24% 78% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) #mario-ctrl button{border:3px solid #1a4580;background:hsl(46 34% 25% / 1);color:hsl(218 63% 80% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) #mario-ctrl button.is-active, :where(html[data-solange-page="adventure"][data-solange-theme="dark"]) #mario-ctrl button:active{background:hsl(196 34% 21% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) .foot, :where(html[data-solange-page="adventure"][data-solange-theme="dark"]) .extra{color:hsl(217 38% 79% / 1)}
+:where(html[data-solange-page="adventure"][data-solange-theme="dark"]) .tips span{background:hsl(43 34% 17% / 1);border:2px solid #2c5486}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game, html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game body{background:none !important}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-panel{border:4px solid #203252;background:hsl(49 34% 19% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button{border:2px solid #214b75;background:hsl(217 34% 17% / 1);color:hsl(214 51% 79% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button.is-active, html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button:active{background:hsl(198 34% 21% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button[data-dir="left"]{background:hsl(203 34% 19% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button[data-dir="right"]{background:hsl(203 34% 19% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button[data-dir="jump"]{background:hsl(130 34% 21% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button[data-dir="power"]{background:hsl(275 34% 18% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button[data-dir="run"]{background:hsl(43 34% 20% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button[data-dir="slide"]{background:hsl(206 34% 18% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button[data-dir="dash"]{background:hsl(26 34% 20% / 1)}
+html:where(html[data-solange-page="adventure"][data-solange-theme="dark"]).embedded-game #mario-ctrl button[data-dir="shoot"]{background:hsl(346 34% 18% / 1)}
+
+/* assistant */
+:root:where(html[data-solange-page="assistant"][data-solange-theme="dark"]){--bg:hsl(29 34% 17% / 1);--ink:hsl(244 12% 80% / 1);--muted:hsl(243 7% 76% / 1);--red:hsl(356 76% 75% / 1);--sky:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) body{background:radial-gradient(circle at 15% 0, hsl(0 0% 16% / 1) 0, hsl(29 34% 17% / 1) 45%);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .back{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .mascot{background:hsl(201 34% 20% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) h1{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) header p{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .note{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-settings{border:1px solid hsl(357 32% 33% / 1);background:hsl(0 0% 16% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-settings summary{color:hsl(351 55% 77% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-settings p{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-line input, :where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-line select{border:1px solid hsl(0 18% 34% / 1);background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-line button{background:hsl(356 34% 27% / 1);color:#fff}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-line .remove{background:hsl(0 6% 19% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-line .test{background:hsl(204 39% 29% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-settings .api-security-hint{color:hsl(18 32% 77% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-active{border:1px solid hsl(148 32% 34% / 1);background:hsl(140 34% 17% / 1);color:hsl(153 46% 80% / 1)}
+:where(html[data-solange-page="assistant"][data-solange-theme="dark"]) .api-active button{border:1px solid hsl(148 32% 34% / 1);background:hsl(0 0% 16% / 1);color:hsl(153 46% 80% / 1)}
+
+/* admin */
+:root:where(html[data-solange-page="admin"][data-solange-theme="dark"]){--bg:hsl(29 34% 17% / 1);--ink:hsl(244 12% 80% / 1);--muted:hsl(243 7% 76% / 1);--red:hsl(356 76% 75% / 1);--soft:hsl(356 34% 18% / 1);--line:hsl(32 32% 33% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) body{background:hsl(29 34% 17% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) h1{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) button, :where(html[data-solange-page="admin"][data-solange-theme="dark"]) .btn{border:2px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) button:hover{border-color:hsl(356 32% 38% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) button.on, :where(html[data-solange-page="admin"][data-solange-theme="dark"]) button.primary{background:hsl(356 34% 27% / 1);border-color:hsl(356 32% 38% / 1);color:#fff}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) button.danger{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) .card{background:hsl(0 0% 16% / 1);border:2px solid hsl(32 32% 33% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) input[type=text], :where(html[data-solange-page="admin"][data-solange-theme="dark"]) input[type=password], :where(html[data-solange-page="admin"][data-solange-theme="dark"]) input[type=number], :where(html[data-solange-page="admin"][data-solange-theme="dark"]) textarea, :where(html[data-solange-page="admin"][data-solange-theme="dark"]) select{border:2px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) .badge{background:hsl(356 34% 18% / 1);color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) .muted{color:hsl(243 7% 76% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) .ok{color:hsl(141 54% 78% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) .bad{color:hsl(356 76% 75% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) .msg.u{background:hsl(356 34% 18% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) .msg.a{background:hsl(37 27% 18% / 1)}
+:where(html[data-solange-page="admin"][data-solange-theme="dark"]) .toast{background:#3b3a4a;color:#fff}
+
+/* assistant-chat */
+html[data-solange-theme="dark"] .as-root{--r:hsl(356 76% 75% / 1);--rs:hsl(356 34% 18% / 1);--bg:hsl(29 34% 17% / 1);--ink:hsl(244 12% 80% / 1);--muted:hsl(243 7% 76% / 1);--line:hsl(32 32% 33% / 1);color:hsl(244 12% 80% / 1)}
+html[data-solange-theme="dark"] .as-fab{background:hsl(356 34% 27% / 1);color:#fff}
+html[data-solange-theme="dark"] .as-win{background:hsl(0 0% 16% / 1);border:2px solid hsl(32 32% 33% / 1)}
+html[data-solange-theme="dark"] .as-head{background:hsl(356 34% 27% / 1);color:#fff}
+html[data-solange-theme="dark"] .as-head .as-av{background:hsl(201 34% 20% / 1)}
+html[data-solange-theme="dark"] .as-head button{background:hsl(0 0% 16% / 0.188);color:#fff}
+html[data-solange-theme="dark"] .as-head button:hover{background:hsl(0 0% 16% / 0.333)}
+html[data-solange-theme="dark"] .as-replay{border:1px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1)}
+html[data-solange-theme="dark"] .as-replay:hover{border-color:hsl(356 32% 38% / 1)}
+html[data-solange-theme="dark"] .as-voice-used{color:hsl(243 7% 76% / 1)}
+html[data-solange-theme="dark"] .as-log{background:hsl(30 34% 17% / 1)}
+html[data-solange-theme="dark"] .as-msg.as-a{background:hsl(29 34% 17% / 1);border:1px solid hsl(32 32% 33% / 1)}
+html[data-solange-theme="dark"] .as-msg.as-u{background:hsl(356 34% 27% / 1);color:#fff}
+html[data-solange-theme="dark"] .as-md a{color:hsl(356 76% 75% / 1)}
+html[data-solange-theme="dark"] .as-md code{background:hsl(0 0% 75% / 0.051)}
+html[data-solange-theme="dark"] .as-md pre{background:#2b2a3a;color:#f3f0ff}
+html[data-solange-theme="dark"] .as-md pre code{background:none;color:inherit}
+html[data-solange-theme="dark"] .as-links a{background:hsl(356 34% 27% / 1);color:#fff}
+html[data-solange-theme="dark"] .as-chips button{border:2px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(244 12% 80% / 1)}
+html[data-solange-theme="dark"] .as-chips button:hover{border-color:hsl(356 32% 38% / 1)}
+html[data-solange-theme="dark"] .as-rate{background:none}
+html[data-solange-theme="dark"] .as-rate:hover:not(:disabled){background:hsl(0 0% 75% / 0.051)}
+html[data-solange-theme="dark"] .as-rate.on{background:hsl(356 34% 18% / 1)}
+html[data-solange-theme="dark"] .as-typing{background:hsl(29 34% 17% / 1);border:1px solid hsl(32 32% 33% / 1)}
+html[data-solange-theme="dark"] .as-typing i{background:hsl(243 7% 31% / 1)}
+html[data-solange-theme="dark"] .as-form{border-top:2px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1)}
+html[data-solange-theme="dark"] .as-form input{border:2px solid hsl(32 32% 33% / 1);color:hsl(244 12% 80% / 1)}
+html[data-solange-theme="dark"] .as-form input:focus{outline:none;border-color:hsl(356 32% 38% / 1)}
+html[data-solange-theme="dark"] .as-form button{background:hsl(356 34% 27% / 1);color:#fff}
+html[data-solange-theme="dark"] .as-form button.as-mic{background:hsl(348 34% 17% / 1);color:hsl(348 53% 78% / 1);border:1px solid hsl(32 32% 33% / 1)}
+html[data-solange-theme="dark"] .as-form button.as-mic.listening{background:hsl(356 34% 27% / 1);color:#fff}
+html[data-solange-theme="dark"] .as-mic-status{color:hsl(243 7% 76% / 1);background:hsl(30 34% 17% / 1);border-top:1px solid hsl(32 32% 33% / 1)}
+html[data-solange-theme="dark"] .as-v3{background:hsl(25 34% 17% / 1);border-bottom:1px solid hsl(32 32% 33% / 1)}
+html[data-solange-theme="dark"] .as-v3 summary{color:hsl(351 55% 77% / 1)}
+html[data-solange-theme="dark"] .as-v3 p{color:hsl(243 7% 76% / 1)}
+html[data-solange-theme="dark"] .as-fish{border-top:1px solid hsl(32 32% 33% / 1)}
+html[data-solange-theme="dark"] .as-fish input[type=password], html[data-solange-theme="dark"] .as-fish textarea{border:1px solid hsl(32 32% 33% / 1);color:hsl(244 12% 80% / 1);background:hsl(0 0% 16% / 1)}
+html[data-solange-theme="dark"] .as-fish .as-fish-on{background:hsl(356 34% 27% / 1);color:#fff}
+html[data-solange-theme="dark"] .as-v3 button, html[data-solange-theme="dark"] .as-v3-status button{border:1px solid hsl(32 32% 33% / 1);background:hsl(0 0% 16% / 1);color:hsl(351 55% 77% / 1)}
+html[data-solange-theme="dark"] .as-v3-status{background:hsl(25 34% 17% / 1);color:hsl(347 23% 78% / 1)}
+html[data-solange-theme="dark"] .as-err{color:hsl(243 7% 76% / 1)}
+
+/* Ajustes puntuales: contenido artístico, controles y enlaces en línea. */
+html[data-solange-theme="dark"] body {color-scheme:dark}
+html[data-solange-page="home"][data-solange-theme="dark"] a.juegos-btn[style] {background:#2c293c!important;color:#e6c8ef!important;border-color:#8b6c97!important}
+html[data-solange-page="games"][data-solange-theme="dark"] .t48 {color:#29212c}
+html[data-solange-page="games"][data-solange-theme="dark"] .t48:empty {background:#ffffff16}
+html[data-solange-page="games"][data-solange-theme="dark"] .toast {background:#3c2639;color:#fff}
+html[data-solange-page="chess"][data-solange-theme="dark"] .captured-piece.black {color:#283c37;text-shadow:0 0 1px #d6e8ce,0 1px 1px #d6e8ce}
+html[data-solange-page="chess"][data-solange-theme="dark"] .heading {text-shadow:none}
+html[data-solange-page="animation"][data-solange-theme="dark"] body {background:radial-gradient(circle at 50% 45%,#160c20 0%,#0c0813 45%,#030205 100%)}
+html[data-solange-theme="dark"] input::placeholder,html[data-solange-theme="dark"] textarea::placeholder {color:#b4a8b5;opacity:1}
+html[data-solange-theme="dark"] .as-root {--ink:#ebdce8;--muted:#c2b2c1;--bg:#2d2532;--line:#594658;--r:#e99bb8;--rs:#412b3b}
+html[data-solange-theme="dark"] .as-root .as-fab,html[data-solange-theme="dark"] .as-root .as-head,html[data-solange-theme="dark"] .as-root .as-msg.as-u,html[data-solange-theme="dark"] .as-root .as-links a {background:#863b58;color:#fff}
