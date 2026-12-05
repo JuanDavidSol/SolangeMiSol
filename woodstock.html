@@ -793,7 +793,7 @@
       const EQ_BANDS = [{ f: 60, type: 'lowshelf', label: '60' }, { f: 230, type: 'peaking', label: '230' }, { f: 910, type: 'peaking', label: '910' }, { f: 3600, type: 'peaking', label: '3.6k' }, { f: 14000, type: 'highshelf', label: '14k' }];
       const EQ_PRESETS = { flat: [0, 0, 0, 0, 0], rock: [5, 3, -2, 3, 5], pop: [-1, 3, 4, 2, -1], bass: [8, 5, 0, -1, -2], vocal: [-3, 0, 4, 4, 1], classical: [4, 2, -2, 2, 4] };
       const EQ_NAMES = { flat: 'Plano', rock: 'Rock', pop: 'Pop', bass: 'Bajos', vocal: 'Voces', classical: 'Clásica' };
-      let audioContext = null, eqFilters = [], fadeGain = null, analyser = null, boostGain = null;
+      let audioContext = null, eqFilters = [], fadeGain = null, analyser = null, boostGain = null, djEqAnalyser = null;
       let fading = false, fadeInNext = false, silentMs = 0, extrasFor = '', lyricsRenderedFor = '', lyricLines = [], lastActiveLyric = -1, lyricsTarget = null;
       let crossfadeSeconds = Number(readSetting('sonora-crossfade')) || 0;
       let skipSilence = readSetting('sonora-skipsilence') === 'true';
@@ -827,8 +827,15 @@
           if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
           analyser = audioContext.createAnalyser(); analyser.fftSize = 1024;
           eqFilters[eqFilters.length - 1].connect(analyser);
+          // Analizador independiente: respuesta rápida del ecualizador inferior sin cambiar el vinilo ni el audio.
+          try {
+            djEqAnalyser = audioContext.createAnalyser();
+            djEqAnalyser.fftSize = 2048;
+            djEqAnalyser.smoothingTimeConstant = .12;
+            eqFilters[eqFilters.length - 1].connect(djEqAnalyser);
+          } catch { djEqAnalyser = null; }
           setInterval(watchSilence, 250);
-        } catch { audioContext = null; eqFilters = []; fadeGain = null; analyser = null; boostGain = null; document.querySelector('#volume').max = '1'; }
+        } catch { audioContext = null; eqFilters = []; fadeGain = null; analyser = null; boostGain = null; djEqAnalyser = null; document.querySelector('#volume').max = '1'; }
       }
 
       // Visualizador DJ: espectro y forma de onda de la canción, sin acceder al micrófono.
@@ -838,6 +845,8 @@
       const djEqCanvas = document.querySelector('#dj-equalizer');
       const djEqCtx = djEqCanvas.getContext('2d');
       const djEqLevels = new Float32Array(12), djEqPeaks = new Float32Array(12);
+      const djEqReference = new Float32Array(12); djEqReference.fill(NaN);
+      let djEqData = null, djEqLast = -Infinity;
       const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
       const spectrumBars = new Float32Array(64);
       const voiceWave = new Float32Array(96);
@@ -855,9 +864,16 @@
           const low = 45 * Math.pow(240, i / n), high = 45 * Math.pow(240, (i + 1) / n);
           // Realza las frecuencias medias, donde suele concentrarse la voz.
           const isVoice = low < 3400 && high > 300;
-          const target = idle ? 0 : Math.min(1, Math.pow(band(low, high), .78) * (isVoice ? 1.13 : 1.03));
-          djEqLevels[i] = mixTo(djEqLevels[i], target, dt, target > djEqLevels[i] ? 85 : 230);
-          djEqPeaks[i] = Math.max(djEqLevels[i], djEqPeaks[i] - dt * .00065);
+          const db = idle ? -100 : band(low, high);
+          // Normalización de sensibilidad visual por banda: evita que una canción fuerte sature toda la pantalla.
+          const baseline = Number.isFinite(djEqReference[i]) ? djEqReference[i] : Math.max(-75, Math.min(-20, db));
+          if (!idle && db > -85) djEqReference[i] = mixTo(baseline, db, dt, 1800);
+          const gate = Math.max(0, Math.min(1, (db + 85) / 35));
+          const relative = (db - baseline) / 28;
+          const absolute = Math.max(0, Math.min(1, (db + 75) / 65));
+          const target = idle ? 0 : Math.max(0, Math.min(.98, gate * (.32 + absolute * .24 + relative + (isVoice ? .055 : 0))));
+          djEqLevels[i] = mixTo(djEqLevels[i], target, dt, target > djEqLevels[i] ? 25 : 90);
+          djEqPeaks[i] = Math.max(djEqLevels[i], djEqPeaks[i] - dt * .0021);
           const level = Math.min(segs, Math.ceil(djEqLevels[i] * segs));
           const x = left + i * step;
           for (let j = 0; j < segs; j++) {
@@ -890,7 +906,7 @@
         if (spectrumFrame !== null) cancelAnimationFrame(spectrumFrame);
         spectrumFrame = null; spectrumLast = -Infinity;
         spectrumBars.fill(0); voiceWave.fill(0); spectrumEnergy = 0; spectrumHue = 300;
-        djEqLevels.fill(0); djEqPeaks.fill(0); drawDjEqualizer(() => 0, 0, true);
+        djEqLevels.fill(0); djEqPeaks.fill(0); djEqReference.fill(NaN); djEqLast = -Infinity; drawDjEqualizer(() => 0, 0, true);
         djBass = djVoice = djTreble = djPhase = 0;
         discVisual.classList.remove('audio-reactive');
       }
@@ -902,6 +918,28 @@
         spectrumFrame = null;
         if (!canAnimateDisc()) { stopDiscSpectrum(); return; }
         spectrumFrame = requestAnimationFrame(drawDiscSpectrum);
+        // Ecualizador inferior a la frecuencia de pantalla; vinilo mantiene sus 30 fps.
+        const eqDt = Math.min(50, time - djEqLast);
+        if (time - djEqLast >= 14) {
+          djEqLast = time;
+          const eqSource = djEqAnalyser || analyser;
+          if (!djEqData || djEqData.length !== eqSource.frequencyBinCount) djEqData = new Float32Array(eqSource.frequencyBinCount);
+          eqSource.getFloatFrequencyData(djEqData);
+          const eqHz = audioContext.sampleRate / eqSource.fftSize;
+          const eqAudible = !audio.muted && playerVolume > 0;
+          drawDjEqualizer((low, high) => {
+            if (!eqAudible) return -100;
+            const first = Math.max(1, Math.floor(low / eqHz));
+            const last = Math.min(djEqData.length - 1, Math.max(first, Math.floor(high / eqHz)));
+            if (first > last) return -100;
+            let power = 0, peak = 0;
+            for (let i = first; i <= last; i++) {
+              const p = Math.pow(10, Math.max(-100, djEqData[i]) / 10);
+              power += p; peak = Math.max(peak, p);
+            }
+            return 10 * Math.log10(Math.max(1e-10, .8 * power / (last - first + 1) + .2 * peak));
+          }, eqDt);
+        }
         if (time - spectrumLast < 32) return;
         const dt = Math.min(80, time - spectrumLast);
         spectrumLast = time;
@@ -932,7 +970,6 @@
         djPhase = (djPhase + dt * (.0006 + djVoice * .0011 + djBass * .0005)) % (Math.PI * 2);
         const ctx = spectrumDrawing, center = 320, size = 640, radius = 228;
         ctx.clearRect(0, 0, size, size);
-        drawDjEqualizer(band, dt);
         if (spectrumEnergy < .015) { discVisual.classList.remove('audio-reactive'); return; }
         discVisual.classList.add('audio-reactive');
         // Halo de color amplio y surcos del vinilo iluminados.
