@@ -370,7 +370,8 @@
             <button id="next" type="button" aria-label="Pista siguiente">›|</button>
           </div>
           <div class="player-options" id="player-options" hidden>
-            <label for="volume">Volumen<input id="volume" type="range" min="0" max="1" step="0.01" value="0.8"></label>
+            <label for="volume">Volumen <output id="volume-value" for="volume">80 %</output><input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-describedby="volume-note"></label>
+            <span id="volume-note">Refuerzo para pistas bajas (hasta 125 % si es compatible). Empieza con un volumen bajo, especialmente con auriculares.</span>
             <label for="playback-rate">Velocidad<select id="playback-rate"><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1" selected>1×</option><option value="1.1">1.1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
           </div>
           <details class="eq" id="lyrics-box" open hidden>
@@ -657,11 +658,14 @@
         try { localStorage.setItem(key, value); } catch {}
       }
 
+      const MAX_VOLUME = 1.25;
       const savedVolume = readSetting('sonora-volume');
-      audio.volume = savedVolume === null ? 0.8 : Math.max(0, Math.min(1, Number(savedVolume)));
+      let playerVolume = savedVolume === null || !Number.isFinite(Number(savedVolume)) ? 0.8 : Math.max(0, Math.min(1, Number(savedVolume)));
+      audio.volume = playerVolume;
       const savedRate = readSetting('sonora-rate');
       if (['0.75', '0.9', '1', '1.1', '1.25', '1.5', '2'].includes(savedRate)) audio.playbackRate = Number(savedRate);
-      document.querySelector('#volume').value = String(audio.volume);
+      document.querySelector('#volume').value = String(playerVolume);
+      document.querySelector('#volume-value').textContent = `${Math.round(playerVolume * 100)} %`;
       document.querySelector('#playback-rate').value = String(audio.playbackRate);
 
       function openLibraryDatabase() {
@@ -762,7 +766,7 @@
       const EQ_BANDS = [{ f: 60, type: 'lowshelf', label: '60' }, { f: 230, type: 'peaking', label: '230' }, { f: 910, type: 'peaking', label: '910' }, { f: 3600, type: 'peaking', label: '3.6k' }, { f: 14000, type: 'highshelf', label: '14k' }];
       const EQ_PRESETS = { flat: [0, 0, 0, 0, 0], rock: [5, 3, -2, 3, 5], pop: [-1, 3, 4, 2, -1], bass: [8, 5, 0, -1, -2], vocal: [-3, 0, 4, 4, 1], classical: [4, 2, -2, 2, 4] };
       const EQ_NAMES = { flat: 'Plano', rock: 'Rock', pop: 'Pop', bass: 'Bajos', vocal: 'Voces', classical: 'Clásica' };
-      let audioContext = null, eqFilters = [], fadeGain = null, analyser = null;
+      let audioContext = null, eqFilters = [], fadeGain = null, analyser = null, boostGain = null;
       let fading = false, fadeInNext = false, silentMs = 0, extrasFor = '', lyricsRenderedFor = '', lyricLines = [], lastActiveLyric = -1, lyricsTarget = null;
       let crossfadeSeconds = Number(readSetting('sonora-crossfade')) || 0;
       let skipSilence = readSetting('sonora-skipsilence') === 'true';
@@ -783,11 +787,21 @@
             return filter;
           });
           fadeGain = audioContext.createGain();
-          [source, ...eqFilters, fadeGain, audioContext.destination].reduce((from, to) => from.connect(to));
+          boostGain = audioContext.createGain();
+          boostGain.gain.value = 1;
+          const peakCompressor = audioContext.createDynamicsCompressor();
+          peakCompressor.threshold.value = -1.5;
+          peakCompressor.knee.value = 0;
+          peakCompressor.ratio.value = 20;
+          peakCompressor.attack.value = .003;
+          peakCompressor.release.value = .15;
+          [source, ...eqFilters, fadeGain, boostGain, peakCompressor, audioContext.destination].reduce((from, to) => from.connect(to));
+          document.querySelector('#volume').max = String(MAX_VOLUME);
+          if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
           analyser = audioContext.createAnalyser(); analyser.fftSize = 1024;
           eqFilters[eqFilters.length - 1].connect(analyser);
           setInterval(watchSilence, 250);
-        } catch { audioContext = null; eqFilters = []; fadeGain = null; analyser = null; }
+        } catch { audioContext = null; eqFilters = []; fadeGain = null; analyser = null; boostGain = null; document.querySelector('#volume').max = '1'; }
       }
 
       function setEqGains(gains, save = true) {
@@ -1721,7 +1735,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if (has(/(?:al terminar|cuando termine).*(?:cancion|pista|tema)|(?:apagate|pausa) al final/)) return { type: 'sleep', value: 'track' };
         if (has(/(?:cancela|quita|desactiva|apaga) el temporizador/)) return { type: 'sleep', value: 0 };
         const percent = t.match(/(?:volumen|ponlo|ponla)\D{0,12}(\d{1,3})/);
-        if (percent) return { type: 'volume-set', value: Math.min(100, +percent[1]) / 100 };
+        if (percent) return { type: 'volume-set', value: Math.min(MAX_VOLUME * 100, +percent[1]) / 100 };
         if (has(/^(?:pausa|pausar|pausalo|detente|detener|para|parar|stop|silencio)\b/)) return { type: 'pause' };
         if (has(/^(?:continua|continuar|reanuda|reanudar|sigue|seguir|play|dale)\b/)) return { type: 'play' };
         if (has(/^(?:siguiente|proxima|proximo|salta|saltar|pasa|pasar|next)\b/)) return { type: 'next' };
@@ -1803,7 +1817,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         switch(cmd.type) {
           case 'help': return 'Puedo reproducir canciones, pausar, pasar a la siguiente, buscar por título o artista, reproducir grupos enteros, ajustar volumen y velocidad, avanzar o retroceder, activar aleatorio o repetición, marcar favoritas, crear playlists por género y favoritas, consultar y gestionar la cola, aplicar ecualizador, ordenar y filtrar, activar temporizador y fundidos, mostrar información de la canción y ver letras LRC. También puedo conversar sobre cualquier tema si activas Gemini. Solo reproduzco música que añadas a tu biblioteca.';
           case 'mic-off': setListening(false); return 'Micrófono desactivado. Puedes encenderlo cuando quieras.';
-          case 'mute': if (audio.volume > 0) saveSetting('sonora-last-volume',String(audio.volume)); setVolume(0); return 'Sonido silenciado.';
+          case 'mute': if (playerVolume > 0) saveSetting('sonora-last-volume',String(Math.min(1, playerVolume))); setVolume(0); return 'Sonido silenciado.';
           case 'unmute': setVolume(Math.max(.1, Math.min(1, Number(readSetting('sonora-last-volume')) || .7))); return 'Sonido activado.';
           case 'seek-delta':
           case 'seek-absolute': {
@@ -1870,10 +1884,27 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       function setVolume(value) {
-        audio.volume = value;
-        document.querySelector('#volume').value = String(value);
-        saveSetting('sonora-volume', String(value));
+        const limit = boostGain ? MAX_VOLUME : 1;
+        playerVolume = Number.isFinite(Number(value)) ? Math.max(0, Math.min(limit, Number(value))) : playerVolume;
+        // Native volume handles 0–100%; the separate gain only boosts quiet tracks above 100%.
+        audio.volume = Math.min(1, playerVolume);
+        if (playerVolume > 0) audio.muted = false;
+        if (boostGain) {
+          const now = audioContext.currentTime;
+          boostGain.gain.cancelScheduledValues(now);
+          boostGain.gain.setTargetAtTime(Math.max(1, playerVolume), now, .02);
+        }
+        document.querySelector('#volume').value = String(playerVolume);
+        document.querySelector('#volume-value').textContent = `${Math.round(playerVolume * 100)} %`;
+        // Do not restore the amplified setting automatically on the next visit.
+        saveSetting('sonora-volume', String(Math.min(1, playerVolume)));
+        return playerVolume;
       }
+
+      // Keep the native audio slider and custom control synchronized.
+      audio.addEventListener('volumechange', () => {
+        if (Math.abs(audio.volume - Math.min(1, playerVolume)) > .005) setVolume(audio.volume);
+      });
 
       function setRate(value) {
         audio.playbackRate = value;
@@ -1890,9 +1921,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           case 'previous': previousTrack(); return 'Pista anterior.';
           case 'volume-set':
           case 'volume-step': {
-            const value = cmd.type === 'volume-set' ? cmd.value : Math.min(1, Math.max(0, audio.volume + cmd.value));
-            setVolume(value);
-            return `Volumen al ${Math.round(value * 100)} por ciento.`;
+            const wanted = cmd.type === 'volume-set' ? cmd.value : playerVolume + cmd.value;
+            const value = setVolume(wanted);
+            return `Volumen al ${Math.round(value * 100)} por ciento.${wanted > 1 && !boostGain ? ' El refuerzo requiere que la reproducción de audio esté activa y sea compatible.' : ''}`;
           }
           case 'rate-step': {
             const index = Math.max(0, RATES.indexOf(audio.playbackRate));
@@ -2375,8 +2406,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         saveSetting('sonora-repeat', repeatMode); updatePlayer();
       });
       document.querySelector('#volume').addEventListener('input', event => {
-        audio.volume = Number(event.target.value);
-        saveSetting('sonora-volume', String(audio.volume));
+        setVolume(Number(event.target.value));
       });
       document.querySelector('#playback-rate').addEventListener('change', event => {
         audio.playbackRate = Number(event.target.value);
