@@ -658,7 +658,10 @@
         try { localStorage.setItem(key, value); } catch {}
       }
 
-      const MAX_VOLUME = 1.25;
+      // Higher optional gain on desktop, while retaining the mobile limit.
+      const desktopVolume = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+      const MAX_VOLUME = desktopVolume ? 1.5 : 1.25;
+      document.querySelector('#volume-note').textContent = `Refuerzo para pistas bajas (hasta ${Math.round(MAX_VOLUME * 100)} % si es compatible). Empieza con un volumen bajo, especialmente con auriculares.`;
       const savedVolume = readSetting('sonora-volume');
       let playerVolume = savedVolume === null || !Number.isFinite(Number(savedVolume)) ? 0.8 : Math.max(0, Math.min(1, Number(savedVolume)));
       audio.volume = playerVolume;
