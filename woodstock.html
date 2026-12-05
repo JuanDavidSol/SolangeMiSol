@@ -90,8 +90,9 @@
     .disc::before { width: 44px; aspect-ratio: 1; border-radius: 50%; background: var(--coral); box-shadow: inset 0 0 0 14px #183c35; content: ''; }
     .disc.playing { animation: spin 8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .disc-spectrum { position:absolute; inset:-18px; width:calc(100% + 36px); height:calc(100% + 36px); pointer-events:none; opacity:0; transition:opacity .35s ease; }
+    .disc-spectrum { position:absolute; inset:-42px; width:calc(100% + 84px); height:calc(100% + 84px); pointer-events:none; opacity:0; transition:opacity .35s ease; }
     .disc.audio-reactive .disc-spectrum { opacity:1; }
+    .disc::before { position:relative; z-index:2; }
     @media(prefers-reduced-motion:reduce) {
       .disc.playing { animation:none; }
       .disc-spectrum { display:none; }
@@ -274,6 +275,8 @@
     .player-label{color:#d24d68;font-weight:700}
     .disc{border-color:#edacbb;background:repeating-radial-gradient(circle,#e2c7d1 0 3px,#ffe8ed 4px 5px,#e2c7d1 6px 8px);box-shadow:0 0 0 12px #bfe3f755,0 13px 30px #8c758038}
     .disc::before{background:#bfe3f7;box-shadow:inset 0 0 0 14px #fff5ed}
+    .disc.audio-reactive{background:repeating-radial-gradient(circle,#201739 0 3px,#44325f 4px 5px,#251d3d 6px 8px);border-color:#996ce0;box-shadow:0 0 0 8px #8665bd33,0 14px 34px #59458155;}
+    @media(max-width:680px){.disc.audio-reactive{opacity:.72}}
     .transport button,.transport .main-play{background:#fff;border:1px solid #dba7b5;color:#ae3b55}
     .transport button:hover:not(:disabled){background:#ffe8ee}
     .transport .main-play{background:#e8505b;color:#fff}
@@ -398,7 +401,7 @@
           <audio id="audio-player" controls preload="metadata"></audio>
         </div>
       </div>
-      <div class="disc" id="disc" hidden aria-hidden="true"><canvas class="disc-spectrum" id="disc-spectrum" width="480" height="480" aria-hidden="true"></canvas></div>
+      <div class="disc" id="disc" hidden aria-hidden="true"><canvas class="disc-spectrum" id="disc-spectrum" width="640" height="640" aria-hidden="true"></canvas></div>
     </section>
 
     <section class="cloud-library" id="cloud-library" aria-labelledby="cloud-library-title">
@@ -813,19 +816,22 @@
         } catch { audioContext = null; eqFilters = []; fadeGain = null; analyser = null; boostGain = null; document.querySelector('#volume').max = '1'; }
       }
 
-      // Analiza el espectro de la canción sin tocar la ruta de salida ni el volumen.
+      // Visualizador DJ: espectro y forma de onda de la canción, sin acceder al micrófono.
       const discVisual = document.querySelector('#disc');
       const spectrumCanvas = document.querySelector('#disc-spectrum');
       const spectrumDrawing = spectrumCanvas.getContext('2d');
       const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-      const spectrumBars = new Float32Array(48);
-      let spectrumData = null, spectrumFrame = null, spectrumLast = -Infinity;
-      let spectrumHue = 320, spectrumEnergy = 0;
+      const spectrumBars = new Float32Array(64);
+      const voiceWave = new Float32Array(96);
+      let spectrumData = null, waveData = null, spectrumFrame = null, spectrumLast = -Infinity;
+      let spectrumHue = 300, spectrumEnergy = 0, djBass = 0, djVoice = 0, djTreble = 0, djPhase = 0;
+      const mixTo = (current, target, dt, speed) => current + (target - current) * (1 - Math.exp(-dt / speed));
 
       function stopDiscSpectrum() {
         if (spectrumFrame !== null) cancelAnimationFrame(spectrumFrame);
         spectrumFrame = null; spectrumLast = -Infinity;
-        spectrumBars.fill(0); spectrumEnergy = 0; spectrumHue = 320;
+        spectrumBars.fill(0); voiceWave.fill(0); spectrumEnergy = 0; spectrumHue = 300;
+        djBass = djVoice = djTreble = djPhase = 0;
         discVisual.classList.remove('audio-reactive');
       }
       function canAnimateDisc() {
@@ -836,56 +842,84 @@
         spectrumFrame = null;
         if (!canAnimateDisc()) { stopDiscSpectrum(); return; }
         spectrumFrame = requestAnimationFrame(drawDiscSpectrum);
-        // Como máximo 30 cuadros por segundo: mantiene el efecto suave sin cargar el móvil.
         if (time - spectrumLast < 32) return;
         const dt = Math.min(80, time - spectrumLast);
         spectrumLast = time;
         if (!spectrumData || spectrumData.length !== analyser.frequencyBinCount) spectrumData = new Uint8Array(analyser.frequencyBinCount);
+        if (!waveData || waveData.length !== analyser.fftSize) waveData = new Uint8Array(analyser.fftSize);
         analyser.getByteFrequencyData(spectrumData);
+        analyser.getByteTimeDomainData(waveData);
         const hz = audioContext.sampleRate / analyser.fftSize;
+        const audible = !audio.muted && playerVolume > 0;
         function band(low, high) {
+          if (!audible) return 0;
           const first = Math.max(1, Math.floor(low / hz));
           const last = Math.min(spectrumData.length - 1, Math.max(first, Math.ceil(high / hz)));
           if (first > last) return 0;
-          let total = 0;
-          for (let i = first; i <= last; i++) total += spectrumData[i];
-          return total / ((last - first + 1) * 255);
+          let sum = 0, peak = 0;
+          for (let i = first; i <= last; i++) { sum += spectrumData[i]; peak = Math.max(peak, spectrumData[i]); }
+          return (.65 * sum / (last - first + 1) + .35 * peak) / 255;
         }
-        const audible = !audio.muted && playerVolume > 0;
-        const bass = audible ? band(40, 250) : 0;
-        const mids = audible ? band(250, 2000) : 0;
-        const treble = audible ? band(2000, 10000) : 0;
-        const total = bass + mids + treble;
-        const targetHue = total > .05 ? (330 * bass + 278 * mids + 195 * treble) / total : 320;
-        // Los colores cambian gradualmente; no se usan destellos ni parpadeos.
-        spectrumHue += (targetHue - spectrumHue) * (1 - Math.exp(-dt / 600));
-        spectrumEnergy += (Math.max(bass, mids, treble) - spectrumEnergy) * (1 - Math.exp(-dt / 280));
-        const ctx = spectrumDrawing;
-        ctx.clearRect(0, 0, 480, 480);
+        const bass = band(40, 250), voice = band(300, 3400), treble = band(3400, 12000);
+        djBass = mixTo(djBass, bass, dt, 130);
+        djVoice = mixTo(djVoice, voice, dt, 150);
+        djTreble = mixTo(djTreble, treble, dt, 180);
+        spectrumEnergy = mixTo(spectrumEnergy, Math.max(bass, voice, treble), dt, 220);
+        // Cambios de color continuos, sin estrobos; las frecuencias vocales resaltan la onda.
+        const total = bass + voice + treble;
+        const hueTarget = total > .03 ? (345 * bass + 285 * voice + 185 * treble) / total : 300;
+        spectrumHue = mixTo(spectrumHue, hueTarget, dt, 500);
+        djPhase = (djPhase + dt * (.0006 + djVoice * .0011 + djBass * .0005)) % (Math.PI * 2);
+        const ctx = spectrumDrawing, center = 320, size = 640, radius = 228;
+        ctx.clearRect(0, 0, size, size);
         if (spectrumEnergy < .015) { discVisual.classList.remove('audio-reactive'); return; }
         discVisual.classList.add('audio-reactive');
-        const center = 240, radius = 205;
-        const aura = ctx.createRadialGradient(center, center, 191, center, center, 239);
+        // Halo de color amplio y surcos del vinilo iluminados.
+        const aura = ctx.createRadialGradient(center, center, 115, center, center, 318);
         aura.addColorStop(0, 'transparent');
-        aura.addColorStop(.36, 'hsla(' + spectrumHue + ', 75%, 65%, ' + (.12 + .27 * spectrumEnergy) + ')');
+        aura.addColorStop(.35, 'hsla(' + spectrumHue + ', 95%, 60%, .15)');
+        aura.addColorStop(.58, 'hsla(' + (spectrumHue + 38) + ', 100%, 57%, ' + (.22 + .22 * djVoice) + ')');
         aura.addColorStop(1, 'transparent');
-        ctx.fillStyle = aura; ctx.fillRect(0, 0, 480, 480);
-        ctx.lineCap = 'round'; ctx.lineWidth = 5;
+        ctx.fillStyle = aura; ctx.fillRect(0, 0, size, size);
+        ctx.lineCap = 'round';
+        for (let k = 0; k < 5; k++) {
+          const r = 142 + k * 17 + djBass * 7;
+          ctx.beginPath(); ctx.arc(center, center, r, 0, Math.PI * 2);
+          ctx.lineWidth = 2 + djBass * 3;
+          ctx.strokeStyle = 'hsla(' + (spectrumHue + k * 25 + Math.sin(djPhase + k) * 35) + ', 95%, 63%, ' + (.28 + .35 * djVoice) + ')';
+          ctx.stroke();
+        }
+        // Una forma de onda luminosa alrededor de la etiqueta: responde a la señal real.
+        for (let i = 0; i < voiceWave.length; i++) {
+          const sample = audible ? (waveData[Math.floor(i * (waveData.length - 1) / (voiceWave.length - 1))] - 128) / 128 : 0;
+          voiceWave[i] = mixTo(voiceWave[i], sample, dt, 115);
+        }
+        ctx.beginPath();
+        for (let i = 0; i <= voiceWave.length; i++) {
+          const j = i % voiceWave.length, angle = i * Math.PI * 2 / voiceWave.length;
+          const r = 166 + djVoice * 18 + voiceWave[j] * (20 + 35 * djVoice) + Math.sin(angle * 3 + djPhase) * djVoice * 8;
+          const x = center + Math.cos(angle) * r, y = center + Math.sin(angle) * r;
+          if (i === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        }
+        ctx.closePath(); ctx.strokeStyle = 'hsla(' + (spectrumHue + 75) + ', 95%, 71%, .87)';
+        ctx.lineWidth = 3 + djVoice * 6; ctx.stroke();
+        // Barras grandes, multicolor, repartidas por el aro exterior.
         for (let i = 0; i < spectrumBars.length; i++) {
-          // Las bandas se reflejan a ambos lados para rodear el disco con simetría.
-          const j = i < 24 ? i : 47 - i;
-          const low = 45 * Math.pow(220, j / 24);
-          const high = 45 * Math.pow(220, (j + 1) / 24);
-          const energy = audible ? band(low, high) : 0;
-          const blend = 1 - Math.exp(-dt / (energy > spectrumBars[i] ? 140 : 360));
-          spectrumBars[i] += (Math.pow(energy, 1.5) - spectrumBars[i]) * blend;
-          const length = 2 + 24 * spectrumBars[i];
+          const j = i < 32 ? i : 63 - i;
+          const low = 45 * Math.pow(250, j / 32), high = 45 * Math.pow(250, (j + 1) / 32);
+          const energy = band(low, high);
+          spectrumBars[i] = mixTo(spectrumBars[i], Math.pow(energy, .85), dt, energy > spectrumBars[i] ? 100 : 260);
+          const strength = spectrumBars[i];
+          const len = 5 + 65 * strength;
           const angle = i * Math.PI * 2 / spectrumBars.length - Math.PI / 2;
           const dx = Math.cos(angle), dy = Math.sin(angle);
-          const hue = spectrumHue + 30 * Math.sin(angle);
-          ctx.strokeStyle = 'hsla(' + hue + ', 77%, 58%, ' + (.2 + .62 * spectrumBars[i]) + ')';
+          const hue = (j * 9 + spectrumHue + 30 * Math.sin(djPhase + angle) + 360) % 360;
+          const gradient = ctx.createLinearGradient(center + radius * dx, center + radius * dy, center + (radius + len) * dx, center + (radius + len) * dy);
+          gradient.addColorStop(0, 'hsla(' + hue + ', 95%, 58%, .74)');
+          gradient.addColorStop(1, 'hsla(' + ((hue + 40) % 360) + ', 95%, 68%, ' + (.46 + .45 * strength) + ')');
+          ctx.strokeStyle = gradient; ctx.lineWidth = 5 + 3 * strength;
           ctx.beginPath(); ctx.moveTo(center + radius * dx, center + radius * dy);
-          ctx.lineTo(center + (radius + length) * dx, center + (radius + length) * dy); ctx.stroke();
+          ctx.lineTo(center + (radius + len) * dx, center + (radius + len) *dy); ctx.stroke();
         }
       }
       function startDiscSpectrum() {
