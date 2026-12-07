@@ -616,7 +616,7 @@
         // Evitar píos cuando la persona trata temas difíciles o delicados.
         if (/\b(?:triste|tristeza|enfermo|enferma|muerte|murio|fallecio|hospital|ansiedad|ansioso|ansiosa|miedo|asustado|asustada|preocupado|preocupada|problema|ayuda urgente|accidente|dolor|malas noticias|estoy mal|no estoy bien)\b/.test(text)) return;
         // Las órdenes normales de reproducción nunca activan el efecto.
-        if (parseExtendedCommand(message) || parseCommand(message) || isMusicIntent(message)) return;
+        if (parseVoiceSequence(message) || parseVoiceCommand(message) || isMusicIntent(message)) return;
         const greeting = /^(?:hola|buenas|buenos dias|buenas tardes|buenas noches|hey woodstock|hola woodstock)(?:\s|$)/.test(text);
         const gratitude = /^(?:gracias|muchas gracias|mil gracias|te agradezco)(?:\s|$)/.test(text);
         const joyful = /\b(?:lo logre|lo logramos|aprobe|ganamos|gane|que alegria|estoy feliz|que emocion|genial|increible|maravilloso|que bonito|me encanta|felicitaciones|lo conseguimos)\b/.test(text);
@@ -1347,7 +1347,7 @@
         chatBusy = true; chatSend.disabled = true;
         appendChat('TÚ', message);
         // Una reacción espontánea solo cuando encaja con el contexto.
-        maybePlayContextualChirp(message, source);
+        try { maybePlayContextualChirp(message, source); } catch (error) { console.debug("Chirp opcional:",error?.message); }
         chatStatus.textContent = source === 'voice' ? 'Te escuché. Procesando…' : 'Procesando…';
         let reply = '';
         try {
