@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 4.2 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 4.3 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -503,7 +503,7 @@
         <button class="filter-tab playlist-only" id="shuffle-playlist" type="button" hidden>⤨ Mezclar</button>
         <button class="filter-tab playlist-only" id="rename-playlist" type="button" hidden>✎ Renombrar</button>
         <button class="filter-tab playlist-only" id="delete-playlist" type="button" hidden>Eliminar</button>
-        <label class="sort-label" for="sort-order">Ordenar<select id="sort-order"><option value="added">Añadidas</option><option value="name">Nombre</option><option value="duration">Duración</option></select></label>
+        <label class="sort-label" for="sort-order">Ordenar<select id="sort-order"><option value="added">Añadidas</option><option value="name">Nombre</option><option value="duration">Duración ↑</option><option value="duration-desc">Duración ↓</option><option value="oldest">Más antiguas</option></select></label>
       </div>
       <div class="queue-panel" id="queue-panel" hidden></div>
       <div class="track-list" id="track-list">
@@ -1307,7 +1307,7 @@
         chatStatus.textContent = source === 'voice' ? 'Te escuché. Procesando…' : 'Procesando…';
         let reply = '';
         try {
-          const local = parseVoiceCommand(message);
+          const local = parseVoiceSequence(message) || parseVoiceCommand(message);
           if (local) reply = await executeVoiceCommand(local);
           else if (chatMode.value === 'library' || (chatMode.value !== 'general' && isMusicIntent(message))) reply = await libraryRequest(message);
           else if (!aiSettings().enabled) reply = 'Puedo controlar tu reproductor sin clave: di «pausa», «siguiente», «volumen 40», «pon mis favoritas» o «¿qué puedes hacer?». Para charlar sobre cualquier tema, activa Gemini en Ajustes.';
@@ -1696,6 +1696,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             if (playlist && sortOrder === 'added') return playlist.ids.indexOf(left.track.id) - playlist.ids.indexOf(right.track.id);
             if (sortOrder === 'name') return labelOf(left.track).localeCompare(labelOf(right.track), 'es');
             if (sortOrder === 'duration') return (left.track.duration || 0) - (right.track.duration || 0);
+            if (sortOrder === 'duration-desc') return (right.track.duration || 0) - (left.track.duration || 0);
+            if (sortOrder === 'oldest') return left.track.added - right.track.added;
             return right.track.added - left.track.added;
           });
       }
@@ -2040,6 +2042,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if (!t) return null;
         const n=voiceNumbers(t);
         if (/^(?:no|nunca)\s+(?:pongas|reproduzcas|cambies|pauses|subas|bajes|adelantes|retrocedas|borres|elimines)\b/.test(t)) return {type:'no-action'};
+        const extra=parseMusicTools(t,n);
+        if(extra)return extra;
         if (/^(?:no me escuches|deja de escuchar(?:me)?|deja de usar el microfono|apaga(?:me)? el microfono|deten el microfono)\b/.test(t)) return {type:'mic-off'};
         if (/^(?:no (?:hables|respondas en voz alta)|deja de hablar|callate|responde solo por escrito|solo texto)$/.test(t)) return {type:'replies',value:false};
         if (/^(?:hablame|responde en voz alta|responde por voz|activa la voz)$/.test(t)) return {type:'replies',value:true};
@@ -2113,23 +2117,177 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return legacy && !/^(?:pause|play|next|previous)$/.test(legacy.type)?legacy:null;
       }
 
-      function bestVoiceTrack(query) {
+      // Órdenes adicionales de biblioteca, cola y contexto local.
+      function parseMusicTools(t,n) {
+        if (/^(?:cuantas|cuantos) (?:canciones|temas|pistas)(?: tengo| hay)?(?: en (?:mi |la )?biblioteca)?$/.test(t)) return {type:'count'};
+        if (/^(?:en que (?:minuto|segundo|parte) (?:vamos|estamos|va)|cuanto (?:tiempo )?(?:lleva|hemos escuchado)|posicion actual)$/.test(t)) return {type:'position-info'};
+        if (/^(?:cuanto dura(?: (?:esta|la) (?:cancion|pista|tema))?|duracion (?:de (?:la|esta) cancion|actual))$/.test(t)) return {type:'duration-info'};
+        if (/^(?:que (?:modo|modos) (?:esta|estan|tengo) activados?|estado (?:del reproductor|de reproduccion)|como esta configurado el reproductor)$/.test(t)) return {type:'player-info'};
+        if (/^(?:cuanto (?:tiempo )?(?:queda|falta) (?:del|para el) temporizador|estado del temporizador|hay (?:un )?temporizador activo)$/.test(t)) return {type:'timer-info'};
+        if (/^(?:que (?:cancion|tema) (?:sigue|viene despues)|cual es (?:la|el) siguiente(?: cancion|tema)?|que suena despues)$/.test(t)) return {type:'up-next'};
+        if (/^(?:que (?:canciones|temas) (?:he|hemos) escuchado|historial(?: de reproduccion)?|muestra(?:me)? (?:mi |el )?historial)$/.test(t)) return {type:'history-info'};
+        if (/^(?:cuantas (?:canciones|pistas|temas) (?:hay |tengo )?en (?:la |mi )?cola|cuanto dura (?:la |mi )?cola)$/.test(t)) return {type:'queue-info'};
+        if (/^(?:reproduce|pon|empieza|inicia) (?:la |mi )?cola$/.test(t)) return {type:'queue-start'};
+        if (/^(?:vacia|limpia|quita (?:todas|todo) de|borra) (?:la |mi )?cola$/.test(t)) return {type:'queue-clear'};
+        if (/^(?:cancela|quita|desactiva) (?:el )?temporizador$/.test(t))return {type:'sleep',value:0};
+        if (/^(?:cancela|olvida) (?:la |mi )?(?:busqueda|seleccion)$/.test(t))return {type:'choice-cancel'};
+        const ord={primera:1,primero:1,segunda:2,segundo:2,tercera:3,tercero:3,cuarta:4,cuarto:4,quinta:5,quinto:5};
+        const choice=t.match(/^(?:(?:elige|pon|reproduce|quiero) )?(?:la |el )?(primera|primero|segunda|segundo|tercera|tercero|cuarta|cuarto|quinta|quinto)$/);
+        if(choice)return {type:'choice',value:ord[choice[1]]};
+        const numbered=n.match(/^(?:(?:elige|pon|reproduce|selecciona) )?(?:la |el )?(?:opcion|resultado|numero) (\d+)$/);
+        if(numbered)return {type:'choice',value:+numbered[1]};
+        const queuePosition=n.replace(/\b(?:primera|primero|segunda|segundo|tercera|tercero|cuarta|cuarto|quinta|quinto)\b/g,w=>String(ord[w])).match(/^(quita|saca|retira|reproduce|pon) (?:la |el )?(?:cancion |tema |pista )?(?:numero |posicion )?(\d+) de (?:la |mi )?cola$/);
+        if(queuePosition)return {type:'queue-position',value:+queuePosition[2],action:/^(quita|saca|retira)$/.test(queuePosition[1])?'remove':'play'};
+        const search=t.match(/^(?:busca(?:me)?|encuentra|muestra(?:me)?) (?:canciones|temas|pistas|resultados)(?: (?:de|por|que contengan))? (.+)$/);
+        if(search)return {type:'search-choices',value:search[1]};
+        const editList=t.match(/^(agrega|anade|mete|quita|saca|retira) (.+?) (?:a|en|de) (?:mi |la )?(?:playlist|lista(?: de reproduccion)?) (.+)$/);
+        if(editList)return {type:'playlist-edit',value:editList[2],name:editList[3],action:/^(quita|saca|retira)$/.test(editList[1])?'remove':'add'};
+        const listInfo=t.match(/^(?:cuantas canciones (?:hay |tiene )?en|que canciones (?:hay|tiene)|muestra(?:me)?|abre|ver) (?:mi |la )?(?:playlist|lista(?: de reproduccion)?) (.+)$/);
+        if(listInfo)return {type:'playlist-show',value:listInfo[1]};
+        const mixList=t.match(/^(?:pon|ponme|reproduce) (?:mi |la )?(?:playlist|lista(?: de reproduccion)?) (.+?) (?:en aleatorio|al azar|mezclada)$/);
+        if(mixList)return {type:'playlist-mix',value:mixList[1]};
+        const playList=t.match(/^(?:pon|ponme|reproduce|escucha|quiero escuchar) (?:mi |la )?(?:playlist|lista de reproduccion) (.+)$/);
+        if(playList)return {type:'playlist-play',value:playList[1]};
+        const group=t.match(/^(?:pon(?:me)?|reproduce|escucha|quiero escuchar) (?:todas? )?(?:las? )?(?:canciones|temas|pistas|musica|artista|album|genero) (?:de |del )?(.+)$/);
+        if(group && !/^(?:favoritas|mis favoritas|al azar|aleatoria|para\b.*|que\b.*|relajante|alegre|triste)$/.test(group[1]) && !/\b(?:a continuacion|despues de|a la cola)$/.test(group[1]))return {type:'group-smart',value:group[1]};
+        if (/^(?:ordena|ordenar|clasifica).*?(?:mas largas|mayor duracion|de mayor a menor duracion)/.test(t))return {type:'sort-extra',value:'duration-desc'};
+        if (/^(?:ordena|ordenar|clasifica).*?(?:mas antiguas|primeras agregadas|de mas antiguas)/.test(t))return {type:'sort-extra',value:'oldest'};
+        return null;
+      }
+
+      const voiceChoiceState={items:[],expires:0};
+      function showVoiceChoices(matches, action='play') {
+        const items=matches.slice(0,5).map(m=>tracks[m.index]).filter(Boolean);
+        voiceChoiceState.items=items.map(t=>t.id);voiceChoiceState.expires=Date.now()+120000;voiceChoiceState.action=action;
+        return items.length?'Encontré estas opciones: '+items.map((t,i)=>(i+1)+'. '+labelOf(t)).join('; ')+'. Dime «opción uno», «la segunda» o el título exacto.':'No encontré coincidencias en tu biblioteca.';
+      }
+      function matchVoicePlaylist(name) {
+        const q=normalizeVoiceText(name.replace(/^(?:llamada|llamado)\s+/,''));
+        const candidates=playlists.map(p=>({p,score:similar(normalizeVoiceText(p.name),q)})).sort((a,b)=>b.score-a.score);
+        if(!candidates[0]||candidates[0].score<.65)return {error:'No encontré esa playlist.'};
+        if(candidates[1]&&candidates[0].score-candidates[1].score<.08)return {error:'Hay varias listas parecidas. Dime el nombre exacto.'};
+        return {playlist:candidates[0].p};
+      }
+      function openVoicePlaylist(p) {
+        currentPlaylist=p.id;favoritesOnly=false;filterInput.value='';
+        document.querySelector('#show-all').setAttribute('aria-pressed','true');
+        document.querySelector('#show-favorites').setAttribute('aria-pressed','false');
+        renderTracks();
+      }
+      function parseVoiceSequence(raw) {
+        // Solo encadenar órdenes reconocidas; no partir títulos de canciones ni números hablados.
+        const parts=String(raw||'').split(/\s+(?:y\s+luego|despu[eé]s|y)\s+(?=(?:pausa|reanuda|contin[uú]a|pon|sube|baja|adelanta|retrocede|activa|desactiva|quita|marca|agrega|a[nñ]ade|repite|siguiente|anterior|silencia|cancela|reproduce)\b)|\s*;\s*/i);
+        if(parts.length<2||parts.length>4)return null;
+        const cmds=parts.map(parseVoiceCommand);
+        const allowed=new Set(['play','pause','next','previous','volume-set','volume-step','seek-absolute','seek-delta','rate-exact','rate-step','rate-set','shuffle','repeat','favorite','sleep','mute','unmute','eq','play-query','queue-next','queue-song','playlist-edit']);
+        if(cmds.some(c=>!c||!allowed.has(c.type)))return /;|\by luego\b/i.test(raw)?{type:'sequence-invalid'}:null;
+        // Un título libre unido con «y» puede ser un nombre real, no dos órdenes.
+        if(cmds.some(c=>c.type==='play-query')&&!/;|\by luego\b/i.test(raw))return null;
+        return {type:'sequence',value:cmds};
+      }
+      async function runMusicTools(cmd) {
+        const track=tracks[activeIndex];
+        switch(cmd.type){
+          case 'sequence-invalid':voiceChoiceState.items=[];return 'No entendí todas las órdenes de esa frase. Prueba separándolas o usando comandos de reproducción, volumen y cola.';
+          case 'sequence': {
+            voiceChoiceState.items=[];const answers=[];for(const part of cmd.value){answers.push(await executeVoiceCommand(part));if(voiceChoiceState.items.length)break;}
+            return answers.join(' ');
+          }
+          case 'choice-cancel':voiceChoiceState.items=[];return 'Selección cancelada.';
+          case 'choice': {
+            if(Date.now()>voiceChoiceState.expires||!voiceChoiceState.items.length)return 'Primero busca una canción para que te muestre opciones.';
+            const id=voiceChoiceState.items[cmd.value-1], index=tracks.findIndex(t=>t.id===id);
+            if(!id||index<0)return 'Esa opción no está disponible. Elige otro número.';
+            voiceChoiceState.items=[];
+            return await playTrack(index)?'Reproduciendo '+labelOf(tracks[index])+'.':'Seleccioné la canción. Pulsa reproducir.';
+          }
+          case 'search-choices':return showVoiceChoices(findVoiceMatches(cmd.value));
+          case 'position-info':return track?'Vas por '+durationText(audio.currentTime)+'.':'No hay una canción activa.';
+          case 'duration-info':return track&&Number.isFinite(audio.duration)?'Dura '+durationText(audio.duration)+'.':'No tengo una duración disponible.';
+          case 'player-info':return (track?(audio.paused?'En pausa: ':'Reproduciendo: ')+labelOf(track)+'. ':'Sin canción activa. ')+'Volumen '+Math.round(playerVolume*100)+' por ciento. Velocidad '+audio.playbackRate+'x. Aleatorio '+(shuffleOn?'activado':'desactivado')+'. Repetición '+({one:'de una canción',all:'de toda la lista',off:'desactivada'}[repeatMode])+'.';
+          case 'timer-info':return sleepAfterTrack?'Se detendrá al terminar la canción.':sleepUntil>Date.now()?'Quedan '+durationText(Math.ceil((sleepUntil-Date.now())/1000))+' para detener la música.':'No hay temporizador activo.';
+          case 'history-info':{const heard=playHistory.slice(-8).reverse().map(i=>tracks[i]).filter(Boolean);return heard.length?'Escuchaste, de más reciente a más antigua: '+heard.map(labelOf).join('; ')+'.':'Todavía no hay historial de canciones anteriores.';}
+          case 'up-next': {
+            if(repeatMode==='one'&&track)return 'Al terminar se repetirá '+labelOf(track)+'.';
+            const queued=queue.map(id=>tracks.find(t=>t.id===id)).find(Boolean);
+            if(queued)return 'Sigue '+labelOf(queued)+' en la cola.';
+            const forward=tracks[forwardHistory.at(-1)];
+            if(forward)return 'Sigue '+labelOf(forward)+'.';
+            if(shuffleOn)return 'El modo aleatorio elegirá la siguiente canción.';
+            const order=visibleTracks(),pos=order.findIndex(x=>x.index===activeIndex);
+            const upcoming=order[pos+1]||(repeatMode==='all'?order[0]:null);
+            return upcoming?'Sigue '+labelOf(upcoming.track)+'.':'No hay otra canción a continuación.';
+          }
+          case 'queue-info':{const items=queue.map(id=>tracks.find(t=>t.id===id)).filter(Boolean);const known=items.filter(t=>Number.isFinite(t.duration));return 'Hay '+items.length+' canciones en la cola.'+(known.length?' Duración '+(known.length<items.length?'conocida de parte de la cola: ': 'total: ')+durationText(known.reduce((a,t)=>a+t.duration,0))+'.':'');}
+          case 'queue-start':if(!queue.length)return 'La cola está vacía.';return await nextTrack()?'Reproduciendo '+labelOf(tracks[activeIndex])+'.':'No pude iniciar la cola.';
+          case 'queue-position': {
+            const i=cmd.value-1,id=queue[i],index=tracks.findIndex(t=>t.id===id);
+            if(i<0||index<0)return 'No existe esa posición en la cola.';
+            queue.splice(i,1);renderQueue();
+            if(cmd.action==='remove')return 'Quité '+labelOf(tracks[index])+' de la cola.';
+            return await playTrack(index)?'Reproduciendo '+labelOf(tracks[index])+'.':'Seleccioné la canción. Pulsa reproducir.';
+          }
+          case 'playlist-show':
+          case 'playlist-play':
+          case 'playlist-mix':{
+            const match=matchVoicePlaylist(cmd.value);if(match.error)return match.error;
+            const p=match.playlist;openVoicePlaylist(p);
+            const entries=visibleTracks();
+            if(cmd.type==='playlist-show')return 'Lista '+p.name+': '+entries.length+' canciones.'+(entries.length?' '+entries.slice(0,8).map(x=>labelOf(x.track)).join('; ')+'.':'');
+            if(!entries.length)return 'La lista '+p.name+' está vacía.';
+            if(cmd.type==='playlist-mix'){shuffleOn=true;saveSetting('sonora-shuffle','true');}
+            shufflePlayed=new Set();updatePlayer();
+            const first=shuffleOn?entries[Math.floor(Math.random()*entries.length)]:entries[0];
+            return await playTrack(first.index)?'Reproduciendo '+p.name+(shuffleOn?' en aleatorio.':'.'):'Pulsa reproducir para iniciar la lista.';
+          }
+          case 'playlist-edit':{
+            const match=matchVoicePlaylist(cmd.name);if(match.error)return match.error;
+            const p=match.playlist;
+            const selected=/^(?:esta|esta cancion|este tema|la actual|la cancion actual)$/.test(cmd.value)?(track?{track}:{error:'Primero reproduce una canción.'}):bestVoiceTrack(cmd.value);
+            if(selected.error)return selected.error;
+            const id=selected.track.id,existing=p.ids.includes(id);
+            if(cmd.action==='remove'){if(!existing)return 'Esa canción no está en '+p.name+'.';p.ids=p.ids.filter(x=>x!==id);}
+            else {if(existing)return 'Esa canción ya está en '+p.name+'.';p.ids.push(id);}
+            savePlaylists();renderTracks();return (cmd.action==='remove'?'Quité ':'Añadí ')+labelOf(selected.track)+(cmd.action==='remove'?' de ':' a ')+p.name+'.';
+          }
+          case 'group-smart': {
+            const q=normalizeVoiceText(cmd.value.replace(/^(?:artista|album|genero)\s+/, ''));
+            let entries=tracks.map((track,index)=>({track,index})).filter(x=>[x.track.artist,x.track.album,x.track.genre].some(v=>normalizeVoiceText(v).includes(q)));
+            if(!entries.length)entries=tracks.map((track,index)=>({track,index})).filter(x=>searchText(x.track).includes(q));
+            if(!entries.length)return 'No encontré canciones de '+cmd.value+' en tu biblioteca.';
+            currentPlaylist='';favoritesOnly=false;filterInput.value=q;
+            document.querySelector('#show-all').setAttribute('aria-pressed','true');
+            document.querySelector('#show-favorites').setAttribute('aria-pressed','false');
+            queue=[];shufflePlayed=new Set();renderTracks();
+            const order=visibleTracks();
+            const first=order[0]||entries[0];
+            return await playTrack(first.index)?'Reproduciendo '+order.length+' canciones de '+cmd.value+'.':'Encontré canciones. Pulsa reproducir.';
+          }
+          case 'sort-extra':document.querySelector('#sort-order').value=cmd.value;renderTracks();return cmd.value==='duration-desc'?'Ordené de mayor a menor duración.':'Mostrando primero las canciones más antiguas.';
+        }
+        return null;
+      }
+
+      function bestVoiceTrack(query, allowChoice=false) {
         const hits=findVoiceMatches(parseVoiceRequest(query));
         const best=hits[0];
         if(!best)return {error:'No encontré esa canción en tu biblioteca.'};
         // Con títulos igualmente probables, no elegir una pista arbitrariamente.
         if(hits[1] && best.score-hits[1].score<.035 && labelOf(tracks[best.index])!==labelOf(tracks[hits[1].index]))
-          return {error:'Encontré varias coincidencias: '+hits.slice(0,4).map(h=>labelOf(tracks[h.index])).join('; ')+'. Dime el título y el artista.'};
+          return {error:allowChoice?showVoiceChoices(hits):'Encontré varias coincidencias: '+hits.slice(0,4).map(h=>labelOf(tracks[h.index])).join('; ')+'. Dime el título y el artista.'};
         return {track:tracks[best.index],index:best.index};
       }
       async function executeVoiceCommand(cmd) {
         const track=tracks[activeIndex];
+        if(!['choice','choice-cancel','sequence'].includes(cmd.type))voiceChoiceState.items=[];
+        const extra=await runMusicTools(cmd);
+        if(extra!==null)return extra;
         if(cmd.type==='no-action')return 'De acuerdo, no cambiaré la reproducción.';
         if(cmd.type==='volume-info')return 'Volumen al '+Math.round(playerVolume*100)+' por ciento.';
         if(cmd.type==='remaining')return track&&Number.isFinite(audio.duration)?'Quedan '+durationText(Math.max(0,audio.duration-audio.currentTime))+'.':'No tengo la duración de una canción activa.';
         if(cmd.type==='playlist-request')return playlistByName(cmd.value)||'No encontré esa lista.';
         if(cmd.type==='play-query') {
-          const selected=bestVoiceTrack(cmd.value);
+          const selected=bestVoiceTrack(cmd.value,true);
           if(selected.error)return selected.error;
           const started=(selected.index===activeIndex&&!audio.paused)||await playTrack(selected.index);
           return started?'Reproduciendo '+labelOf(selected.track)+'.':'Encontré '+labelOf(selected.track)+'. Pulsa reproducir.';
@@ -2230,7 +2388,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function runExtendedCommand(cmd) {
         const track = tracks[activeIndex];
         switch(cmd.type) {
-          case 'help': return 'Puedo reproducir canciones, pausar, pasar a la siguiente, buscar por título o artista, reproducir grupos enteros, ajustar volumen y velocidad, avanzar o retroceder, activar aleatorio o repetición, marcar favoritas, crear playlists por género y favoritas, consultar y gestionar la cola, aplicar ecualizador, ordenar y filtrar, activar temporizador y fundidos, mostrar información de la canción y ver letras LRC. También puedo conversar sobre cualquier tema si activas Gemini. Solo reproduzco música que añadas a tu biblioteca.';
+          case 'help': return 'Ahora puedes combinar órdenes (por ejemplo, siguiente y baja el volumen), buscar canciones y elegir por número, consultar historial, cola, posición y temporizador, añadir o quitar canciones de playlists y reproducir listas en aleatorio. Puedo reproducir canciones, pausar, pasar a la siguiente, buscar por título o artista, reproducir grupos enteros, ajustar volumen y velocidad, avanzar o retroceder, activar aleatorio o repetición, marcar favoritas, crear playlists por género y favoritas, consultar y gestionar la cola, aplicar ecualizador, ordenar y filtrar, activar temporizador y fundidos, mostrar información de la canción y ver letras LRC. También puedo conversar sobre cualquier tema si activas Gemini. Solo reproduzco música que añadas a tu biblioteca.';
           case 'mic-off': setListening(false); return 'Micrófono desactivado. Puedes encenderlo cuando quieras.';
           case 'mute': if (playerVolume > 0) saveSetting('sonora-last-volume',String(Math.min(1, playerVolume))); setVolume(0); return 'Sonido silenciado.';
           case 'unmute': setVolume(Math.max(.1, Math.min(1, Number(readSetting('sonora-last-volume')) || .7))); return 'Sonido activado.';
