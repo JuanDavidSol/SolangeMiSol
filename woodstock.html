@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 4.1 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 4.2 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -672,6 +672,7 @@
       let repeatMode = ['off', 'all', 'one'].includes(readSetting('sonora-repeat')) ? readSetting('sonora-repeat') : 'off';
       let shufflePlayed = new Set();
       let playHistory = [];
+      let forwardHistory = [];
       let toastTimer;
       let recognition = null;
 
@@ -1852,7 +1853,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function playTrack(index, remember = true) {
         const track = tracks[index];
         if (!track) return Promise.resolve(false);
-        if (remember && activeIndex >= 0 && activeIndex !== index) playHistory.push(activeIndex);
+        if (remember && activeIndex !== index) {
+          if (activeIndex >= 0) playHistory.push(activeIndex);
+          forwardHistory = [];
+        }
         setupAudioGraph(); startTrackFade();
         activeIndex = index; audio.src = track.url; audio.load(); renderTracks();
         if (shuffleOn) shufflePlayed.add(index);
@@ -1873,21 +1877,29 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           audio.pause(); audio.removeAttribute('src'); audio.load(); activeIndex = -1;
         } else if (index < activeIndex) activeIndex--;
         playHistory = playHistory.filter(historyIndex => historyIndex !== index).map(historyIndex => historyIndex > index ? historyIndex - 1 : historyIndex);
+        forwardHistory = forwardHistory.filter(historyIndex => historyIndex !== index).map(historyIndex => historyIndex > index ? historyIndex - 1 : historyIndex);
         shufflePlayed = new Set([...shufflePlayed].filter(historyIndex => historyIndex !== index).map(historyIndex => historyIndex > index ? historyIndex - 1 : historyIndex));
         renderTracks();
       }
 
-      function nextTrack() {
-        if (!tracks.length) return;
-        if (repeatMode === 'one' && activeIndex >= 0) {
+      function nextTrack(automatic = false) {
+        if (!tracks.length) return false;
+        if (automatic === true && repeatMode === 'one' && activeIndex >= 0) {
           audio.currentTime = 0;
-          audio.play().catch(() => {});
-          return;
+          return audio.play().then(() => true).catch(() => false);
         }
         while (queue.length) {
           const queuedId = queue.shift();
           const queued = tracks.findIndex(track => track.id === queuedId);
           if (queued >= 0) { const playing=playTrack(queued); renderQueue(); return playing; }
+        }
+        // After going back, Next retraces the actual playback order.
+        while (forwardHistory.length) {
+          const index = forwardHistory.pop();
+          if (tracks[index] && index !== activeIndex) {
+            if (activeIndex >= 0) playHistory.push(activeIndex);
+            return playTrack(index, false);
+          }
         }
         let nextIndex = -1;
         if (shuffleOn) {
@@ -1904,18 +1916,27 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           else if ((position < 0 || repeatMode === 'all') && order.length) nextIndex = order[0];
         }
         if (nextIndex >= 0) return playTrack(nextIndex);
-        audio.pause(); audio.currentTime = 0; return false;
+        if (automatic === true) { audio.pause(); audio.currentTime = 0; }
+        return false;
       }
 
       function previousTrack() {
-        if (audio.currentTime > 3) { audio.currentTime = 0; return; }
-        const previousIndex = playHistory.pop();
-        if (previousIndex !== undefined && tracks[previousIndex]) playTrack(previousIndex, false);
-        else if (!shuffleOn) {
+        // Previous is always a track change, never an implicit restart.
+        if (activeIndex < 0) return false;
+        let previousIndex;
+        while (playHistory.length) {
+          const index = playHistory.pop();
+          if (tracks[index] && index !== activeIndex) { previousIndex = index; break; }
+        }
+        if (previousIndex === undefined && !shuffleOn) {
           const order = visibleTracks().map(item => item.index);
           const position = order.indexOf(activeIndex);
-          if (position > 0) playTrack(order[position - 1], false);
+          if (position > 0) previousIndex = order[position - 1];
+          else if (position === 0 && repeatMode === 'all' && order.length > 1) previousIndex = order[order.length - 1];
         }
+        if (previousIndex === undefined) return false;
+        forwardHistory.push(activeIndex);
+        return playTrack(previousIndex, false);
       }
 
       function togglePlay() {
@@ -2028,6 +2049,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if (/^(?:pon(?:me)? (?:la )?musica|reproduce (?:la )?musica|dale play|sigue con (?:la )?musica|continua (?:la )?reproduccion|dale a reproducir|reproduce|reanuda(?:r)?|play|sigue|seguir|continua(?:r)?|dale)$/.test(t)) return {type:'play'};
         if (/^(?:pausa(?:me|lo|la)?|pausar|para(?:la|lo)?|parar|deten(?:la|lo)?|detente|detener|stop|silencio|deja de reproducir)(?: (?:la |esta |el )?(?:musica|cancion|reproduccion|audio|tema))?$/.test(t)) return {type:'pause'};
         if (/^(?:siguiente|proxima|proximo|next|pasa(?:me|r)?|cambia(?:me)?|salta(?:te|r)?)(?: (?:a |de )?(?:la |el |esta |otra )?(?:siguiente |proxima )?(?:cancion|pista|tema|musica))?$/.test(t)) return {type:'next'};
+        if (/^(?:(?:pon(?:me)?|reproduce|pasa(?:te)?(?: a| al)?|salta(?:te)?(?: a| al)?|avanza(?:me)?(?: a| al)?|adelanta(?:me)?(?: a| al)?|ve a) )?(?:la |el )?(?:(?:siguiente|proxim[oa]) (?:cancion|pista|tema)|(?:cancion|pista|tema) (?:siguiente|proxim[oa]))$/.test(t)) return {type:'next'};
+        if (/^(?:adelanta(?:me)? (?:la |el |esta )?(?:cancion|pista|tema)|avanza(?:me)? (?:una |un )?(?:cancion|pista|tema)|pasa(?:me)? al siguiente|salta(?:te)? al siguiente)$/.test(t)) return {type:'next'};
+        if (/^(?:(?:pon(?:me)?|reproduce|regresa(?: a| al)?|vuelve(?: a| al)?|retrocede(?:me)?(?: a| al)?|retroceder(?: a| al)?|ve a|pasa(?:te)?(?: a| al)?) )?(?:la |el )?(?:(?:anterior|previ[oa]) (?:cancion|pista|tema)|(?:cancion|pista|tema) (?:anterior|previ[oa]))$/.test(t)||/^(?:retrocede(?:me)? (?:una |un )?(?:pista|cancion|tema)|vuelve al anterior|regresa al anterior|retrocede al anterior|vuelve a la anterior|regresa a la anterior)$/.test(t)) return {type:'previous'};
         if (/^(?:otra cancion|pon(?:me)? otra(?: cancion)?|reproduce otra(?: cancion)?)$/.test(t)) return {type:'next'};
         if (/^(?:anterior|previa|previo|previous|regresa|vuelve|pon(?:me)?)(?: (?:a )?(?:la |el )?(?:(?:cancion|pista|tema) )?anterior)$/.test(t)||/^(?:anterior|previa|previo|previous)$/.test(t)) return {type:'previous'};
         if (/^(?:otra vez|ponla otra vez|reproduce esta cancion otra vez|vuelve a poner esta cancion)$/.test(t)) return {type:'seek-absolute',value:0};
@@ -2132,10 +2156,14 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           return await playTrack(visibleTracks()[0].index)?'Reproduciendo tus favoritas.':'Pulsa reproducir para escuchar tus favoritas.';
         }
         if(cmd.type==='next'){
-          const previous=repeatMode;
-          if(previous==='one')repeatMode='off';
-          let started; try{started=await nextTrack();}finally{repeatMode=previous;updatePlayer();}
-          return started?'Reproduciendo '+labelOf(tracks[activeIndex])+'.':tracks.length?'No pude avanzar: revisa si quedan canciones o pulsa reproducir.':'No hay canciones en la biblioteca.';
+          const before=activeIndex;
+          const started=await nextTrack();
+          return started?'Reproduciendo '+labelOf(tracks[activeIndex])+'.':activeIndex!==before?'Seleccioné la siguiente pista, pero pulsa reproducir.':tracks.length?'No hay otra canción disponible a continuación.':'No hay canciones en la biblioteca.';
+        }
+        if(cmd.type==='previous'){
+          const before=activeIndex;
+          const started=await previousTrack();
+          return started?'Reproduciendo '+labelOf(tracks[activeIndex])+'.':activeIndex!==before?'Seleccioné la pista anterior, pero pulsa reproducir.':'No hay una canción anterior disponible.';
         }
         if(cmd.type==='play'){
           if(!tracks.length)return 'Tu biblioteca está vacía.';
@@ -2783,10 +2811,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if (!window.confirm('¿Vaciar toda tu biblioteca local?')) return;
         audio.pause(); audio.removeAttribute('src'); audio.load();
         tracks.forEach(track => URL.revokeObjectURL(track.url));
-        clearSavedTracks(); tracks.length = 0; activeIndex = -1; playHistory = []; shufflePlayed.clear(); queue = []; playlists.forEach(item => { item.ids = []; }); savePlaylists(); renderTracks();
+        clearSavedTracks(); tracks.length = 0; activeIndex = -1; playHistory = []; forwardHistory = []; shufflePlayed.clear(); queue = []; playlists.forEach(item => { item.ids = []; }); savePlaylists(); renderTracks();
       });
-      document.querySelector('#previous').addEventListener('click', previousTrack);
-      document.querySelector('#next').addEventListener('click', nextTrack);
+      document.querySelector('#previous').addEventListener('click', async () => { if (!await previousTrack()) showToast('No hay una canción anterior disponible o no se pudo reproducir.'); });
+      document.querySelector('#next').addEventListener('click', async () => { if (!await nextTrack()) showToast('No hay otra canción disponible o no se pudo reproducir.'); });
       document.querySelector('#toggle-play').addEventListener('click', togglePlay);
       document.querySelector('#shuffle').addEventListener('click', () => {
         shuffleOn = !shuffleOn;
@@ -2806,7 +2834,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       });
       audio.addEventListener('ended', () => {
         if (sleepAfterTrack) { sleepAfterTrack=false; syncSleepNote(); showToast('Temporizador: música detenida.'); return; }
-        nextTrack();
+        nextTrack(true);
       });
       audio.addEventListener('play', () => { setupAudioGraph(); renderTracks(); });
       audio.addEventListener('pause', renderTracks);
