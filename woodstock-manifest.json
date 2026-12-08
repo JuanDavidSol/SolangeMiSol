@@ -3,7 +3,7 @@
   "short_name": "Woodstock",
   "id": "/woodstock.html",
   "start_url": "/woodstock.html",
-  "scope": "/",
+  "scope": "/woodstock.html",
   "display": "standalone",
   "background_color": "#fffaf8",
   "theme_color": "#b43e58",
