@@ -92,3 +92,22 @@ assert.equal(optsCtx.quickCommandMatches({type:'volume-set',value:.4},{type:'vol
 assert.equal(optsCtx.quickCommandMatches({type:'next'},null),false);
 assert.ok(script.includes("quickCommandMatches(command,fallbackPlayerCommand(message)))return await executeVoiceCommand(command)"));
 console.log('Woodstock quick command checks passed');
+
+const favNormalize=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const favStart=script.indexOf('function favoriteMutationAllowed('),favEnd=script.indexOf('async function routeGeminiRequest(',favStart);
+assert.ok(favStart>=0&&favEnd>favStart);
+const favCtx=vm.createContext({normalizeVoiceText:favNormalize});
+vm.runInContext(script.slice(favStart,favEnd),favCtx);
+const prev=[{role:'model',parts:[{text:'¿Quieres marcarla como favorita?'}]}];
+assert.equal(favCtx.favoriteMutationAllowed('sí márcalo como ahorita',prev),true);
+assert.equal(favCtx.favoriteMutationAllowed('marca Say Yes To Heaven como favorita',[]),true);
+assert.equal(favCtx.favoriteMutationAllowed('no la marques como favorita',prev),false);
+assert.equal(favCtx.favoriteMutationAllowed('¿es favorita?',prev),false);
+assert.equal(favCtx.favoriteMutationAllowed('marca esa',[]),false);
+const favTracks=[{title:'Say Yes To Heaven',artist:'Lana Del Rey'},{title:'Say Yes To Heaven',artist:'Other'},{title:'Another Song',artist:'Lana Del Rey'}];
+assert.equal(favCtx.exactFavoriteCandidates(favTracks,'Say Yes To Heaven','Lana Del Rey',favNormalize).length,1);
+assert.equal(favCtx.exactFavoriteCandidates(favTracks,'Say Yes To Heaven','',favNormalize).length,2);
+assert.equal(favCtx.exactFavoriteCandidates(favTracks,'Say Yes To Heaven','Wrong',favNormalize).length,0);
+assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_favorite_track',args:{title:'Say Yes To Heaven',artist:'Lana Del Rey',enabled:true}}]}).intent,'favorite-track');
+assert.ok(script.includes('selected.favorite=cmd.value'));
+console.log('Woodstock contextual favorite checks passed');
