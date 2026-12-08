@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 5.7.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.8.0 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -392,7 +392,49 @@
     .lyrics-sync-buttons button{min-height:32px;padding:5px 9px;border-radius:9px;font-size:12px}
     .lyrics-sync-buttons output{min-width:52px;text-align:center;font-variant-numeric:tabular-nums;color:var(--ink)}
     .lyrics-sync-controls small{font-size:11px;line-height:1.4;color:var(--muted)}
-  </style>
+  /* Aurora: optional presentation layer; the original vinyl and audio graph remain unchanged. */
+    .aurora-ui{--au-bg:#fff8f6;--au-card:#ffffffb8;--au-text:#483746;--au-muted:#786577;--au-accent:#b34467;--au-border:#e7ccd8;color:var(--au-text)}
+    html[data-solange-theme="dark"] .aurora-ui{--au-bg:#2c2332;--au-card:#3b2e42;--au-text:#f4e8f1;--au-muted:#c9b5c8;--au-accent:#f4a7c6;--au-border:#67495f}
+    .aurora-ui[hidden],.aurora-ui [hidden]{display:none!important}
+    .aurora-ui button{font:600 12px/1.25 system-ui,sans-serif;color:var(--au-text);background:var(--au-card);border:1px solid var(--au-border);border-radius:12px;padding:9px 13px;cursor:pointer;min-height:36px}
+    .aurora-ui button[aria-pressed="true"],.aurora-ui .au-primary{background:var(--au-accent);color:var(--au-bg);border-color:var(--au-accent)}
+    .aurora-ui button:focus-visible,.aurora-ui input:focus-visible{outline:2px solid var(--au-accent);outline-offset:3px}
+    .aurora-ui button:disabled{opacity:.45;cursor:default}
+    .au-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+    .au-tools .au-spacer{flex:1}
+    .au-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px;margin:12px 0}
+    .aurora-ui .au-album{display:grid;text-align:left;gap:7px;min-width:0;padding:10px;background:var(--au-card);border-radius:17px}
+    .au-art{aspect-ratio:1;display:grid;place-items:center;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,#f2d3df,#d9e7f6);color:#9b6586;font:36px Georgia,serif}
+    .au-art img{width:100%;height:100%;object-fit:cover;display:block}
+    .au-album strong,.au-album small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+    .au-album small{font-size:11px;color:var(--au-muted)}
+    .au-group-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+    .au-group-head strong{flex:1;min-width:100px}
+    .au-mini{position:fixed;z-index:1000;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(680px,calc(100% - 190px));padding:10px 14px;border:1px solid var(--au-border);border-radius:20px;background:var(--au-bg);box-shadow:0 12px 40px #53334c32;display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:10px}
+    .au-mini .au-art{width:46px;height:46px;border-radius:10px;font-size:22px}
+    .au-mini-info{min-width:0}.au-mini-info strong,.au-mini-info small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .au-mini-info small{font:11px system-ui,sans-serif;color:var(--au-muted);margin-top:3px}
+    .au-mini-actions,.au-immersive-actions{display:flex;gap:5px;align-items:center;justify-content:center}
+    .au-mini-actions button,.au-immersive-actions button{padding:8px;min-width:36px}
+    .au-progress{grid-column:1/-1;width:100%;height:5px;accent-color:var(--au-accent);margin:2px 0}
+    body.au-mini-visible .page{padding-bottom:125px}
+    #au-immersive{position:fixed;width:100%;height:100%;max-width:none;max-height:none;inset:0;margin:0;border:0;padding:clamp(16px,4vw,52px);overflow:auto;background:radial-gradient(ellipse at 25% 18%,#e2b9d344,transparent 50%),var(--au-bg);color:var(--au-text)}
+    #au-immersive::backdrop{background:#241a2bce}
+    .au-immersive-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:10px;font:700 12px system-ui,sans-serif;letter-spacing:.08em}
+    .au-immersive-layout{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:minmax(240px,.9fr) minmax(0,1.1fr);gap:clamp(20px,6vw,85px);align-items:center;min-height:70vh}
+    .au-immersive-main{text-align:center;min-width:0}
+    .au-immersive-main .au-art{width:min(100%,340px);margin:auto;border-radius:26px;box-shadow:0 18px 55px #5d305d30}
+    .au-immersive-main h2{font:600 clamp(24px,4vw,38px)/1.12 Georgia,serif;margin:22px 0 6px;overflow-wrap:anywhere}
+    .au-immersive-main p{color:var(--au-muted);margin:0 0 20px}
+    .au-immersive-actions button{min-width:46px;min-height:44px}
+    .au-time{display:flex;justify-content:space-between;font:11px system-ui,sans-serif;color:var(--au-muted);margin:8px 0}
+    .au-lyrics{max-height:68vh;overflow:auto;overscroll-behavior:contain;padding:12px 8px;scrollbar-width:thin}
+    .au-lyrics p{font:600 clamp(19px,2.8vw,32px)/1.5 Georgia,serif;color:var(--au-muted);margin:0 0 18px;opacity:.65;overflow-wrap:anywhere}
+    .au-lyrics p.active{color:var(--au-text);opacity:1}
+    .au-lyrics.au-plain p{opacity:1}
+    @media(max-width:680px){.au-mini{left:auto;right:8px;transform:none;width:calc(100% - 68px);padding:8px;gap:6px;grid-template-columns:34px minmax(0,1fr) auto}.au-mini .au-art{width:34px;height:34px}.au-mini-actions button{min-width:30px;padding:6px}.au-mini-info strong{font-size:12px}.au-immersive-layout{grid-template-columns:1fr;gap:18px}.au-immersive-main .au-art{width:min(55vw,200px)}.au-lyrics{max-height:42vh}.au-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}}
+    @media(prefers-reduced-motion:reduce){.aurora-ui *{scroll-behavior:auto!important;transition:none!important}}
+</style>
 <link rel="stylesheet" href="/solange-theme.css?v=2">
 <script src="/solange-theme.js?v=1" data-page="music"></script>
 </head>
@@ -450,6 +492,7 @@
             </div>
           </details>
           <audio id="audio-player" controls preload="metadata"></audio>
+          <div class="aurora-ui au-tools"><button id="au-open" type="button">⛶ Modo inmersivo</button></div>
         </div>
       </div>
       <div class="dj-stage" id="dj-stage" hidden aria-hidden="true">
@@ -586,6 +629,15 @@
         <label class="sort-label" for="sort-order">Ordenar<select id="sort-order"><option value="added">Añadidas</option><option value="name">Nombre</option><option value="duration">Duración ↑</option><option value="duration-desc">Duración ↓</option><option value="oldest">Más antiguas</option></select></label>
       </div>
       <div class="queue-panel" id="queue-panel" hidden></div>
+      <div class="aurora-ui" id="au-library">
+        <div class="au-tools" role="group" aria-label="Vista de biblioteca">
+          <button type="button" data-au-view="tracks" aria-pressed="true">Canciones</button>
+          <button type="button" data-au-view="albums" aria-pressed="false">Álbumes</button>
+          <button type="button" data-au-view="artists" aria-pressed="false">Artistas</button>
+        </div>
+        <div id="au-group-head" class="au-group-head" hidden><button type="button" id="au-back">‹ Volver</button><strong id="au-group-title"></strong><button type="button" id="au-group-play" class="au-primary">▶ Reproducir grupo</button></div>
+        <div id="au-grid" class="au-grid" hidden></div>
+      </div>
       <div class="track-list" id="track-list">
         <div class="empty-library">Elige archivos MP3, FLAC, WAV u otro audio. También puedes arrastrarlos aquí.</div>
       </div>
@@ -594,6 +646,21 @@
     <p class="notice">La música que añades normalmente se guarda en este navegador. Solo se envía al almacenamiento compartido si pulsas «Subir música local» después de conectar la biblioteca. El reconocimiento de voz puede utilizar el servicio de tu navegador. Comparte únicamente audio propio o con permiso.</p>
     <footer class="footer">WOODSTOCK / MI BIBLIOTECA</footer>
   </main>
+  <aside class="aurora-ui au-mini" id="au-mini" aria-label="Minirreproductor" hidden>
+    <div class="au-art" id="au-mini-art">♫</div>
+    <div class="au-mini-info"><strong id="au-mini-title"></strong><small id="au-mini-sub"></small></div>
+    <div class="au-mini-actions"><button type="button" id="au-mini-prev" aria-label="Pista anterior">|‹</button><button type="button" id="au-mini-play" class="au-primary" aria-label="Reproducir">▶</button><button type="button" id="au-mini-next" aria-label="Pista siguiente">›|</button><button type="button" id="au-mini-expand" aria-label="Modo inmersivo">⛶</button></div>
+    <input type="range" class="au-progress" id="au-mini-progress" min="0" max="1" step=".1" value="0" aria-label="Posición de reproducción">
+  </aside>
+  <dialog class="aurora-ui" id="au-immersive" aria-labelledby="au-title">
+    <div class="au-immersive-top"><span>WOODSTOCK · TU MÚSICA</span><button type="button" id="au-close" autofocus>✕ Salir</button></div>
+    <div class="au-immersive-layout"><div class="au-immersive-main">
+      <div class="au-art" id="au-full-art">♫</div><h2 id="au-title">Nada sonando</h2><p id="au-sub"></p>
+      <div class="au-time"><span id="au-elapsed">0:00</span><span id="au-duration">0:00</span></div>
+      <input type="range" class="au-progress" id="au-full-progress" min="0" max="1" step=".1" value="0" aria-label="Posición de reproducción">
+      <div class="au-immersive-actions"><button type="button" id="au-full-prev" aria-label="Pista anterior">|‹</button><button type="button" id="au-full-play" class="au-primary" aria-label="Reproducir">▶</button><button type="button" id="au-full-next" aria-label="Pista siguiente">›|</button></div>
+    </div><div id="au-lyrics" class="au-lyrics" aria-label="Letra de la canción"></div></div>
+  </dialog>
   <dialog id="identify-choice-dialog" aria-labelledby="identify-choice-title">
     <h2 id="identify-choice-title">¿Cuál es la grabación correcta?</h2>
     <p id="identify-choice-description"></p>
@@ -1182,6 +1249,7 @@
           document.querySelector('#next').disabled = tracks.length < 2 && !queue.length;
         }
         document.querySelector('#disc').classList.toggle('playing', Boolean(track && !audio.paused));
+        updateAuroraPlayer();
       }
 
       const EQ_BANDS = [{ f: 60, type: 'lowshelf', label: '60' }, { f: 230, type: 'peaking', label: '230' }, { f: 910, type: 'peaking', label: '910' }, { f: 3600, type: 'peaking', label: '3.6k' }, { f: 14000, type: 'highshelf', label: '14k' }];
@@ -2855,10 +2923,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const scrollTop = list.scrollTop;
         renderPlaylistSelect(); renderQueue();
         list.replaceChildren();
-        const visible = visibleTracks();
+        const visible = renderAuroraLibrary(visibleTracks());
         document.querySelector('#library-count').textContent = `${tracks.length} ${tracks.length === 1 ? 'TEMA' : 'TEMAS'}`;
         document.querySelector('#clear-library').disabled = true;
         document.querySelector('#clear-library').title='Vaciado masivo deshabilitado para proteger tus archivos';
+        if(list.hidden){updatePlayer();return;}
         if (!visible.length) {
           const empty = document.createElement('div'); empty.className = 'empty-library';
           empty.textContent = currentPlaylist && tracks.length ? 'Esta playlist está vacía. Vuelve a “Toda la biblioteca” y usa ⋯ en una canción para añadirla.' : tracks.length ? 'No hay coincidencias en tu biblioteca.' : 'Elige archivos MP3, FLAC, WAV u otro audio. También puedes arrastrarlos aquí.';
@@ -2915,6 +2984,110 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
         updatePlayer();
       }
+      // Aurora is a view only: no duplicate player, no new audio graph, no migration.
+      let auroraView='tracks',auroraGroup='',auroraGroups=new Map(),auroraPlayerVisible=true,auroraFullTrack='',auroraLastLyric=-2;
+      const auMini=document.querySelector('#au-mini'),auFull=document.querySelector('#au-immersive');
+      const auGrid=document.querySelector('#au-grid'),auGroupHead=document.querySelector('#au-group-head');
+      function auroraGroupLabel(track,view){
+        if(view==='artists')return track.artist?.trim()||'Artista desconocido';
+        return track.album?.trim()||'Sin álbum';
+      }
+      function auroraGroupsFor(rows,view){
+        const groups=new Map();
+        for(const row of rows){
+          const title=auroraGroupLabel(row.track,view),artist=view==='albums'?(row.track.artist?.trim()||''):'';
+          const key=JSON.stringify([title.toLocaleLowerCase('es'),artist.toLocaleLowerCase('es')]);
+          if(!groups.has(key))groups.set(key,{key,title,artist,rows:[]});
+          groups.get(key).rows.push(row);
+        }
+        return groups;
+      }
+      function auroraArt(holder,track){
+        if(track?.cover&&!track.coverUrl)track.coverUrl=URL.createObjectURL(track.cover);
+        const src=track?.coverUrl||'';
+        if(holder.dataset.art===src)return;
+        holder.dataset.art=src;holder.replaceChildren();
+        if(src){const img=document.createElement('img');img.src=src;img.alt='';img.loading='lazy';img.addEventListener('error',()=>{if(holder.contains(img))holder.textContent='♫';},{once:true});holder.append(img);}
+        else holder.textContent='♫';
+      }
+      function renderAuroraLibrary(rows){
+        document.querySelectorAll('[data-au-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.auView===auroraView)));
+        auGrid.replaceChildren();auGrid.hidden=true;auGroupHead.hidden=true;list.hidden=false;
+        if(auroraView==='tracks')return rows;
+        auroraGroups=auroraGroupsFor(rows,auroraView);
+        const selected=auroraGroups.get(auroraGroup);
+        if(selected){
+          auGroupHead.hidden=false;
+          document.querySelector('#au-group-title').textContent=selected.title+' · '+selected.rows.length+' canciones';
+          return selected.rows;
+        }
+        auroraGroup='';if(!rows.length)return rows;
+        list.hidden=true;auGrid.hidden=false;
+        const groups=[...auroraGroups.values()].sort((a,b)=>a.title.localeCompare(b.title,'es')||a.artist.localeCompare(b.artist,'es'));
+        for(const group of groups){
+          const card=document.createElement('button');card.type='button';card.className='au-album';
+          const art=document.createElement('span');art.className='au-art';auroraArt(art,group.rows.find(r=>r.track.cover)?.track||group.rows[0].track);
+          const title=document.createElement('strong');title.textContent=group.title;
+          const subtitle=document.createElement('small');subtitle.textContent=[group.artist,group.rows.length+' canciones'].filter(Boolean).join(' · ');
+          card.append(art,title,subtitle);card.addEventListener('click',()=>{auroraGroup=group.key;renderTracks();});auGrid.append(card);
+        }
+        return rows;
+      }
+      function updateAuroraProgress(){
+        const duration=Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:0,time=Number.isFinite(audio.currentTime)?audio.currentTime:0;
+        for(const id of ['au-mini-progress','au-full-progress']){
+          const input=document.querySelector('#'+id);input.max=String(duration||1);input.disabled=!duration;if(document.activeElement!==input)input.value=String(Math.min(time,duration||1));
+        }
+        document.querySelector('#au-elapsed').textContent=durationText(time);document.querySelector('#au-duration').textContent=durationText(duration);
+      }
+      function updateAuroraLyrics(track){
+        if(!auFull.open)return;
+        const holder=document.querySelector('#au-lyrics');
+        const key=track?track.id+':'+lyricSignature(track.lyrics||'')+':'+JSON.stringify(track.lyricsAlignment||null):'';
+        if(key!==auroraFullTrack){
+          auroraFullTrack=key;auroraLastLyric=-2;holder.replaceChildren();
+          const lines=lyricLines.filter(l=>l.el?.textContent?.trim());
+          holder.classList.toggle('au-plain',!lines.length||lines[0].time===null);
+          if(!lines.length){const p=document.createElement('p');p.textContent='La letra aún no está disponible.';holder.append(p);}
+          else for(const line of lines){const p=document.createElement('p');p.textContent=line.el.textContent;holder.append(p);}
+        }
+        const active=lyricLines[0]?.time===null?-1:lastActiveLyric;
+        if(active!==auroraLastLyric){auroraLastLyric=active;Array.from(holder.children).forEach((el,i)=>el.classList.toggle('active',i===active));const el=holder.children[active];if(el)holder.scrollTo({top:el.offsetTop-holder.offsetTop-holder.clientHeight/2+el.clientHeight/2,behavior:reducedMotion?.matches?'auto':'smooth'});}
+      }
+      function updateAuroraPlayer(){
+        const t=tracks[activeIndex];
+        const show=Boolean(t&&!auroraPlayerVisible&&!auFull.open);
+        auMini.hidden=!show;document.body.classList.toggle('au-mini-visible',show);
+        if(!t){if(auFull.open)auFull.close();return;}
+        const title=t.title||t.displayName||t.file.name,sub=t.artist||t.album||'Tu biblioteca';
+        document.querySelector('#au-mini-title').textContent=title;document.querySelector('#au-mini-sub').textContent=sub;
+        if(show)auroraArt(document.querySelector('#au-mini-art'),t);
+        if(auFull.open){document.querySelector('#au-title').textContent=title;document.querySelector('#au-sub').textContent=[t.artist,t.album].filter(Boolean).join(' · ');auroraArt(document.querySelector('#au-full-art'),t);updateAuroraLyrics(t);}
+        for(const id of ['au-mini-play','au-full-play']){const b=document.querySelector('#'+id);b.textContent=audio.paused?'▶':'Ⅱ';b.setAttribute('aria-label',audio.paused?'Reproducir':'Pausar');}
+        updateAuroraProgress();
+      }
+      function openAurora(){
+        if(!tracks[activeIndex]||auFull.open)return;auroraFullTrack='!';auFull.showModal();updateAuroraPlayer();
+      }
+      document.querySelectorAll('[data-au-view]').forEach(b=>b.addEventListener('click',()=>{auroraView=b.dataset.auView;auroraGroup='';renderTracks();}));
+      document.querySelector('#au-back').addEventListener('click',()=>{auroraGroup='';renderTracks();});
+      document.querySelector('#au-group-play').addEventListener('click',()=>{
+        const selected=auroraGroups.get(auroraGroup);const rows=selected?.rows.filter(r=>canPlayTrack(r.track))||[];
+        if(!rows.length){showToast('No hay canciones reproducibles en este grupo.');return;}
+        queue=rows.slice(1).map(r=>r.track.id);playTrack(rows[0].index);renderQueue();
+      });
+      for(const id of ['au-open','au-mini-expand'])document.querySelector('#'+id).addEventListener('click',openAurora);
+      document.querySelector('#au-close').addEventListener('click',()=>auFull.close());
+      auFull.addEventListener('close',updateAuroraPlayer);
+      for(const mode of ['mini','full']){
+        document.querySelector('#au-'+mode+'-prev').addEventListener('click',()=>previousTrack());
+        document.querySelector('#au-'+mode+'-play').addEventListener('click',togglePlay);
+        document.querySelector('#au-'+mode+'-next').addEventListener('click',()=>nextTrack());
+        document.querySelector('#au-'+mode+'-progress').addEventListener('input',e=>{if(Number.isFinite(audio.duration))audio.currentTime=Number(e.target.value);});
+      }
+      if('IntersectionObserver' in window)new IntersectionObserver(entries=>{auroraPlayerVisible=entries[0].isIntersecting;updateAuroraPlayer();},{threshold:0}).observe(document.querySelector('.player'));
+      else window.addEventListener('scroll',()=>{auroraPlayerVisible=document.querySelector('.player').getBoundingClientRect().bottom>0;updateAuroraPlayer();},{passive:true});
+      for(const event of ['timeupdate','seeked','loadedmetadata'])audio.addEventListener(event,()=>{if(!auMini.hidden||auFull.open)updateAuroraProgress();if(auFull.open)updateAuroraLyrics(tracks[activeIndex]);});
       function recordFor(track) {
         return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, remoteOnly:Boolean(track.remoteOnly), cloudMissing:Boolean(track.cloudMissing), remoteMetadataChecks:Number(track.remoteMetadataChecks||0), remoteMetadataChecked:Number(track.remoteMetadataChecked||0), duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
       }
