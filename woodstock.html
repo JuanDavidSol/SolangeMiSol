@@ -2413,8 +2413,8 @@
         if(artist&&artist[1].length<=120)return {type:'universal-library',operation:'play',artist:artist[1],window:artist[2]==='hoy'?'today':'week',energy:artist[3]==='tranquilas'?'low':artist[3]==='energeticas'?'high':'any',limit:30};
         const liked=t.match(/^(?:pon(?:me)?|reproduce|escucha) (?:algo|musica|canciones) que me guste(?:n)? (?:pero )?que no (?:haya|he) escuchado (hoy|esta semana)$/);
         if(liked)return {type:'universal-library',operation:'play',affinity:true,window:liked[1]==='hoy'?'today':'week',energy:'any',limit:30};
-        const energy=t.match(/^(?:pon(?:me)?|reproduce|escucha|quiero) (?:musica|canciones) (alegre|energetica|energeticas|tranquila|tranquilas) (?:pero )?sin repetir artistas$/);
-        if(energy)return {type:'universal-library',operation:'play',energy:/tranquila/.test(energy[1])?'low':'high',uniqueArtists:true,limit:30};
+        const energy=t.match(/^(?:(?:pon(?:me)?|reproduce|escucha|quiero) )?(?:musica|canciones) (alegre|energetica|energeticas|tranquila|tranquilas) (?:pero )?sin repetir artistas$/);
+        if(energy&&(/^(?:pon|ponme|reproduce|escucha)\b/.test(t)||/^(?:quiero|quisiera|me gustar[ií]a|necesito)\b/i.test(String(message).trim())))return {type:'universal-library',operation:'play',energy:/tranquila/.test(energy[1])?'low':'high',uniqueArtists:true,limit:30};
         const list=t.match(/^(?:crea|arma|prepara) (?:una )?(?:lista|playlist)(?: de reproduccion)? de (\d+|[a-z]+) (hora|horas|minuto|minutos) con mis artistas favoritos$/);
         if(list){const maxTotalSeconds=Number(numberize(list[1]))*(list[2].startsWith('hora')?3600:60);if(!Number.isFinite(maxTotalSeconds)||maxTotalSeconds<=0||maxTotalSeconds>86400)return {type:'universal-invalid',reason:'Duración de lista fuera del rango permitido.'};return {type:'universal-library',operation:'playlist',favoriteArtists:true,maxTotalSeconds,name:'Favoritos '+Math.round(maxTotalSeconds/60)+' min',energy:'any',limit:100};}
         return null;
