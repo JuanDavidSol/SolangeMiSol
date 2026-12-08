@@ -132,4 +132,33 @@ async function handle(req,res,url,reply){
     return reply(res,200,await identify(q));
   }catch{return reply(res,503,{status:'unavailable',error:'Identificación externa temporalmente no disponible.'});}
 }
-module.exports={handle,hints,selectRecording,compact,identify,norm,catalogCandidates};
+async function enrichAcoustic(identity,duration){
+  let metadata={...identity};
+  if(uuid(identity.recordingId)){
+    try{
+      const detail=await json('https://musicbrainz.org/ws/2/recording/'+identity.recordingId+'?inc=artist-credits+releases+genres+work-rels&fmt=json',true);
+      if(detail?.id===identity.recordingId){
+        const info=compact(detail,{});
+        metadata={...metadata,...info,title:info.title||identity.title,artist:info.artist||identity.artist,source:'AcoustID + MusicBrainz'};
+        const works=(detail.relations||[]).filter(x=>x.type==='performance'&&uuid(x.work?.id));
+        if(works.length===1){
+          const work=await json('https://musicbrainz.org/ws/2/work/'+works[0].work.id+'?inc=artist-rels&fmt=json',true);
+          metadata.composers=[...new Set((work?.relations||[]).filter(x=>['composer','writer','lyricist'].includes(x.type)&&x.artist?.name).map(x=>clean(x.artist.name)))].slice(0,20);
+        }
+      }
+    }catch{}
+  }
+  // An acoustic song identity can be certain while the specific release is not.
+  if(!metadata.album)try{
+    const fallback=await catalogFallback({title:metadata.title,artist:metadata.artist,duration});
+    if(fallback.status==='matched'){
+      const m=fallback.metadata;
+      if(m.album)metadata.album=m.album;
+      if(m.genre&&!metadata.genre)metadata.genre=m.genre;
+      metadata.catalogId=m.catalogId;
+    }
+  }catch{}
+  await lookupLyricsReference(metadata,{duration});
+  return metadata;
+}
+module.exports={handle,hints,selectRecording,compact,identify,norm,catalogCandidates,enrichAcoustic};
