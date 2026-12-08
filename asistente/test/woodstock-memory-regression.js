@@ -214,3 +214,24 @@ assert.equal(contractCtx.decodePlayerCall({name:'player_query_tracks',args:{sour
 assert.ok(script.includes('No la sobrescribí.'));
 assert.ok(script.includes('No cambié la cola.'));
 console.log('Woodstock collection action checks passed');
+
+assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_transport',args:{action:'next'}},{name:'player_number',args:{action:'volume-set',value:30}}]}).intent,'sequence');
+const seqStart=script.indexOf('function sequenceCommandAllowed('),seqEnd=script.indexOf('function decodeGeminiRoute(',seqStart);
+assert.ok(seqStart>=0&&seqEnd>seqStart);
+const seqCtx=vm.createContext({});
+vm.runInContext(script.slice(seqStart,seqEnd),seqCtx);
+assert.equal(seqCtx.sequenceCommandAllowed('pon mis favoritas y baja el volumen',norm),true);
+assert.equal(seqCtx.sequenceCommandAllowed('cómo puedo poner mis favoritas y bajar el volumen',norm),false);
+assert.equal(seqCtx.sequenceStepBlocked('No encontré canciones disponibles. No cambié nada.',norm),true);
+assert.equal(seqCtx.sequenceStepBlocked('Seleccioné la canción, pero no pude iniciar la reproducción.',norm),true);
+assert.equal(seqCtx.sequenceStepBlocked('Volumen al 30 por ciento.',norm),false);
+(async()=>{
+ const steps=[];
+ const result=await seqCtx.runVerifiedSequence(['play','favorite','volume'],async cmd=>{steps.push(cmd);return cmd==='play'?'No pude iniciar la reproducción.':'Correcto.';},()=>false,norm);
+ assert.equal(steps.join(','),'play');
+ assert.ok(result.includes('2 acciones sin ejecutar'));
+ const done=[];
+ await seqCtx.runVerifiedSequence(['play','favorite','volume'],async cmd=>{done.push(cmd);return 'Correcto.';},()=>false,norm);
+ assert.equal(done.join(','),'play,favorite,volume');
+ console.log('Woodstock ordered execution checks passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
