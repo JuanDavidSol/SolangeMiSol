@@ -115,7 +115,7 @@ async function download(res, id) {
 module.exports = async function handleSonora(req,res,url) {
   const p=url.pathname;
   if(p==='/api/sonora/status' && req.method==='GET')
-    return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,r2Enabled:r2Store.enabled&&TOKEN.length>=16,r2Verified:r2Store.health().verified,acousticEnabled:acousticStore.enabled&&acousticStore.engineReady()&&TOKEN.length>=16,memoryEnabled:await memoryStore.ready()});
+    return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,r2Enabled:r2Store.enabled&&TOKEN.length>=16,r2Verified:r2Store.health().verified,acousticEnabled:acousticStore.enabled&&acousticStore.engineReady()&&TOKEN.length>=16,acousticLinkEnabled:acousticStore.enabled&&r2Store.enabled&&TOKEN.length>=16,memoryEnabled:await memoryStore.ready()});
   if(p.startsWith('/api/sonora/fingerprint-engine/'))return acousticStore.serveEngine(req,res,url,reply);
   if(p==='/api/sonora/identify'&&req.method==='GET'){
     if(!sameSite(req)||req.headers['x-woodstock-identify']!=='1'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reply(res,403,{error:'Origen no permitido.'});
@@ -125,6 +125,10 @@ module.exports = async function handleSonora(req,res,url) {
   if(!enabled) return reply(res,503,{error:'Biblioteca compartida no configurada. Conecta un repositorio privado GitHub o un disco persistente y define SONORA_LIBRARY_TOKEN.'});
   if(!sameSite(req)) return reply(res,403,{error:'Solicitud de origen no permitido.'});
   if(!authorized(req)) return reply(res,401,{error:'Contraseña de la biblioteca incorrecta.'});
+  if(p==='/api/sonora/acoustic/link'){
+    if(!security.limit('woodstock-acoustic-link:'+security.ip(req),req.method==='POST'?5:30,60000))return reply(res,429,{error:'Demasiadas consultas de vinculación.'});
+    return acousticStore.handleLink(req,res,url,reply);
+  }
   if(p==='/api/sonora/acoustic'){
     if(!security.limit('woodstock-acoustic:'+security.ip(req),30,60000))return reply(res,429,{error:'Demasiadas consultas acústicas.'});
     return acousticStore.handle(req,res,url,reply);
