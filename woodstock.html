@@ -467,6 +467,8 @@
       <div class="cloud-actions"><label><input type="checkbox" id="cloud-auto-upload" checked> Compartir automáticamente las canciones nuevas en R2 (solo música autorizada)</label></div>
       <div class="cloud-actions"><label><input type="checkbox" id="cloud-auto-offline" checked> Descargar automáticamente para escuchar sin Internet</label></div>
       <p id="cloud-offline-status" class="cloud-status" role="status" aria-live="polite">Las canciones locales estarán disponibles sin conexión.</p>
+      <div class="cloud-actions"><button type="button" id="stability-check">Comprobar estado del reproductor</button></div>
+      <p id="stability-report" class="cloud-status" role="status" aria-live="polite" hidden></p>
       <div class="cloud-actions"><label><input type="checkbox" id="auto-identify" checked> Identificar canciones nuevas automáticamente en Internet</label><button type="button" id="identify-library">Identificar biblioteca existente</button></div>
       <div class="cloud-actions" id="acoustid-link-panel">
         <button type="button" id="acoustid-connect">Vincular cuenta de AcoustID</button>
@@ -3535,9 +3537,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const ext=String(file?.name||'').split('.').pop().toLowerCase();
         return ({mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',aac:'audio/aac',opus:'audio/ogg'})[ext]||file?.type||'audio/mpeg';
       }
+      let lastPlaybackIssue='';
       function playbackError(error,track){
         if(error?.name==='AbortError')return;
         const code=audio.error?.code;
+        lastPlaybackIssue=(track?.remoteOnly?'Streaming':'Audio local')+' · '+(error?.name||'Error')+(code?' · código '+code:'');
         if(error?.name==='NotAllowedError'){showToast('El navegador necesita que pulses reproducir.');return;}
         if(track?.remoteOnly){showToast('No se pudo conectar al audio en R2. Descarga esta canción cuando tengas Internet.');return;}
         showToast(code===3||code===4?'No se pudo decodificar la copia local de esta canción.':'No se pudo reproducir el archivo local'+(code?' (error '+code+')':'')+'.');
@@ -3558,7 +3562,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           setupAudioGraph();
           const src=localTrackSource(track);
           if(audio.src!==new URL(src,location.href).href){audio.src=src;audio.load();}
-          await audio.play();return true;
+          await audio.play();if(tracks[activeIndex]===track)lastPlaybackIssue='';return true;
         }catch(error){
           if(tracks[activeIndex]!==track||error?.name==='AbortError')return false;
           if(retry&&!track.remoteOnly&&error?.name!=='NotAllowedError'){
@@ -3566,7 +3570,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
               const old=audio.src;
               audio.src=localTrackSource(track,true);audio.load();
               if(old.startsWith('blob:')&&old!==track.url)URL.revokeObjectURL(old);
-              await audio.play();return true;
+              await audio.play();if(tracks[activeIndex]===track)lastPlaybackIssue='';return true;
             }catch(second){if(tracks[activeIndex]===track)playbackError(second,track);return false;}
           }
           playbackError(error,track);return false;
@@ -4956,10 +4960,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(cloudBusy||cloudSyncRunning||offlineRunning||tracks.some(t=>t.offlineDownloading)){showToast('Espera a que termine la sincronización.');return;}
         const protectedCount=tracks.filter(t=>!t.cloudId||t.cloudMissing).length;
         if(protectedCount){showToast('Hay '+protectedCount+' copias sin respaldo confirmado en R2. Elimínalas individualmente si realmente quieres borrarlas.');return;}
-        if (!window.confirm('¿Vaciar las copias locales? Las canciones compartidas seguirán en R2 y se recuperarán al sincronizar.')) return;
-        audio.pause(); audio.removeAttribute('src'); audio.load();
-        tracks.forEach(track => URL.revokeObjectURL(track.url));
-        clearSavedTracks(); tracks.length = 0; activeIndex = -1; playHistory = []; forwardHistory = []; shufflePlayed.clear(); queue = []; playlists.forEach(item => { item.ids = []; }); savePlaylists(); renderTracks();
+        showToast('Por seguridad, el vaciado masivo está deshabilitado. Puedes eliminar canciones individualmente con confirmación.');
       });
       document.querySelector('#previous').addEventListener('click', async () => { const before=activeIndex; if (!await previousTrack() && activeIndex===before) showToast('No hay otra canción en la lista seleccionada.'); });
       document.querySelector('#next').addEventListener('click', async () => { const before=activeIndex; if (!await nextTrack() && activeIndex===before) showToast('No quedan otras canciones en la lista seleccionada.'); });
@@ -5208,9 +5209,20 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       let offlineTimer=null,offlineRunning=false,offlineQuotaUntil=0;
       const offlineRetry=new Map();
       function showOfflineStatus(extra=''){
-        const ready=tracks.filter(t=>!t.remoteOnly).length,pending=tracks.length-ready;
-        cloudOfflineStatus.textContent=ready+' de '+tracks.length+' canciones disponibles sin Internet.'+(extra?' '+extra:pending&&cloudAutoOffline.checked?' Descarga automática pendiente.':'');
+        const ready=tracks.filter(t=>!t.remoteOnly&&t.file instanceof Blob&&t.file.size>0).length,pending=tracks.filter(t=>t.remoteOnly&&!t.cloudMissing).length,missing=tracks.filter(t=>t.cloudMissing).length;
+        cloudOfflineStatus.textContent=ready+' de '+tracks.length+' canciones disponibles sin Internet.'+(missing?' '+missing+' fichas o copias protegidas por ausencia en R2.':'')+(extra?' '+extra:pending&&cloudAutoOffline.checked?' Descarga automática pendiente.':'');
       }
+      document.querySelector('#stability-check').addEventListener('click',async()=>{
+        const report=document.querySelector('#stability-report');report.hidden=false;
+        const database=await databasePromise;
+        const local=tracks.filter(t=>!t.remoteOnly&&t.file instanceof Blob&&t.file.size>0).length;
+        const protectedCount=tracks.filter(t=>t.cloudMissing&&!t.remoteOnly).length;
+        const pending=tracks.filter(t=>t.remoteOnly&&!t.cloudMissing).length;
+        let shell=false;try{const cache=await caches.open('woodstock-shell-v2');shell=Boolean(await cache.match('/woodstock.html'));}catch{}
+        const lines=['Woodstock 5.7.0',navigator.onLine===false?'Sin Internet':'Conexión detectada',database?'Base local disponible':'Base local no disponible',local+' archivos locales con datos',pending+' pendientes de descarga',protectedCount+' copias locales protegidas',shell?'Interfaz guardada offline':'Interfaz offline sin verificar',lastPlaybackIssue?'Último error: '+lastPlaybackIssue:'Sin error de reproducción registrado'];
+        if(navigator.storage?.estimate)try{const {quota,usage}=await navigator.storage.estimate();if(Number.isFinite(quota)&&Number.isFinite(usage))lines.push(Math.max(0,Math.floor((quota-usage)/1048576))+' MB de espacio estimado');}catch{}
+        report.textContent=lines.join(' · ');
+      });
       function scheduleOfflineDownload(delay=1200){
         clearTimeout(offlineTimer);
         if(!cloudAutoOffline.checked){showOfflineStatus('Descarga automática desactivada.');return;}
@@ -5254,7 +5266,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function cloudMessage(message) { cloudStatus.textContent = message; }
       async function cloudRequest(url, options = {}) {
         const response = await fetch(url, {
-          cache: 'no-store', ...options,
+          cache: 'no-store', signal:AbortSignal.timeout(options.method==='POST'?90000:15000), ...options,
           headers: { ...cloudAuth(), ...(options.headers || {}) }
         });
         if (!response.ok) {
