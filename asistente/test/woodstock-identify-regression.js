@@ -46,3 +46,45 @@ assert.equal(catalogCandidates(catalogRows,titleOnly)[0].album,'');
 assert.equal(catalogCandidates(catalogRows,{...titleOnly,duration:0}).length,2);
 assert.equal(catalogCandidates(catalogRows,{...titleOnly,artist:'Wrong'}).length,0);
 console.log('Woodstock title-only fallback checks passed');
+
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
+const script=html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+new vm.Script(script);
+const start=script.indexOf('function cleanIdentifyHint('),end=script.indexOf('function identificationChatSummary(',start);
+assert.ok(start>=0&&end>start);
+const track={file:{name:'Artist - Song (Official Video).mp3'},duration:200,lyrics:'private lyrics',cachedFingerprint:{fingerprint:'private fingerprint'}};
+let prompt='',requests=0,modelReply=JSON.stringify({action:'search',title:'Song',artist:'Artist'});
+const ctx=vm.createContext({identifyAI:{checked:true},aiSettings:()=>({enabled:true}),identifyAICooldown:0,identifyAIRequestTimes:[],tracks:[track],identifyStatus:{},labelOf:t=>t.file.name,normalizeVoiceText:s=>String(s).toLowerCase(),URLSearchParams,AbortSignal,
+ callModel:async(system,input)=>{prompt=input;return modelReply;},
+ fetch:async url=>{requests++;assert.ok(url.includes('title=Song'));return Response.json({status:'matched',metadata:{title:'Song',artist:'Artist',recordingId:id}});}
+});
+vm.runInContext(script.slice(start,end),ctx);
+assert.equal(ctx.validateIdentifyAdvice('{"action":"recommend","candidate":3,"basis":"duration"}',2),null);
+assert.equal(ctx.validateIdentifyAdvice('{"action":"search","title":"audio001"}',0),null);
+assert.equal(ctx.validateIdentifyAdvice('{"action":"recommend","candidate":1,"basis":"invented"}',2),null);
+assert.equal(ctx.validateIdentifyAdvice('{"action":"recommend","candidate":1,"basis":"duration"}',2).candidate,1);
+const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+assert.equal(ctx.parseIdentificationRequest('Identifica toda mi biblioteca con IA',normalize).action,'library');
+assert.equal(ctx.parseIdentificationRequest('Identifica esta canción',normalize).action,'current');
+assert.equal(ctx.parseIdentificationRequest('No identifiques mi biblioteca',normalize),null);
+assert.equal(ctx.parseIdentificationRequest('Muestra el diagnóstico musical',normalize).action,'report');
+(async()=>{
+ const result=await ctx.adviseIdentification(track,{status:'unconfirmed'},{status:'unconfirmed'});
+ assert.equal(result.status,'choices');
+ assert.equal(result.candidates[0].recordingId,id);
+ assert.equal(track.identifyAdvice.found,true);
+ assert.equal(requests,1);
+ assert.ok(!prompt.includes('private lyrics')&&!prompt.includes('private fingerprint'));
+ const options=[{title:'Song',artist:'Artist',acousticScore:.83},{title:'Different',artist:'Other',acousticScore:.81}];
+ modelReply=JSON.stringify({action:'recommend',candidate:2,basis:'duration'});
+ const advised=await ctx.adviseIdentification(track,{status:'choices',candidates:options},{status:'choices'});
+ assert.equal(advised.status,'choices');
+ assert.equal(advised.candidates[0].title,'Song');
+ assert.equal(track.identifyAdvice.candidate,2);
+ assert.equal(requests,1);
+ ctx.identifyAI.checked=false;
+ const original={status:'unconfirmed'};
+ assert.equal(await ctx.adviseIdentification(track,original,{status:'unconfirmed'}),original);
+ console.log('Woodstock Gemini identification: private inputs, catalog verification, candidate bounds and commands passed');
+})().catch(e=>{console.error(e);process.exitCode=1;});
