@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 5.9.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 6.0.0 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -683,6 +683,18 @@
   <dialog id="settings" aria-labelledby="settings-title">
     <div class="settings-body">
       <h2 id="settings-title">Ajustes de Woodstock</h2>
+      <details class="settings-group"><summary>♫ Studio · Calidad de sonido</summary><div class="settings-group-body">
+        <label class="switch"><input type="checkbox" id="studio-normalize"> Normalizar intensidad sonora (-16 LUFS)</label>
+        <label class="switch"><input type="checkbox" id="studio-adaptive"> Ecualización adaptativa suave</label>
+        <label class="switch"><input type="checkbox" id="studio-space"> Amplitud estéreo envolvente</label>
+        <label class="switch"><input type="checkbox" id="studio-protect" checked> Protección adicional de picos</label>
+        <label class="switch"><input type="checkbox" id="studio-overlap"> Crossfade con superposición real (copias locales)</label>
+        <label class="switch"><input type="checkbox" id="studio-preload" checked> Preparar siguiente pista local</label>
+        <label class="switch"><input type="checkbox" id="studio-analysis" checked> Analizar música local al escucharla</label>
+        <button type="button" id="studio-analyze-now">Analizar canción actual</button>
+        <p id="studio-status" class="settings-note" role="status" aria-live="polite">Studio utiliza audio local; los efectos son opcionales.</p>
+        <p class="settings-note">LUFS estimado con ponderación K y compuertas; BPM y tonalidad son estimaciones. El efecto estéreo no es Dolby Atmos. El prebuffer reduce pausas, pero no garantiza gapless de muestra exacta. La protección no garantiza ausencia de picos intermuestreo.</p>
+      </div></details>
       <details class="settings-group"><summary>✦ Interfaz Aurora</summary><div class="settings-group-body"><label class="switch"><input type="checkbox" id="au-enabled" checked> Activar minirreproductor, modo inmersivo y biblioteca visual</label><p class="settings-note">Desactiva esta opción para recuperar la presentación clásica sin modificar tus canciones ni ajustes musicales.</p></div></details>
       <details class="settings-group"><summary>♪ Sincronización de letras</summary><div class="settings-group-body"><label class="switch"><input type="checkbox" id="lyrics-ai-auto" checked> Sincronización automática con Gemini</label><p class="settings-note">Si Gemini está activado, se envía el audio y la letra a Google para calcular los tiempos. Puede consumir cuota. Desactiva esta opción para impedir nuevos envíos automáticos. Usa únicamente material autorizado.</p>            <div id="lyrics-sync-controls" class="lyrics-sync-controls" hidden>
               <span>Sincronización de letra</span>
@@ -1260,6 +1272,8 @@
       const EQ_PRESETS = { flat: [0, 0, 0, 0, 0], rock: [5, 3, -2, 3, 5], pop: [-1, 3, 4, 2, -1], bass: [8, 5, 0, -1, -2], vocal: [-3, 0, 4, 4, 1], classical: [4, 2, -2, 2, 4] };
       const EQ_NAMES = { flat: 'Plano', rock: 'Rock', pop: 'Pop', bass: 'Bajos', vocal: 'Voces', classical: 'Clásica' };
       let audioContext = null, eqFilters = [], fadeGain = null, analyser = null, boostGain = null, djEqAnalyser = null;
+      let studioNorm=null,studioWidthDry=null,studioWidthWet=null,studioWidthSide=null,studioLimiter=null,studioPeak=null,studioTail=null,studioTransition=false,studioTailCache=null,studioDecodeBusy=false,studioPrepared=null,studioPrepareTimer=null,studioWorker=null,studioAnalysisBusy=false;
+      const studioFlags={};for(const key of ['normalize','adaptive','space','protect','overlap','preload','analysis'])studioFlags[key]=readSetting('woodstock-studio-'+key)===null?['protect','preload','analysis'].includes(key):readSetting('woodstock-studio-'+key)==='true';
       let fading = false, fadeInNext = false, silentMs = 0, extrasFor = '', lyricsRenderedFor = '', lyricLines = [], lastActiveLyric = -1, lyricsTarget = null;
       let crossfadeSeconds = Number(readSetting('sonora-crossfade')) || 0;
       let skipSilence = readSetting('sonora-skipsilence') === 'true';
@@ -1271,9 +1285,10 @@
         if (audioContext) { if (audioContext.state === 'suspended') audioContext.resume().catch(() => {}); return; }
         const Context = window.AudioContext || window.webkitAudioContext;
         if (!Context) return;
+        let graphSource=null;
         try {
           audioContext = new Context();
-          const source = audioContext.createMediaElementSource(audio);
+          graphSource = audioContext.createMediaElementSource(audio);const source=graphSource;
           eqFilters = EQ_BANDS.map((band, index) => {
             const filter = audioContext.createBiquadFilter();
             filter.type = band.type; filter.frequency.value = band.f; filter.Q.value = 1; filter.gain.value = eqGains[index];
@@ -1288,7 +1303,23 @@
           peakCompressor.ratio.value = 20;
           peakCompressor.attack.value = .003;
           peakCompressor.release.value = .15;
-          [source, ...eqFilters, fadeGain, boostGain, peakCompressor, audioContext.destination].reduce((from, to) => from.connect(to));
+          studioNorm=audioContext.createGain();studioPeak=peakCompressor;
+          // Stereo width is a parallel side-only signal; mono remains mono.
+          const widthInput=audioContext.createGain(),widthOutput=audioContext.createGain();
+          widthInput.channelCount=2;widthInput.channelCountMode='explicit';widthInput.channelInterpretation='speakers';
+          studioWidthDry=audioContext.createGain();studioWidthWet=audioContext.createGain();
+          const splitter=audioContext.createChannelSplitter(2),merger=audioContext.createChannelMerger(2);
+          const side=audioContext.createGain(),negative=audioContext.createGain(),invert=audioContext.createGain();
+          negative.gain.value=-1;invert.gain.value=-1;side.gain.value=.5;
+          widthInput.connect(studioWidthDry).connect(widthOutput);widthInput.connect(splitter);
+          splitter.connect(side,0);splitter.connect(negative,1);negative.connect(side);
+          side.connect(merger,0,0);side.connect(invert);invert.connect(merger,0,1);merger.connect(studioWidthWet).connect(widthOutput);
+          studioWidthWet.gain.value=0;
+          studioLimiter=audioContext.createDynamicsCompressor();
+          studioLimiter.threshold.value=-2;studioLimiter.knee.value=0;studioLimiter.ratio.value=20;studioLimiter.attack.value=.001;studioLimiter.release.value=.08;
+          [source,...eqFilters,studioNorm,widthInput].reduce((from,to)=>from.connect(to));
+          [widthOutput,fadeGain,boostGain,peakCompressor,studioLimiter,audioContext.destination].reduce((from,to)=>from.connect(to));
+          applyStudioSound(tracks[activeIndex]);
           document.querySelector('#volume').max = String(MAX_VOLUME);
           if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
           analyser = audioContext.createAnalyser(); analyser.fftSize = 1024;
@@ -1301,7 +1332,7 @@
             eqFilters[eqFilters.length - 1].connect(djEqAnalyser);
           } catch { djEqAnalyser = null; }
           setInterval(watchSilence, 250);
-        } catch { audioContext = null; eqFilters = []; fadeGain = null; analyser = null; boostGain = null; djEqAnalyser = null; document.querySelector('#volume').max = '1'; }
+        } catch { if(graphSource&&audioContext){try{graphSource.disconnect();graphSource.connect(audioContext.destination);studioStatus('Efectos no compatibles; salida de audio directa.');}catch{}}else audioContext=null;eqFilters = []; fadeGain = null; analyser = null; boostGain = null; djEqAnalyser = null;studioNorm=null;studioWidthWet=null;studioLimiter=null;studioPeak=null;document.querySelector('#volume').max = '1'; }
       }
 
       // Visualizador DJ: espectro y forma de onda de la canción, sin acceder al micrófono.
@@ -1498,7 +1529,7 @@
 
       function setEqGains(gains, save = true) {
         eqGains = gains.map(Number);
-        eqFilters.forEach((filter, index) => { filter.gain.value = eqGains[index]; });
+        applyStudioSound(tracks[activeIndex]);
         document.querySelectorAll('#eq-bands input').forEach((input, index) => { input.value = String(eqGains[index]); });
         document.querySelector('#eq-preset').value = Object.keys(EQ_PRESETS).find(key => EQ_PRESETS[key].every((value, index) => value === eqGains[index])) || 'custom';
         if (save) saveSetting('sonora-eq', JSON.stringify(eqGains));
@@ -2565,16 +2596,189 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         aiInput.hidden = !aiSettings().enabled;
       }
 
+      // Worker computation: 48 kHz K-weighting, gated 400 ms blocks; tempo/key are estimates.
+      function studioMeasure(channels,sr){
+        const n=channels[0].length,step=Math.round(sr*.1),blocks=Math.floor(n/step),powers=new Float64Array(blocks);
+        const shelf=[1.53512485958697,-2.69169618940638,1.19839281085285,-1.69065929318241,.73248077421585];
+        const high=[1,-2,1,-1.99004745483398,.99007225036621];
+        let peak=0,rawEnergy=0;
+        for(const ch of channels){
+          let x1=0,x2=0,y1=0,y2=0,u1=0,u2=0,z1=0,z2=0;
+          for(let i=0;i<n;i++){
+            const x=ch[i];peak=Math.max(peak,Math.abs(x));rawEnergy+=x*x;
+            const y=shelf[0]*x+shelf[1]*x1+shelf[2]*x2-shelf[3]*y1-shelf[4]*y2;
+            x2=x1;x1=x;y2=y1;y1=y;
+            const z=high[0]*y+high[1]*u1+high[2]*u2-high[3]*z1-high[4]*z2;
+            u2=u1;u1=y;z2=z1;z1=z;if(i<blocks*step)powers[Math.floor(i/step)]+=z*z/step;
+          }
+        }
+        const lufs=p=>-0.691+10*Math.log10(Math.max(1e-15,p));
+        const windows=[];for(let i=3;i<blocks;i++){const p=(powers[i]+powers[i-1]+powers[i-2]+powers[i-3])/4;if(lufs(p)>=-70)windows.push(p);}
+        const average=a=>a.reduce((sum,v)=>sum+v,0)/Math.max(1,a.length);
+        const gated=windows.filter(p=>lufs(p)>=lufs(average(windows))-10);
+        const loudness=gated.length?lufs(average(gated)):null;
+        const env=[],chroma=new Float64Array(12),bandPower=new Float64Array(5);
+        // FFT over a bounded sample; onset envelope uses 10 ms energy differences.
+        const count=Math.min(n,Math.floor(sr*120));let prev=0;
+        for(let i=0;i+480<count;i+=480){
+          let p=0;for(let j=0;j<480;j+=4){let v=0;for(const c of channels)v+=c[i+j]/channels.length;p+=v*v;}
+          const e=Math.log(1e-8+p/120);env.push(Math.max(0,e-prev));prev=e;
+        }
+        if(env.length)env[0]=0;
+        let bpm=null,bpmConfidence=0;
+        const mean=average(env),center=env.map(x=>x-mean);
+        const scores=[];for(let lag=30;lag<=100;lag++){
+          let dot=0,aa=0,bb=0;for(let i=lag;i<center.length;i++){const x=center[i],y=center[i-lag];dot+=x*y;aa+=x*x;bb+=y*y;}
+          scores.push({lag,score:dot/Math.sqrt(Math.max(1e-12,aa*bb))});
+        }
+        scores.sort((a,b)=>b.score-a.score);const best=scores[0];if(best&&best.score>.14&&env.length>600){bpm=Math.round(6000/best.lag);if(bpm<80)bpm*=2;bpmConfidence=Math.round(best.score*100);}
+        // Decimate with averaging and use 4096 point FFT at 12 kHz for chroma.
+        const fftN=4096,rate=sr/4,re=new Float64Array(fftN),im=new Float64Array(fftN),win=new Float64Array(fftN);
+        for(let i=0;i<fftN;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/(fftN-1));
+        function fft(){
+          for(let i=1,j=0;i<fftN;i++){let bit=fftN>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){const a=re[i];re[i]=re[j];re[j]=a;}}
+          for(let len=2;len<=fftN;len*=2){const ang=-2*Math.PI/len;for(let i=0;i<fftN;i+=len)for(let j=0;j<len/2;j++){const k=i+j,l=k+len/2,c=Math.cos(ang*j),s=Math.sin(ang*j),r=re[l]*c-im[l]*s,v=re[l]*s+im[l]*c;re[l]=re[k]-r;im[l]=im[k]-v;re[k]+=r;im[k]+=v;}}
+        }
+        let used=0;for(let start=0;start+fftN*4<count;start+=Math.round(sr*.75)){
+          for(let j=0;j<fftN;j++){let v=0;for(const c of channels)for(let k=0;k<4;k++)v+=c[start+j*4+k]/(4*channels.length);re[j]=v*win[j];im[j]=0;}
+          fft();used++;
+          for(let k=3;k<fftN/2;k++){
+            const hz=k*rate/fftN,p=re[k]*re[k]+im[k]*im[k],band=hz<120?0:hz<500?1:hz<1500?2:hz<3500?3:4;bandPower[band]+=p;
+            if(hz<65||hz>2100||p<1e-8)continue;
+            if(p<re[k-1]*re[k-1]+im[k-1]*im[k-1]||p<re[k+1]*re[k+1]+im[k+1]*im[k+1])continue;
+            const midi=Math.round(69+12*Math.log2(hz/440));chroma[(midi%12+12)%12]+=Math.sqrt(p)/Math.sqrt(hz);
+          }
+        }
+        const major=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],minor=[6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+        const cm=average(chroma),cv=Math.sqrt(chroma.reduce((a,v)=>a+(v-cm)**2,0)),keys=[];
+        for(const [mode,profile] of [['mayor',major],['menor',minor]])for(let root=0;root<12;root++){
+          const pm=average(profile);let dot=0,pp=0;for(let i=0;i<12;i++){const p=profile[(i-root+12)%12]-pm;dot+=(chroma[i]-cm)*p;pp+=p*p;}keys.push({root,mode,score:dot/Math.max(1e-12,cv*Math.sqrt(pp))});
+        }
+        keys.sort((a,b)=>b.score-a.score);const names=['Do','Do♯','Re','Re♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
+        const key=used>5&&keys[0].score>.55&&keys[0].score-keys[1].score>.035?names[keys[0].root]+' '+keys[0].mode+' (estimada)':null;
+        const total=bandPower.reduce((a,v)=>a+v,0),ratios=Array.from(bandPower,v=>v/Math.max(1e-12,total));
+        // Gentle corrections only, based on measured spectral balance, never replace manual EQ.
+        const eq=total>0?[ratios[0]>.5?-2:0,ratios[1]>.55?-1.5:0,0,ratios[3]<.035?1:0,ratios[4]>.18?-1.5:0]:[0,0,0,0,0];
+        const rms=Math.sqrt(rawEnergy/Math.max(1,n*channels.length));
+        return {version:1,lufs:loudness,peakDb:20*Math.log10(Math.max(1e-8,peak)),bpm,bpmConfidence,key,energy:Math.round(Math.max(0,Math.min(1,(20*Math.log10(Math.max(1e-8,rms))+45)/40))*100),eq,duration:n/sr};
+      }
+      async function analyzeStudioTrack(track,force=false){
+        if(!track||track.remoteOnly||!(track.file instanceof Blob)){if(force)studioStatus('Descarga el audio para analizarlo.');return;}
+        if(studioAnalysisBusy||studioDecodeBusy){if(force)studioStatus('Hay un análisis en curso.');return;}
+        if(!force&&track.studioAnalysis?.version===1)return;
+        if(track.file.size>20*1048576||!Number.isFinite(track.duration)||track.duration>360){if(force)studioStatus('Análisis limitado a archivos de hasta 20 MB y 6 minutos.');return;}
+        const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!Offline||!window.Worker){studioStatus('Análisis no compatible con este navegador.');return;}
+        studioAnalysisBusy=true;studioStatus('Analizando '+labelOf(track)+'…');
+        let worker,url;
+        try{
+          const decoder=new Offline(2,1,48000),decoded=await decoder.decodeAudioData(await track.file.arrayBuffer());
+          if(decoded.sampleRate!==48000||decoded.duration>360||decoded.numberOfChannels>2)throw Error('Formato no compatible');
+          const channels=Array.from({length:decoded.numberOfChannels},(_,i)=>decoded.getChannelData(i).slice());
+          url=URL.createObjectURL(new Blob(['self.onmessage=e=>{try{self.postMessage({result:('+studioMeasure.toString()+')(e.data.channels,e.data.sr)});}catch(error){self.postMessage({error:String(error)});}};'],{type:'text/javascript'}));
+          worker=new Worker(url);studioWorker=worker;
+          const result=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Tiempo de análisis excedido')),45000);worker.onmessage=e=>{clearTimeout(timer);e.data.result?resolve(e.data.result):reject(Error(e.data.error));};worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};worker.postMessage({channels,sr:48000},channels.map(c=>c.buffer));});
+          if(tracks.includes(track)){track.studioAnalysis=result;await writeRecord(recordFor(track));if(tracks[activeIndex]===track){applyStudioSound(track);renderStats(track);}studioStatus('Análisis local guardado: '+labelOf(track));}
+        }catch{studioStatus('No se pudo completar el análisis; el audio original no cambia.');}
+        finally{worker?.terminate();if(url)URL.revokeObjectURL(url);studioWorker=null;studioAnalysisBusy=false;}
+      }
+      function studioStatus(message){document.querySelector('#studio-status').textContent=message;}
+      function studioGain(track){
+        const a=track?.studioAnalysis;
+        if(!studioFlags.normalize||!Number.isFinite(a?.lufs)||!Number.isFinite(a?.peakDb))return 1;
+        // Bounded gain, leave at least 2 dB of sample peak headroom.
+        return Math.pow(10,Math.min(6,Math.max(-18,-16-a.lufs),-2-a.peakDb)/20);
+      }
+      function applyStudioSound(track){
+        if(!audioContext||!studioNorm||!studioWidthWet||!studioLimiter)return;
+        const now=audioContext.currentTime,a=track?.studioAnalysis;
+        const adjust=studioFlags.adaptive&&Array.isArray(a?.eq)?a.eq:[0,0,0,0,0];
+        eqFilters.forEach((filter,i)=>filter.gain.setTargetAtTime(Math.max(-12,Math.min(12,(eqGains[i]||0)+(adjust[i]||0))),now,.08));
+        studioNorm.gain.setTargetAtTime(studioGain(track),now,.15);
+        studioWidthWet.gain.setTargetAtTime(studioFlags.space ? .22 : 0,now,.1);
+        const guarded=studioFlags.protect;
+        studioLimiter.threshold.setTargetAtTime(guarded?-2:0,now,.05);
+        studioLimiter.ratio.setTargetAtTime(guarded?20:1,now,.05);
+        if(studioPeak){studioPeak.threshold.setTargetAtTime(guarded?-3:-1.5,now,.05);}
+      }
+      function stopStudioTail(){
+        const tail=studioTail;studioTail=null;if(!tail)return;
+        try{tail.source.stop();}catch{}for(const n of tail.nodes)try{n.disconnect();}catch{}
+      }
+      function peekStudioNext(){
+        const queued=queue.map(id=>tracks.find(t=>t.id===id)).find(t=>t&&canPlayTrack(t));
+        if(queued)return queued===tracks[activeIndex]?null:queued;
+        for(let i=forwardHistory.length-1;i>=0;i--){const t=tracks[forwardHistory[i]];if(t!==tracks[activeIndex]&&canPlayTrack(t))return t;}
+        if(shuffleOn||repeatMode==='one')return null;
+        const order=visibleTracks().filter(r=>canPlayTrack(r.track)),pos=order.findIndex(r=>r.index===activeIndex);
+        return order[pos+1]?.track||(repeatMode==='all'&&order.length>1?order[0].track:null);
+      }
+      function tryStudioOverlap(){
+        if(fading||studioTransition||studioTail||!audioContext||!fadeGain||audio.paused||audio.seeking||audio.readyState<3||audio.playbackRate!==1||audio.muted||sleepAfterTrack||sleepUntil||repeatMode==='one'||crossfadeSeconds<=0)return false;
+        const t=tracks[activeIndex],next=peekStudioNext(),cache=studioTailCache,remaining=audio.duration-audio.currentTime;
+        if(!t||!next||next.remoteOnly||t.remoteOnly||!cache||cache.track!==t||remaining<.35||remaining>crossfadeSeconds||audio.duration<crossfadeSeconds*2||Math.abs(cache.duration-audio.duration)>.15)return false;
+        const offset=audio.currentTime-cache.start;if(offset<0||offset>=cache.buffer.duration)return false;
+        const now=audioContext.currentTime,seconds=Math.min(remaining,cache.buffer.duration-offset);
+        if(seconds<.35)return false;
+        try{
+          const source=audioContext.createBufferSource(),volume=audioContext.createGain(),gain=audioContext.createGain();
+          const tailEq=EQ_BANDS.map((band,i)=>{const f=audioContext.createBiquadFilter();f.type=band.type;f.frequency.value=band.f;f.Q.value=1;f.gain.value=eqFilters[i]?.gain.value||0;return f;});
+          source.buffer=cache.buffer;volume.gain.value=Math.min(1,playerVolume);gain.gain.value=studioGain(t);
+          const fade=audioContext.createGain();fade.gain.setValueAtTime(1,now);fade.gain.linearRampToValueAtTime(0,now+seconds);
+          [source,...tailEq,volume,gain,fade,boostGain].reduce((a,b)=>a.connect(b));
+          studioTail={source,volume,seconds,nodes:[source,...tailEq,volume,gain,fade]};source.onended=()=>{if(studioTail?.source===source)stopStudioTail();};
+          source.start(now,offset,seconds);
+          studioTransition=true;fadeInNext=true;recordMusicCompletion(t);memoryCounted=false;
+          const result=nextTrack(true);
+          Promise.resolve(result).then(ok=>{if(!ok){stopStudioTail();if(tracks[activeIndex]===t&&fadeGain){fadeGain.gain.cancelScheduledValues(audioContext.currentTime);fadeGain.gain.value=1;}}}).catch(()=>stopStudioTail()).finally(()=>{studioTransition=false;});
+          return true;
+        }catch{studioTransition=false;stopStudioTail();return false;}
+      }
+      async function prepareStudioTail(track){
+        if(!studioFlags.overlap||studioDecodeBusy||studioAnalysisBusy||!audioContext||!track||track.remoteOnly||!(track.file instanceof Blob)||track.file.size>20*1048576||!Number.isFinite(track.duration)||track.duration>360||studioTailCache?.track===track)return;
+        studioDecodeBusy=true;
+        try{
+          const decoded=await audioContext.decodeAudioData(await track.file.arrayBuffer());
+          if(tracks[activeIndex]!==track||!studioFlags.overlap||decoded.numberOfChannels>2||decoded.duration>360)return;
+          const length=Math.min(decoded.length,Math.ceil(14*decoded.sampleRate)),start=decoded.length-length;
+          const tail=audioContext.createBuffer(Math.min(2,decoded.numberOfChannels),length,decoded.sampleRate);
+          for(let c=0;c<tail.numberOfChannels;c++)tail.copyToChannel(decoded.getChannelData(c).subarray(start),c);
+          studioTailCache={track,buffer:tail,start:start/decoded.sampleRate,duration:decoded.duration};
+        }catch{}finally{studioDecodeBusy=false;}
+      }
+      function prepareStudioNext(){
+        if(!studioFlags.preload){if(studioPrepared){studioPrepared.audio.removeAttribute('src');studioPrepared.audio.load();studioPrepared=null;}return;}
+        const t=peekStudioNext();if(!t||t.remoteOnly){if(studioPrepared){studioPrepared.audio.removeAttribute('src');studioPrepared.audio.load();studioPrepared=null;}return;}if(studioPrepared?.track===t)return;
+        if(studioPrepared){studioPrepared.audio.removeAttribute('src');studioPrepared.audio.load();}
+        const probe=new Audio();probe.preload='auto';probe.src=localTrackSource(t);studioPrepared={track:t,audio:probe};
+      }
+      function scheduleStudioPrepare(track){
+        clearTimeout(studioPrepareTimer);studioPrepareTimer=setTimeout(async()=>{
+          if(tracks[activeIndex]!==track)return;
+          if(studioTailCache?.track!==track)studioTailCache=null;
+          prepareStudioNext();await prepareStudioTail(track);
+          if((studioFlags.analysis||studioFlags.normalize||studioFlags.adaptive)&&tracks[activeIndex]===track)analyzeStudioTrack(track);
+        },1000);
+      }
+      for(const key of Object.keys(studioFlags)){
+        const box=document.querySelector('#studio-'+key);box.checked=studioFlags[key];
+        box.addEventListener('change',()=>{studioFlags[key]=box.checked;saveSetting('woodstock-studio-'+key,String(box.checked));if(key==='overlap'&&!box.checked)stopStudioTail();applyStudioSound(tracks[activeIndex]);if(key==='preload')prepareStudioNext();if(tracks[activeIndex])scheduleStudioPrepare(tracks[activeIndex]);});
+      }
+      document.querySelector('#studio-analyze-now').addEventListener('click',()=>analyzeStudioTrack(tracks[activeIndex],true));
+      audio.addEventListener('seeking',()=>{if(!studioTransition)stopStudioTail();});
+      audio.addEventListener('ratechange',()=>{if(!studioTransition)stopStudioTail();});
+      audio.addEventListener('volumechange',()=>{if(studioTail?.volume)studioTail.volume.gain.value=audio.muted?0:Math.min(1,playerVolume);});
+      audio.addEventListener('playing',()=>{if(tracks[activeIndex])scheduleStudioPrepare(tracks[activeIndex]);});
       function startTrackFade() {
         if (!fadeGain) return;
         const now = audioContext.currentTime;
         fadeGain.gain.cancelScheduledValues(now);
-        if (fadeInNext && crossfadeSeconds > 0) { fadeGain.gain.setValueAtTime(0.0001, now); fadeGain.gain.linearRampToValueAtTime(1, now + Math.min(crossfadeSeconds, 6)); }
+        if (fadeInNext && crossfadeSeconds > 0) { fadeGain.gain.setValueAtTime(0.0001, now); fadeGain.gain.linearRampToValueAtTime(1, now + (studioTransition&&studioTail?studioTail.seconds:Math.min(crossfadeSeconds, 6))); }
         else fadeGain.gain.setValueAtTime(1, now);
         fadeInNext = false; fading = false; silentMs = 0;
       }
 
       audio.addEventListener('timeupdate', () => {
+        if(studioFlags.overlap&&tryStudioOverlap())return;
         if (!fadeGain || crossfadeSeconds <= 0 || !Number.isFinite(audio.duration)) return;
         const remaining = audio.duration - audio.currentTime, now = audioContext.currentTime;
         if (!fading && !audio.paused && remaining <= crossfadeSeconds && audio.duration > crossfadeSeconds * 2 && repeatMode !== 'one') {
@@ -2586,12 +2790,14 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
       });
       audio.addEventListener('pause', () => {
+        if(studioTransition)return;
+        stopStudioTail();
         if (!fading || audio.ended || !fadeGain) return;
         fading = false; fadeInNext = false; fadeGain.gain.cancelScheduledValues(audioContext.currentTime); fadeGain.gain.setValueAtTime(1, audioContext.currentTime);
       });
 
       function watchSilence() {
-        if (!skipSilence || !analyser || audio.paused || !Number.isFinite(audio.duration)) { silentMs = 0; return; }
+        if (studioTail || !skipSilence || !analyser || audio.paused || !Number.isFinite(audio.duration)) { silentMs = 0; return; }
         const data = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(data);
         const rms = Math.sqrt(data.reduce((sum, value) => sum + value * value, 0) / data.length);
         silentMs = rms < 0.003 ? silentMs + 250 : 0;
@@ -2804,6 +3010,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const ext = (track.file.name.match(/\.([a-z0-9]+)$/i) || [])[1] || '';
         const kbps = Number.isFinite(duration) && duration > 0 ? Math.round(track.file.size * 8 / duration / 1000) : null;
         const rows = [
+          ['Intensidad sonora',Number.isFinite(track.studioAnalysis?.lufs)?track.studioAnalysis.lufs.toFixed(1)+' LUFS (estimado)':'Pendiente'],
+          ['BPM',track.studioAnalysis?.bpm?track.studioAnalysis.bpm+' BPM (estimado)':'No determinado'],
+          ['Tonalidad',track.studioAnalysis?.key||'No determinada'],
+          ['Energía',Number.isFinite(track.studioAnalysis?.energy)?track.studioAnalysis.energy+' % (estimada)':'Pendiente'],
+          ['Pico de muestra',Number.isFinite(track.studioAnalysis?.peakDb)?track.studioAnalysis.peakDb.toFixed(1)+' dBFS':'Pendiente'],
           ['Formato', `${ext.toUpperCase() || '—'}${track.file.type ? ` · ${track.file.type}` : ''}`],
           ['Tamaño', `${(track.file.size / 1048576).toFixed(2)} MB`],
           ['Tasa media', kbps ? `${kbps} kbps` : '—'],
@@ -3102,7 +3313,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       else window.addEventListener('scroll',()=>{const rect=document.querySelector('#transport').getBoundingClientRect();auroraPlayerVisible=rect.bottom>0&&rect.top<innerHeight;updateAuroraPlayer();},{passive:true});
       for(const event of ['timeupdate','seeked','loadedmetadata'])audio.addEventListener(event,()=>{if(!auMini.hidden||auFull.open)updateAuroraProgress();if(auFull.open)updateAuroraLyrics(tracks[activeIndex]);});
       function recordFor(track) {
-        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, remoteOnly:Boolean(track.remoteOnly), cloudMissing:Boolean(track.cloudMissing), remoteMetadataChecks:Number(track.remoteMetadataChecks||0), remoteMetadataChecked:Number(track.remoteMetadataChecked||0), duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
+        return { studioAnalysis:track.studioAnalysis, id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, remoteOnly:Boolean(track.remoteOnly), cloudMissing:Boolean(track.cloudMissing), remoteMetadataChecks:Number(track.remoteMetadataChecks||0), remoteMetadataChecked:Number(track.remoteMetadataChecked||0), duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
       }
 
       async function restoreLibrary() {
@@ -3115,6 +3326,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const file = remoteOnly?{name:record.file?.name||record.name||'Audio',size:Number(record.file?.size||0),type:record.file?.type||'audio/mpeg'}:record.file instanceof File ? record.file : new File([record.file], record.name || 'Audio', { type: record.file?.type || '' });
           if(!file||typeof file.name!=='string')continue;
           const track = {
+            studioAnalysis:record.studioAnalysis,
             id: record.id || `${Date.now()}-${Math.random()}`,
             file,
             displayName: record.displayName || record.name || file.name,
@@ -3771,11 +3983,12 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           if (activeIndex >= 0) playHistory.push(activeIndex);
           forwardHistory = [];
         }
+        if(!studioTransition)stopStudioTail();
         setupAudioGraph(); startTrackFade();
         if(typeof musicMemoryEnabled!=="undefined")memoryCounted=false; activeIndex = index;
         if (shuffleOn) shufflePlayed.add(index);
         if(track.remoteOnly&&!track.cover&&!track.coverLoading){track.coverLoading=true;loadTrackCover(track).then(()=>{if(tracks.includes(track)&&track.cover){writeRecord(recordFor(track));scheduleRender();}}).finally(()=>{track.coverLoading=false;});}
-        const playing=startPlayback(track);refreshTransportRows();renderQueue();return playing;
+        applyStudioSound(track);const playing=startPlayback(track);refreshTransportRows();renderQueue();scheduleStudioPrepare(track);return playing;
       }
 
       function confirmSongDelete(track,shared){
@@ -4617,7 +4830,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         playerVolume = Number.isFinite(Number(value)) ? Math.max(0, Math.min(limit, Number(value))) : playerVolume;
         // Native volume handles 0–100%; the separate gain only boosts quiet tracks above 100%.
         audio.volume = Math.min(1, playerVolume);
+        if(studioTail?.volume)studioTail.volume.gain.value=audio.muted?0:Math.min(1,playerVolume);
         if (playerVolume > 0) audio.muted = false;
+        applyStudioSound(tracks[activeIndex]);
         if (boostGain) {
           const now = audioContext.currentTime;
           boostGain.gain.cancelScheduledValues(now);
