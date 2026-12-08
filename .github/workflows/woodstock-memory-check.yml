@@ -1,7 +1,7 @@
 name: Woodstock memory regression
 on:
   push:
-    branches: [woodstock-5-memory, woodstock-601-gapless, woodstock-610-ai-dj]
+    branches: [woodstock-5-memory, woodstock-601-gapless, woodstock-610-ai-dj, woodstock-620-smart-mix]
   pull_request:
     branches: [main]
 permissions:
@@ -22,3 +22,5 @@ jobs:
       - run: npm install --prefix /tmp/woodstock-browser --no-audit --no-fund playwright-core@1.51.1
       - run: WOODSTOCK_PLAYWRIGHT=/tmp/woodstock-browser/node_modules/playwright-core node asistente/test/woodstock-gapless-browser.js
       - run: node asistente/test/woodstock-ai-dj-regression.js
+      - run: node asistente/test/woodstock-smart-mix-regression.js
+      - run: WOODSTOCK_PLAYWRIGHT=/tmp/woodstock-browser/node_modules/playwright-core node asistente/test/woodstock-smart-mix-browser.js
