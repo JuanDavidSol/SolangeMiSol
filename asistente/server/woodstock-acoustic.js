@@ -29,7 +29,7 @@ function acousticCandidates(data,duration){
 function selectAcoustic(data,duration){
   const rows=acousticCandidates(data,duration);
   if(!rows.length)return {status:'unconfirmed',reason:Array.isArray(data?.results)&&data.results.length?'no-compatible-recording':'no-fingerprint-match'};
-  const top=rows[0],close=rows.filter(r=>top.acousticScore-r.acousticScore<0.08);
+  const top=rows[0],close=rows.filter(r=>top.acousticScore-r.acousticScore<=0.15+Number.EPSILON);
   const groups=new Set(close.map(r=>norm(r.title)+'|'+norm(r.artist)));
   if(top.acousticScore<0.90||groups.size!==1)return {status:'choices',reason:groups.size!==1?'ambiguous-recording':'low-score',candidates:rows.slice(0,8)};
   // Identical song identity may have several MusicBrainz recordings. Do not choose a particular release arbitrarily.
