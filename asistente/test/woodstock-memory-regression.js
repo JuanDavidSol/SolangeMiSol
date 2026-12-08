@@ -166,3 +166,31 @@ assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_memory_rank',args:{
 assert.ok(script.includes('const row=rows[cmd.value-1]'));
 assert.ok(script.includes('tracks.findIndex(t=>memoryTrackKey(t)===row.key)'));
 console.log('Woodstock most-played ranking checks passed');
+
+const queryStart=script.indexOf('function queryMusicCollection('),queryEnd=script.indexOf('function playerFunctionDeclarations(',queryStart);
+assert.ok(queryStart>=0&&queryEnd>queryStart);
+const queryCtx=vm.createContext({});
+vm.runInContext(script.slice(queryStart,queryEnd),queryCtx);
+const queryTracks=[
+ {id:'a',title:'Heaven',artist:'Lana Del Rey',genre:'Pop',duration:240,added:10,favorite:true},
+ {id:'b',title:'Blue',artist:'Lana Del Rey',genre:'Pop',duration:180,added:30,favorite:true},
+ {id:'c',title:'Quiet',artist:'Other',genre:'Jazz',duration:360,added:20,favorite:false},
+ {id:'d',title:'New',artist:'Other',genre:'Jazz',duration:120,added:40,favorite:true},
+ {id:'e',title:'Unknown',artist:'Other',genre:'Jazz',duration:NaN,added:50,favorite:false}];
+const queryMemory={tracks:{a:{plays:8,last:12,skipped:2},b:{plays:3,last:15},c:{plays:5,last:20,skipped:4}}};
+const queryLists=[{name:'Study',ids:['a','c']}];
+const findQuery=(q)=>queryCtx.queryMusicCollection(queryTracks,queryMemory,queryLists,q,norm,t=>t.id);
+const queryIds=q=>Array.from(findQuery(q).rows,r=>r.track.id).join(',');
+assert.equal(queryIds({source:'favorites',artist:'lana del rey',sort:'least_played'}),'b,a');
+assert.equal(queryIds({source:'heard',sort:'most_played',position:2,limit:1}),'c');
+assert.equal(queryIds({source:'unheard',sort:'newest'}),'e,d');
+assert.equal(queryIds({source:'skipped',sort:'most_skipped'}),'c,a');
+assert.equal(queryIds({source:'all',genre:'jazz',minSeconds:100,maxSeconds:400,sort:'longest'}),'c,d');
+assert.equal(queryIds({source:'all',playlist:'study',sort:'longest'}),'c,a');
+assert.equal(queryIds({source:'all',search:'heaven',sort:'title'}),'a');
+assert.equal(findQuery({source:'all',playlist:'missing'}).error,'No encontré esa lista de reproducción.');
+assert.equal(findQuery({source:'favorites',sort:'title',position:10}).total,3);
+assert.equal(findQuery({source:'favorites',sort:'title',position:10}).rows.length,0);
+assert.equal(queryTracks[0].favorite,true);
+assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_query_tracks',args:{source:'favorites',sort:'least_played',operation:'list'}}]}).intent,'query-tracks');
+console.log('Woodstock unified collection query checks passed');
