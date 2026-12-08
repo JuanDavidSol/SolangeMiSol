@@ -96,6 +96,16 @@ async function upload(req,res,url,reply){
     return reply(res,201,{ok:true,track:{id,name,size:length,mime,added}});
   });
 }
+async function deleteTrack(req,res,id,reply){
+  if(req.headers['x-woodstock-confirm-delete']!=='1')return reply(res,400,{error:'Se requiere confirmar la eliminación compartida.'});
+  return serialize(async()=>{
+    const objects=await inventory(),matches=objects.map(objectTrack).filter(Boolean).filter(t=>t.id===id);
+    const meta='metadata/'+id+'.json';
+    if(objects.some(o=>o.key===meta)){const r=await r2('DELETE',meta);await r.body?.cancel();}
+    for(const track of matches){const r=await r2('DELETE',track.key);await r.body?.cancel();}
+    return reply(res,200,{ok:true,id,deleted:matches.length});
+  });
+}
 async function download(res,id,reply){
   const track=(await inventory()).map(objectTrack).filter(Boolean).find(t=>t.id===id);
   if(!track)return reply(res,404,{error:'No encontré el audio en Woodstock R2.'});
@@ -155,6 +165,8 @@ async function handle(req,res,url,reply){
     }
     if(url.pathname==='/api/sonora/r2/tracks'&&req.method==='GET')return reply(res,200,(await inventory()).map(objectTrack).filter(Boolean).sort((a,b)=>a.added-b.added).map(visible));
     if(url.pathname==='/api/sonora/r2/tracks'&&req.method==='POST')return await upload(req,res,url,reply);
+    const deletion=/^\/api\/sonora\/r2\/tracks\/([a-f0-9]{64})$/.exec(url.pathname);
+    if(deletion&&req.method==='DELETE')return await deleteTrack(req,res,deletion[1],reply);
     const meta=/^\/api\/sonora\/r2\/tracks\/([a-f0-9]{64})\/metadata$/.exec(url.pathname);
     if(meta&&['GET','PUT'].includes(req.method))return await metadata(req,res,meta[1],reply);
     const m=/^\/api\/sonora\/r2\/tracks\/([a-f0-9]{64})\/audio$/.exec(url.pathname);
