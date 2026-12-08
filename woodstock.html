@@ -1606,7 +1606,7 @@
         return (reason?'Gemini no pudo completar la petición. ':'')+'Woodstock sigue disponible: prueba «activa la repetición», «tema anterior», «volumen 40» o «ver comandos». No cambié la reproducción.';
       }
       function geminiRequestOptions(musical, explicit) {
-        return musical ? {timeout:15000,tools:true} : {timeout:25000,tools:false};
+        return musical ? {timeout:8000,tools:true} : {timeout:12000,tools:false};
       }
       function geminiRouteDeclaration(){
         return {name:'route_player',description:'Solicita el contexto y las herramientas reales del reproductor solamente cuando la persona quiere consultar, recomendar, recordar o cambiar música de su biblioteca. No usar para conversaciones generales, cuentos, explicaciones musicales generales ni temas que no necesitan el reproductor.',parameters:{type:'OBJECT',properties:{intent:{type:'STRING',enum:['query','control','recommendation','memory'],description:'Intención real de la petición'}},required:['intent']}};
