@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
+  <link rel="manifest" href="/woodstock-manifest.json">
+  <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
   <title>WOODSTOCK 5.6.0 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3514,7 +3516,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function playTrack(index, remember = true) {
         const track = tracks[index];
         if (!track) return Promise.resolve(false);
-        if(track.remoteOnly&&(!cloudToken||navigator.onLine===false)){showToast('Conecta la biblioteca para escuchar esta canción o utiliza una copia descargada.');return Promise.resolve(false);}
+        if(track.remoteOnly&&(!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false)){showToast('Conecta la biblioteca para escuchar esta canción o utiliza una copia descargada.');return Promise.resolve(false);}
         if (remember && activeIndex !== index) {
           if (activeIndex >= 0) playHistory.push(activeIndex);
           forwardHistory = [];
@@ -5406,6 +5408,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       window.addEventListener('online',()=>reviewPendingMusic());
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)reviewPendingMusic();});
       autoIdentify.addEventListener('change',()=>{if(autoIdentify.checked)reviewPendingMusic();});
+      if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
       syncSettings();
       restoreLibrary().then(()=>initServerLibrary()).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
       if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
