@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.5.4 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.5.5 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -3557,7 +3557,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         let nextIndex = -1;
         if (shuffleOn) {
           let available = visibleTracks().map(item => item.index).filter(index => index !== activeIndex && !shufflePlayed.has(index));
-          if (!available.length && repeatMode === 'all') {
+          if (!available.length && (repeatMode === 'all' || automatic !== true)) {
             shufflePlayed = new Set(activeIndex >= 0 ? [activeIndex] : []);
             available = visibleTracks().map(item => item.index).filter(index => index !== activeIndex);
           }
@@ -3566,7 +3566,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const order = visibleTracks().map(item => item.index);
           const position = order.indexOf(activeIndex);
           if (position >= 0 && position < order.length - 1) nextIndex = order[position + 1];
-          else if ((position < 0 || repeatMode === 'all') && order.length) nextIndex = order[0];
+          else if ((position < 0 || repeatMode === 'all' || automatic !== true) && order.length > 1) nextIndex = order[0];
         }
         if (nextIndex >= 0) return advance(nextIndex);
         if (automatic === true) { audio.pause(); audio.currentTime = 0; }
@@ -3581,11 +3581,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const index = playHistory.pop();
           if (tracks[index] && index !== activeIndex) { previousIndex = index; break; }
         }
-        if (previousIndex === undefined && !shuffleOn) {
+        if (previousIndex === undefined) {
           const order = visibleTracks().map(item => item.index);
           const position = order.indexOf(activeIndex);
           if (position > 0) previousIndex = order[position - 1];
-          else if (position === 0 && repeatMode === 'all' && order.length > 1) previousIndex = order[order.length - 1];
+          else if (position === 0 && order.length > 1) previousIndex = order[order.length - 1];
         }
         if (previousIndex === undefined) return false;
         forwardHistory.push(activeIndex);
@@ -4853,8 +4853,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         tracks.forEach(track => URL.revokeObjectURL(track.url));
         clearSavedTracks(); tracks.length = 0; activeIndex = -1; playHistory = []; forwardHistory = []; shufflePlayed.clear(); queue = []; playlists.forEach(item => { item.ids = []; }); savePlaylists(); renderTracks();
       });
-      document.querySelector('#previous').addEventListener('click', async () => { if (!await previousTrack()) showToast('No hay una canción anterior disponible o no se pudo reproducir.'); });
-      document.querySelector('#next').addEventListener('click', async () => { if (!await nextTrack()) showToast('No hay otra canción disponible o no se pudo reproducir.'); });
+      document.querySelector('#previous').addEventListener('click', async () => { const before=activeIndex; if (!await previousTrack() && activeIndex===before) showToast('No hay otra canción en la lista seleccionada.'); });
+      document.querySelector('#next').addEventListener('click', async () => { const before=activeIndex; if (!await nextTrack() && activeIndex===before) showToast('No quedan otras canciones en la lista seleccionada.'); });
       document.querySelector('#toggle-play').addEventListener('click', togglePlay);
       document.querySelector('#shuffle').addEventListener('click', () => {
         shuffleOn = !shuffleOn;
