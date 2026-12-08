@@ -1,6 +1,6 @@
 'use strict';
 // Only metadata queries leave the browser; no audio or private credentials.
-const UA='WoodstockMusic/5.2.2 (https://github.com/JuanDavidSol/SolangeMiSol)';
+const UA='WoodstockMusic/5.3.4 (https://github.com/JuanDavidSol/SolangeMiSol)';
 const clean=(v,n=180)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,n):'';
 const norm=v=>clean(v,300).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
@@ -24,6 +24,10 @@ function selectRecording(records,q){
   }
   return candidates.length===1?candidates[0]:null;
 }
+function validArtwork(v){
+  if(typeof v!=='string'||v.length>500)return '';
+  try{const u=new URL(v);return u.protocol==='https:'&&/^is\d+(?:-ssl)?\.mzstatic\.com$/.test(u.hostname)&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash&&/\.(?:jpg|jpeg|png|webp)$/i.test(u.pathname)?u.href:'';}catch{return '';}
+}
 function catalogCandidates(records,q){
   const candidates=(records||[]).filter(r=>r.kind==='song'&&Number.isSafeInteger(r.trackId)&&norm(r.trackName)===norm(q.title)&&(!q.artist||norm(r.artistName)===norm(q.artist))&&(!q.duration||Math.abs(Number(r.trackTimeMillis)/1000-q.duration)<=5));
   const groups=new Map();
@@ -36,7 +40,9 @@ function catalogCandidates(records,q){
     rows.sort((a,b)=>Math.abs(a.trackTimeMillis/1000-q.duration)-Math.abs(b.trackTimeMillis/1000-q.duration));
     const r=rows[0],albums=new Set(rows.map(x=>norm(x.collectionName)).filter(Boolean));
     const album=q.album?rows.find(x=>norm(x.collectionName)===norm(q.album))?.collectionName:albums.size===1?r.collectionName:'';
-    return {title:clean(r.trackName),artist:clean(r.artistName),album:clean(album),genre:clean(r.primaryGenreName),year:'',source:'iTunes',catalogId:String(r.trackId),duration:r.trackTimeMillis/1000,composers:[]};
+    const years=new Set(rows.map(x=>clean(x.releaseDate,10).slice(0,4)).filter(x=>/^\d{4}$/.test(x)));
+    const artwork=rows.find(x=>album&&norm(x.collectionName)===norm(album)&&validArtwork(x.artworkUrl100))||rows.find(x=>validArtwork(x.artworkUrl100));
+    return {title:clean(r.trackName),artist:clean(r.artistName),album:clean(album),genre:clean(r.primaryGenreName),year:years.size===1?[...years][0]:'',catalogArtwork:validArtwork(artwork?.artworkUrl100),source:'iTunes',catalogId:String(r.trackId),duration:r.trackTimeMillis/1000,composers:[]};
   }).filter(r=>r.artist&&r.title).slice(0,8);
 }
 async function catalogFallback(q){
@@ -132,6 +138,83 @@ async function handle(req,res,url,reply){
     return reply(res,200,await identify(q));
   }catch{return reply(res,503,{status:'unavailable',error:'Identificación externa temporalmente no disponible.'});}
 }
+const enrichCache=new Map(),enrichInflight=new Map();
+function compatibleRecording(r,q){
+  return uuid(r?.id)&&norm(r.title)===norm(q.title)&&norm(artistName(r))===norm(q.artist)&&(!r.length||Math.abs(r.length/1000-q.duration)<=5);
+}
+async function creditsFor(detail){
+  const works=[...new Set((detail?.relations||[]).filter(x=>x.type==='performance'&&uuid(x.work?.id)).map(x=>x.work.id))];
+  if(works.length!==1)return null;
+  const work=await json('https://musicbrainz.org/ws/2/work/'+works[0]+'?inc=artist-rels&fmt=json',true);
+  const composers=[...new Set((work?.relations||[]).filter(x=>['composer','writer','lyricist'].includes(x.type)&&x.artist?.name).map(x=>clean(x.artist.name)))].slice(0,20);
+  return composers.length?{workId:works[0],composers}:null;
+}
+async function enrichKnown(input){
+  const q=hints(input),id=uuid(input.recordingId)?input.recordingId:'';
+  if(!q.title||!q.artist||!q.duration)return {status:'insufficient'};
+  const key=JSON.stringify([q,id]),old=enrichCache.get(key);
+  if(old&&old.until>Date.now())return old.value;
+  if(enrichInflight.has(key))return enrichInflight.get(key);
+  if(enrichInflight.size>=6)return {status:'busy'};
+  const task=(async()=>{
+    const metadata={title:q.title,artist:q.artist};let detail=null,rows=[],errors=0;
+    if(id)try{
+      const candidate=await json('https://musicbrainz.org/ws/2/recording/'+id+'?inc=artist-credits+releases+genres+work-rels&fmt=json',true);
+      if(compatibleRecording(candidate,q))detail=candidate;
+    }catch{errors++;}
+    if(!detail)try{
+      const response=await json('https://musicbrainz.org/ws/2/recording/?'+new URLSearchParams({query:'recording:'+quote(q.title)+' AND artist:'+quote(q.artist),fmt:'json',limit:'50'}),true);
+      rows=(response?.recordings||[]).filter(r=>compatibleRecording(r,q)&&Number(r.length)>0);
+    }catch{errors++;}
+    if(detail){
+      const info=compact(detail,q);
+      for(const field of ['album','genre','year','releaseId','coverReference'])if(info[field])metadata[field]=info[field];
+      try{const credits=await creditsFor(detail);if(credits)metadata.composers=credits.composers;}catch{errors++;}
+    }else if(rows.length){
+      // An acoustic identity can refer to several recordings. Do not assign a guessed recording ID.
+      const dates=rows.map(r=>clean(r['first-release-date'],10).slice(0,4)).filter(x=>/^\d{4}$/.test(x));
+      if(dates.length===rows.length&&new Set(dates).size===1)metadata.year=dates[0];
+      const genres=rows.map(r=>compact(r,q).genre).filter(Boolean);
+      if(genres.length&&new Set(genres.map(norm)).size===1)metadata.genre=genres[0];
+      // Require a single work across all compatible recordings, not a majority vote.
+      if(rows.length<=3){
+        try{
+          const details=[];
+          for(const row of rows){
+            const d=await json('https://musicbrainz.org/ws/2/recording/'+row.id+'?inc=artist-credits+releases+genres+work-rels&fmt=json',true);
+            if(compatibleRecording(d,q))details.push(d);
+          }
+          const works=details.map(d=>[...new Set((d.relations||[]).filter(x=>x.type==='performance'&&uuid(x.work?.id)).map(x=>x.work.id))]);
+          if(details.length===rows.length&&works.every(w=>w.length===1)&&new Set(works.flat()).size===1){
+            const credits=await creditsFor(details[0]);if(credits)metadata.composers=credits.composers;
+          }
+          const releases=details.map(d=>releaseFor(d,q));
+          if(releases.length===rows.length&&releases.every(Boolean)&&new Set(releases.map(r=>r.id)).size===1){
+            metadata.releaseId=releases[0].id;metadata.album=clean(releases[0].title);metadata.coverReference='https://coverartarchive.org/release/'+metadata.releaseId+'/front-250';
+          }
+        }catch{errors++;}
+      }
+    }
+    try{
+      const fallback=await catalogFallback(q);
+      if(fallback.status==='matched'){
+        for(const field of ['album','genre','year','catalogId','catalogArtwork'])if(!metadata[field]&&fallback.metadata[field])metadata[field]=fallback.metadata[field];
+      }
+    }catch{errors++;}
+    await lookupLyricsReference(metadata,q);
+    const fields=Object.keys(metadata).filter(k=>!['title','artist'].includes(k));
+    return {status:fields.length?'enriched':errors?'unavailable':'unconfirmed',metadata};
+  })().then(value=>{
+    if(enrichCache.size>=200)enrichCache.delete(enrichCache.keys().next().value);
+    enrichCache.set(key,{value,until:Date.now()+(value.status==='enriched'?900000:60000)});return value;
+  }).finally(()=>enrichInflight.delete(key));
+  enrichInflight.set(key,task);return task;
+}
+async function handleEnrich(req,res,url,reply){
+  if(req.method!=='GET')return reply(res,405,{error:'Método no permitido.'});
+  try{return reply(res,200,await enrichKnown(Object.fromEntries(['title','artist','album','duration','recordingId'].map(k=>[k,url.searchParams.get(k)]))));}
+  catch{return reply(res,503,{status:'unavailable'});}
+}
 async function enrichAcoustic(identity,duration){
   let metadata={...identity};
   if(uuid(identity.recordingId)){
@@ -156,9 +239,11 @@ async function enrichAcoustic(identity,duration){
       if(m.album)metadata.album=m.album;
       if(m.genre&&!metadata.genre)metadata.genre=m.genre;
       metadata.catalogId=m.catalogId;
+      if(m.year&&!metadata.year)metadata.year=m.year;
+      if(m.catalogArtwork)metadata.catalogArtwork=m.catalogArtwork;
     }
   }catch{}
   await lookupLyricsReference(metadata,{duration});
   return metadata;
 }
-module.exports={handle,hints,selectRecording,compact,identify,norm,catalogCandidates,enrichAcoustic};
+module.exports={handle,handleEnrich,hints,selectRecording,compact,identify,norm,catalogCandidates,enrichAcoustic,enrichKnown,validArtwork};
