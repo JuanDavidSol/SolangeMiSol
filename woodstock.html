@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.0.2 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.0.3 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -1606,7 +1606,7 @@
         return (reason?'Gemini no pudo completar la petición. ':'')+'Woodstock sigue disponible: prueba «activa la repetición», «tema anterior», «volumen 40» o «ver comandos». No cambié la reproducción.';
       }
       function geminiRequestOptions(musical, explicit) {
-        return musical ? {timeout:25000,tools:true} : {timeout:60000,tools:false};
+        return musical ? {timeout:15000,tools:true} : {timeout:25000,tools:false};
       }
       function geminiRouteDeclaration(){
         return {name:'route_player',description:'Solicita el contexto y las herramientas reales del reproductor solamente cuando la persona quiere consultar, recomendar, recordar o cambiar música de su biblioteca. No usar para conversaciones generales, cuentos, explicaciones musicales generales ni temas que no necesitan el reproductor.',parameters:{type:'OBJECT',properties:{intent:{type:'STRING',enum:['query','control','recommendation','memory'],description:'Intención real de la petición'}},required:['intent']}};
@@ -1620,7 +1620,7 @@
       async function routeGeminiRequest(message){
         const system=GENERAL_SYSTEM+'\nTú decides por el significado de la petición y la conversación anterior, no por palabras aisladas. Si es una conversación general, responde directamente. Si requiere consultar o controlar el reproductor, su biblioteca o memoria, llama route_player con la intención adecuada. Incluye referencias como "otra", "esa", "más fuerte" si el contexto musical lo indica. Una pregunta sobre qué es un género musical es general; preguntar qué suena aquí es query. Nunca uses control para una negación, ejemplo hipotético o explicación de cómo funciona un botón. Para una solicitud real como "¿podrías bajar el volumen?" usa control. Si piden reproducir algo según sus gustos usa control; si solo piden sugerencias usa recommendation.';
         let route;
-        try { route=decodeGeminiRoute(await callModel(system,message,3000,false,generalTurns,60000,'route')); }
+        try { route=decodeGeminiRoute(await callModel(system,message,3000,false,generalTurns,geminiRequestOptions(false,false).timeout,'route')); }
         catch(error){throw Object.assign(new Error(error?.message||'Gemini no está disponible.'),{routeUnavailable:true});}
         if(route.intent==='general')return route.text;
         if(route.intent==='memory'){
