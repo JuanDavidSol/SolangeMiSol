@@ -1,7 +1,7 @@
 name: Woodstock memory regression
 on:
   push:
-    branches: [woodstock-5-memory, woodstock-601-gapless, woodstock-610-ai-dj, woodstock-620-smart-mix, woodstock-700-intelligence, woodstock-701-command-fix, woodstock-710-cognitive]
+    branches: [woodstock-5-memory, woodstock-601-gapless, woodstock-610-ai-dj, woodstock-620-smart-mix, woodstock-700-intelligence, woodstock-701-command-fix, woodstock-710-cognitive, woodstock-711-relative-intent]
   pull_request:
     branches: [main]
 permissions:

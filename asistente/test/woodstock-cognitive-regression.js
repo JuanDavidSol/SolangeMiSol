@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
-const {cognitiveClauses:clauses,cognitiveRelevant:relevant,cognitiveValidatePlan:validate,cognitiveLocalPlan:local,cognitiveDecodePlan:decode,cognitiveExpected:expect,cognitiveVerify:verify}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+';return {cognitiveClauses,cognitiveRelevant,cognitiveValidatePlan,cognitiveLocalPlan,cognitiveDecodePlan,cognitiveExpected,cognitiveVerify};')();
+const {cognitiveClauses:clauses,cognitiveRelevant:relevant,cognitiveValidatePlan:validate,cognitiveLocalPlan:local,cognitiveDecodePlan:decode,cognitiveExpected:expect,cognitiveVerify:verify,cognitiveNumberEvidence:evidence,cognitiveRelativeVolume:relative}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+';return {cognitiveClauses,cognitiveRelevant,cognitiveValidatePlan,cognitiveLocalPlan,cognitiveDecodePlan,cognitiveExpected,cognitiveVerify,cognitiveNumberEvidence,cognitiveRelativeVolume};')();
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\s]/g,' ').trim().replace(/\s+/g,' ');
 const nums=s=>s.replace(/\bseis\b/g,'6');
 const instant=s=>norm(s)==='volumen al 40 por ciento'?{type:'volume-set',value:.4}:null;
@@ -37,4 +37,25 @@ assert(!verify(before,before,expected));
 assert.equal(expect({type:'volume-set',value:1.5},before,1).value,1);
 assert.equal(decode('{"steps":[{"clause":0,"name":"bad","args":{}}]}',()=>null),null);
 assert.deepEqual(decode('{"steps":[{"clause":0,"name":"player_number","args":{"action":"crossfade","value":6}}]}',c=>({type:c.args.action,value:c.args.value})),[{clause:0,command:{type:'crossfade',value:6}}]);
+const {normalizeControlIntent:realNorm,voiceNumbers:realNum}=new Function(slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers};')();
+const softer=['quiero que la música suene un poquito más suave','Quiero que la música suene un poco más suave.','Quisiera que el sonido sea más bajito','Bájale un poco al volumen','Quiero un sonido menos fuerte'];
+for(const request of softer){
+ assert.deepEqual(evidence(request,realNorm,realNum),[],request);
+ assert(relevant(request,realNorm),request);
+ const p=[{clause:0,command:{type:'volume-step',value:-.1}}];
+ assert.deepEqual(local(request,realNorm,realNum,()=>null,()=>null),p,request);
+ assert(validate(request,p,realNorm,realNum).ok,request);
+ assert(!validate(request,[{clause:0,command:{type:'volume-set',value:.01}}],realNorm,realNum).ok,request);
+ assert(!validate(request,[{clause:0,command:{type:'volume-step',value:-.25}}],realNorm,realNum).ok,request);
+}
+assert.deepEqual(relative('Quiero que la música suene un poco más fuerte',realNorm,realNum),{type:'volume-step',value:.1});
+assert.deepEqual(evidence('Baja el volumen en un punto porcentual',realNorm,realNum),[1]);
+assert(validate('Baja el volumen en un punto porcentual',[{clause:0,command:{type:'volume-step',value:-.01}}],realNorm,realNum).ok);
+assert(!relative('¿Qué pasaría si la música suena un poco más suave?',realNorm,realNum));
+assert(!relative('No quiero que la música suene más suave',realNorm,realNum));
+assert(!relative('Quiero saber por qué la música suena más suave',realNorm,realNum));
+const natural='Quiero un fundido de seis segundos, normalización de volumen y Smart Mix activado.';
+assert(relevant(natural,realNorm));
+assert(validate(natural,[{clause:0,command:{type:'crossfade',value:6}},{clause:0,command:sw('normalize')},{clause:0,command:sw('smartmix')}],realNorm,realNum).ok);
+assert(!validate(natural,[{clause:0,command:{type:'crossfade',value:6}},{clause:0,command:sw('smartmix')}],realNorm,realNum).ok);
 console.log('Cognitive plan coverage, units, order, direction, schema and state verification passed');
