@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.0.3 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.0.4 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -582,6 +582,7 @@
         <p class="settings-note">El modelo elegido se guarda automáticamente en este navegador. También puedes escribir uno manualmente.</p>
         <div class="settings-actions"><button id="test-ai" type="button">Probar conexión</button><button id="clear-key" type="button">Borrar clave</button></div>
         <p id="ai-test-status" aria-live="polite"></p>
+        <p class="settings-note" id="ai-active-model" aria-live="polite">Modelo de respaldo automático ante saturación: activo.</p>
               </div>
       </details>
       <button id="close-settings" type="button">Cerrar</button>
@@ -1280,13 +1281,38 @@
         return { key, enabled: readSetting('sonora-ai-enabled') === 'true' && Boolean(key), model: (readSetting('sonora-ai-model') || '').trim() || AI_DEFAULT_MODEL };
       }
 
+      const geminiAvailability = new Map();
+      let geminiCatalog = {key:null, models:[], expires:0};
+      function isGeminiCapacityError(status){return [500,502,503,504].includes(status);}
+      function chooseGeminiFallbacks(preferred, models, cooldowns, now){
+        return [...new Set(models)].filter(m=>m!==preferred&&/^gemini-[\w.-]+-flash(?:-lite)?(?:-[\w.-]+)?$/i.test(m)&&!/image|audio|tts|live|embedding|preview|experimental|exp(?:-|$)|robot/i.test(m)&&(cooldowns.get(m)||0)<=now)
+          .sort((a,b)=>Number(!a.includes('flash-lite'))-Number(!b.includes('flash-lite'))||b.localeCompare(a,undefined,{numeric:true})).slice(0,2);
+      }
+      function showGeminiActive(model, preferred, switching=false){
+        const status=document.querySelector('#ai-active-model');
+        if(status)status.textContent=switching?'Modelo ocupado; buscando respaldo de Gemini…':model===preferred?'Último modelo utilizado: '+model:'Modelo de respaldo utilizado: '+model+' (preferido: '+preferred+').';
+      }
+      async function availableGeminiFallbacks(key, preferred, signal){
+        if(geminiCatalog.key!==key||geminiCatalog.expires<=Date.now()){
+          const models=await fetchModels(signal);
+          if(aiKey()!==key)throw new Error('La clave de Gemini cambió.');
+          geminiCatalog={key,models,expires:Date.now()+300000};
+        }
+        return chooseGeminiFallbacks(preferred,geminiCatalog.models,geminiAvailability,Date.now());
+      }
       async function callModel(system, userText, maxTokens = 1400, json = false, history = [], timeoutMs = 45000, playerTools = false) {
-        const { key, model } = aiSettings();
+        const { key, model:preferred } = aiSettings();
         if (!key) throw new Error('Configura primero tu clave de Gemini en Ajustes.');
-        if (!/^[a-zA-Z0-9._-]{4,100}$/.test(model)) throw new Error('El nombre del modelo no es válido.');
+        if (!/^[a-zA-Z0-9._-]{4,100}$/.test(preferred)) throw new Error('El nombre del modelo no es válido.');
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
+          let model=preferred, alternatives=null, lastCapacityError=null;
+          if((geminiAvailability.get(preferred)||0)>Date.now()){
+            try{alternatives=await availableGeminiFallbacks(key,preferred,controller.signal);}catch(error){if(error.name==='AbortError')throw error;}
+            if(alternatives?.length)model=alternatives.shift();
+          }
+          for(let attempt=0;attempt<3;attempt++){
           const useThinkingLevel = /^gemini-3|^gemini-4/.test(model);
           const generationConfig = {
             maxOutputTokens: Math.max(Number(maxTokens) || 1400, 512),
@@ -1316,15 +1342,28 @@
               429: 'Se alcanzó el límite de cuota de Google. Intenta más tarde.',
               500: 'Error temporal de Google.', 503: 'Google está saturado.',
             };
-            throw new Error(`${known[response.status] || `Error del servicio (${response.status}).`}${detail ? ' ' + detail : ''}`);
+            const failure=new Error(`${known[response.status] || `Error del servicio (${response.status}).`}${detail ? ' ' + detail : ''}`);
+            if(isGeminiCapacityError(response.status)){
+              lastCapacityError=failure;
+              geminiAvailability.set(model,Date.now()+30000);
+              showGeminiActive(model,preferred,true);
+              if(alternatives===null){
+                try{alternatives=await availableGeminiFallbacks(key,preferred,controller.signal);}catch(error){if(error.name==='AbortError')throw error;alternatives=[];}
+              }
+              if(alternatives.length&&attempt<2){model=alternatives.shift();continue;}
+            }
+            throw failure;
           }
           const data = await response.json();
           const parts = (data.candidates?.[0]?.content?.parts || []).filter(part => !part.thought);
           const text = parts.map(part => part.text || '').join('').trim();
           const calls=parts.filter(part=>part.functionCall).map(part=>part.functionCall);
-          if(playerTools && (calls.length || text)) return {calls,text};
+          if(playerTools && (calls.length || text)){showGeminiActive(model,preferred);return {calls,text};}
           if (!text) throw new Error(data.promptFeedback?.blockReason ? 'La petición fue bloqueada por Google.' : 'Gemini no devolvió texto. Prueba otro modelo o pregunta.');
+          showGeminiActive(model,preferred);
           return text;
+          }
+          throw lastCapacityError||new Error('No hay otro modelo Gemini disponible.');
         } catch (error) {
           if (error.name === 'AbortError') throw new Error('Gemini no respondió en '+Math.round(timeoutMs/1000)+' segundos. Prueba la conexión en Ajustes o elige otro modelo disponible.');
           if (error instanceof TypeError) throw new Error('No se pudo conectar con Google. Comprueba internet, permisos y que uses http o https.');
@@ -1332,11 +1371,11 @@
         } finally { clearTimeout(timer); }
       }
 
-      async function fetchModels() {
+      async function fetchModels(signal) {
         const key = aiKey();
         if (!key) throw new Error('Introduce primero una clave de Gemini.');
         const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', {
-          headers: { 'x-goog-api-key': key },
+          headers: { 'x-goog-api-key': key },signal,
         });
         if (!response.ok) throw new Error(`No se pudo consultar la lista de modelos (${response.status}).`);
         const data = await response.json();
