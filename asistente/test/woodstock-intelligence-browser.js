@@ -122,6 +122,24 @@ const server=http.createServer((req,res)=>{
  const paused=await page.locator('#gapless-position').inputValue();
  await page.waitForTimeout(350);
  assert.equal(await page.locator('#gapless-position').inputValue(),paused);
+ // Context uses the actual last verified setting and does not replay unrelated actions.
+ await send('Configura el fundido a 6 segundos','Verifiqué 1 ajuste');
+ await send('No, a cuatro segundos','contexto verificado');
+ assert.equal(await page.locator('#set-crossfade').inputValue(),'4');
+ await send('Mejor al 40 por ciento','La unidad no coincide');
+ assert.equal(await page.locator('#set-crossfade').inputValue(),'4');
+ await send('Ajusta el volumen al 60 por ciento','Verifiqué 1 ajuste');
+ await send('Mejor al 40 por ciento','contexto verificado');
+ assert.equal(Number(await page.locator('#volume').inputValue()),.4);
+ await send('Configura el fundido a 0 segundos','Verifiqué 1 ajuste');
+ await send('Reproduce la canción actual desde la mitad','Posición verificada');
+ await send('Márcala como favorita','Referencia verificada');
+ await send('Agrégala a la cola','Referencia verificada');
+ await page.locator('#chat-clear').click();
+ await send('Ponla','No tengo una referencia reciente');
+ await send('Reproduce la canción actual desde la mitad','Posición verificada');
+ await page.locator('#chat-clear').click();
+ await send('Haz lo mismo','No tengo una referencia reciente');
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
