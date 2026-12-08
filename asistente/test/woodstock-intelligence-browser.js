@@ -229,6 +229,15 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>!document.querySelector('#chat-send').disabled);
  await page.locator('#chat-mic').click();
  assert.equal(await page.locator('#voice-review').evaluate(e=>e.hidden),true);
+ // Direct voice catalog match must not require Gemini or a confirmation for spacing errors.
+ await page.locator('#chat-mic').click();
+ await page.waitForFunction(()=>!!window.__voiceSession);
+ const directVoiceCalls=calls;
+ await heard([['reproduce intelligence a',.94],['reproduce intelligence-a',.93]]);
+ await page.waitForFunction(()=>document.querySelector('#now-title').textContent.toLowerCase().includes('intelligence-a')&&!document.querySelector('#chat-send').disabled);
+ assert.equal(await page.locator('#voice-review').evaluate(e=>e.hidden),true);
+ assert.equal(calls,directVoiceCalls);
+ await page.locator('#chat-mic').click();
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
