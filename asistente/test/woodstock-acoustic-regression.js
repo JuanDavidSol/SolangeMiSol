@@ -49,5 +49,18 @@ assert.equal(acoustic.validFingerprint({fingerprint:'A'.repeat(30000),duration:1
   const result=await acoustic.lookup({fingerprint,duration:183});
   assert.equal(result.status,'matched');
   assert.equal(result.metadata.fingerprint,fingerprint);
+  let calls=0;
+  global.fetch=async(url,opts)=>{
+    calls++;
+    if(calls===1)return Response.json({status:'error',error:{code:4,message:'invalid API key'}},{status:400});
+    assert.equal(opts.body.get('client'),'test-app');
+    assert.equal(opts.body.get('user'),'test-user');
+    assert.equal(opts.headers['Acoustid-App-Key'],undefined);
+    return Response.json({status:'error',error:{code:4,message:'invalid API key'}},{status:400});
+  };
+  const rejected=await acoustic.lookup({fingerprint,duration:183});
+  assert.equal(rejected.status,'provider-error');
+  assert.equal(rejected.code,4);
+  assert.equal(calls,2);
   console.log('Woodstock private AcoustID request contract passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

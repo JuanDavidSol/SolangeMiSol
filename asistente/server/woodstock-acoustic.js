@@ -42,10 +42,23 @@ async function lookup(data){
   pending++;
   const task=chain.then(async()=>{
     const pause=Math.max(0,400-(Date.now()-last));if(pause)await new Promise(r=>setTimeout(r,pause));last=Date.now();
-    const res=await fetch('https://api.acoustid.org/v2/lookup',{method:'POST',redirect:'error',headers:{'Acoustid-App-Key':app,'Acoustid-User-Key':user,'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body:new URLSearchParams({format:'json',meta:'recordings',duration:String(data.duration),fingerprint:data.fingerprint}),signal:AbortSignal.timeout(20000)});
-    if(!res.ok)return {status:'unavailable',httpStatus:res.status};
-    const result=await res.json();
-    if(result.status!=='ok')return {status:'provider-error',code:Number(result.error?.code)||0};
+    const request=async(legacy=false)=>{
+      const body=new URLSearchParams({format:'json',meta:'recordings',duration:String(data.duration),fingerprint:data.fingerprint});
+      if(legacy){body.set('client',app);body.set('user',user);}
+      const res=await fetch('https://api.acoustid.org/v2/lookup',{method:'POST',redirect:'error',headers:{...(!legacy?{'Acoustid-App-Key':app,'Acoustid-User-Key':user}:{}),'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body,signal:AbortSignal.timeout(20000)});
+      const result=await res.json().catch(()=>null);
+      return {httpStatus:res.status,ok:res.ok,result};
+    };
+    let response=await request();
+    // Some deployments still accept only the documented legacy POST fields.
+    // Never send secrets in the URL or log a provider error body.
+    if(response.httpStatus===400&&[0,2,3,4,20,21].includes(Number(response.result?.error?.code)||0)){
+      await new Promise(r=>setTimeout(r,400));
+      response=await request(true);
+    }
+    const result=response.result;
+    if(result?.status==='error')return {status:'provider-error',code:Number(result.error?.code)||0,httpStatus:response.httpStatus};
+    if(!response.ok||result?.status!=='ok')return {status:'unavailable',httpStatus:response.httpStatus};
     const selected=selectAcoustic(result,data.duration);
     if(selected.status==='matched'){
       const enrich=require('./woodstock-identify');
