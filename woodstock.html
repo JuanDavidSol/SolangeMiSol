@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.4.2 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.4.3 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -3272,7 +3272,28 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         });
       }
 
-      function removeTrack(index) {
+      async function removeTrack(index) {
+        const track=tracks[index];if(!track)return;
+        if(cloudBusy||cloudSyncRunning){showToast('La biblioteca se está sincronizando. Intenta eliminar de nuevo.');return;}
+        if(track.cloudId){
+          if(!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false){showToast('Conecta la biblioteca privada para eliminar esta canción de todos los dispositivos.');return;}
+          if(!window.confirm('¿Eliminar «'+labelOf(track)+'» de la biblioteca compartida y de todos los dispositivos? Esta acción no se puede deshacer.'))return;
+          cloudBusy=true;cloudProvider.disabled=true;cloudUpload.disabled=true;cloudDownload.disabled=true;
+          try{
+            const response=await cloudRequest('/api/sonora/r2/tracks/'+encodeURIComponent(track.cloudId),{method:'DELETE',headers:{'X-Woodstock-Confirm-Delete':'1'}});
+            const result=await response.json();
+            if(result.ok!==true||result.id!==track.cloudId)throw Error('Eliminación no confirmada.');
+            for(const t of [...tracks])if(t.cloudId===track.cloudId)removeLocalTrack(tracks.indexOf(t));
+            showToast('Canción eliminada de la biblioteca compartida.');
+          }catch(error){showToast('No se pudo eliminar: '+error.message);}
+          finally{cloudBusy=false;cloudProvider.disabled=false;cloudUpload.disabled=!cloudToken;cloudDownload.disabled=!cloudToken;scheduleCloudSync(100);}
+          return;
+        }
+        if(!window.confirm('¿Eliminar «'+labelOf(track)+'» de este dispositivo?'))return;
+        removeLocalTrack(tracks.indexOf(track));
+      }
+      function removeLocalTrack(index) {
+        if(index<0||index>=tracks.length)return;
         const [removed] = tracks.splice(index, 1);
         URL.revokeObjectURL(removed.url);
         if (removed.coverUrl) URL.revokeObjectURL(removed.coverUrl);
@@ -4602,7 +4623,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         renderTracks();
       });
       document.querySelector('#clear-library').addEventListener('click', () => {
-        if (!window.confirm('¿Vaciar toda tu biblioteca local?')) return;
+        if(cloudBusy||cloudSyncRunning){showToast('Espera a que termine la sincronización.');return;}
+        if (!window.confirm('¿Vaciar las copias locales? Las canciones compartidas seguirán en R2 y se recuperarán al sincronizar.')) return;
         audio.pause(); audio.removeAttribute('src'); audio.load();
         tracks.forEach(track => URL.revokeObjectURL(track.url));
         clearSavedTracks(); tracks.length = 0; activeIndex = -1; playHistory = []; forwardHistory = []; shufflePlayed.clear(); queue = []; playlists.forEach(item => { item.ids = []; }); savePlaylists(); renderTracks();
@@ -4853,7 +4875,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       async function syncSharedLibrary(){
         if(cloudSyncRunning||cloudBusy||!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false)return;
         cloudSyncRunning=true;
-        try{if(cloudAutoUpload.checked&&tracks.some(t=>t.cloudPending&&t.file.size<=20*1024*1024))await uploadCloudTracks(true);if(cloudToken)await recoverCloudTracks(null,true);}finally{cloudSyncRunning=false;}
+        try{await recoverCloudTracks(null,true);if(cloudToken&&cloudAutoUpload.checked&&tracks.some(t=>t.cloudPending&&t.file.size<=20*1024*1024))await uploadCloudTracks(true);}finally{cloudSyncRunning=false;}
       }
       const cloudAuth = () => ({ 'X-Sonora-Library-Token': cloudToken });
       function cloudMessage(message) { cloudStatus.textContent = message; }
@@ -4972,7 +4994,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             const key = file.name + '|' + file.size;
             if(file.size>20*1024*1024){skipped++;continue;}
             if(cloudProvider.value!=='r2'&&known.has(key)){skipped++;continue;}
-            if(cloudProvider.value==='r2'&&track.cloudId&&existing.some(item=>item.id===track.cloudId)){await pushTrackMetadata(track);track.cloudPending=false;await writeRecord(recordFor(track));skipped++;continue;}
+            if(cloudProvider.value==='r2'&&track.cloudId){
+              if(!existing.some(item=>item.id===track.cloudId)){removeLocalTrack(tracks.indexOf(track));skipped++;continue;}
+              await pushTrackMetadata(track);track.cloudPending=false;await writeRecord(recordFor(track));skipped++;continue;
+            }
             cloudMessage('Subiendo ' + file.name + '… (' + (uploaded + skipped + 1) + ' de ' + tracks.length + ')');
             const response=await cloudRequest(cloudTracks()+'?name=' + encodeURIComponent(file.name), {
               method: 'POST',
@@ -4997,12 +5022,28 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         let imported = 0;
         try {
           remote = remote || await (await cloudRequest(cloudTracks())).json();
+          if(!Array.isArray(remote)||remote.some(item=>!item||typeof item.id!=='string'))throw Error('Inventario no válido.');
+          if(cloudProvider.value==='r2'){
+            const remoteIds=new Set(remote.map(item=>item.id));
+            for(const t of [...tracks])if(t.cloudId&&!remoteIds.has(t.cloudId))removeLocalTrack(tracks.indexOf(t));
+          }
           const known = new Set(tracks.map(track => track.file.name + '|' + track.file.size));
           const knownIds = new Set(tracks.map(track=>track.cloudId).filter(Boolean));
           const recoveryToken=cloudToken;
           for (const item of remote) {
             if(cloudToken!==recoveryToken)break;
-            if (knownIds.has(item.id)||known.has(item.name + '|' + item.size)) continue;
+            if(knownIds.has(item.id))continue;
+            if(known.has(item.name+'|'+item.size)){
+              // Match actual content, not just the filename and size.
+              if(cloudProvider.value==='r2'){
+                for(const t of tracks.filter(t=>!t.cloudId&&t.file.name===item.name&&t.file.size===item.size)){
+                  const digest=await crypto.subtle.digest('SHA-256',await t.file.arrayBuffer());
+                  const id=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+                  if(id===item.id&&tracks.includes(t)){t.cloudId=item.id;t.cloudPending=false;await writeRecord(recordFor(t));knownIds.add(item.id);break;}
+                }
+                if(knownIds.has(item.id))continue;
+              }else continue;
+            }
             cloudMessage('Descargando ' + item.name + '…');
             const res = await cloudRequest(cloudTracks()+'/' + encodeURIComponent(item.id) + '/audio');
             const blob = await res.blob();
