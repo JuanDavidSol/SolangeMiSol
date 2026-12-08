@@ -1,0 +1,70 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
+const {chromium}=require(process.env.WOODSTOCK_PLAYWRIGHT||'playwright-core');
+const root=path.resolve(__dirname,'../..');
+const wav=(seconds,hz)=>{
+ const rate=44100,n=seconds*rate,b=Buffer.alloc(44+n*2);
+ b.write('RIFF',0);b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);
+ for(let i=0;i<n;i++)b.writeInt16LE(Math.round(4000*Math.sin(i*2*Math.PI*hz/rate)),44+i*2);return b;
+};
+const server=http.createServer((req,res)=>{
+ const name=new URL(req.url,'http://localhost').pathname;
+ if(name.startsWith('/api/')){res.writeHead(404);res.end('{}');return;}
+ const target=path.resolve(root,'.'+name);
+ if(!target.startsWith(root+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile()){res.writeHead(404);res.end();return;}
+ const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.json':'application/json'};
+ res.setHeader('Content-Type',mime[path.extname(target)]||'application/octet-stream');fs.createReadStream(target).pipe(res);
+});
+(async()=>{
+ let browser;try{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+ browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
+ const page=await browser.newPage();const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ let calls=0;
+ await page.route('**/*',route=>{
+  const url=route.request().url();
+  if(url.startsWith(origin))return route.continue();
+  if(url.startsWith('https://generativelanguage.googleapis.com/')&&route.request().method()==='POST'){
+    const body=route.request().postDataJSON(),prompt=body.contents.at(-1).parts[0].text;
+    const offered=body.tools?.[0]?.functionDeclarations||[];
+    calls++;
+    assert(offered.some(d=>d.name==='player_studio_query'));
+    let parts=[{functionCall:{name:'player_studio_query',args:{scope:'studio'}}}];
+    if(prompt.includes(';'))parts=[{functionCall:{name:'player_studio_switch',args:{feature:'normalize',enabled:true}}},{functionCall:{name:'player_studio_switch',args:{feature:'gapless',enabled:true}}}];
+    if(prompt.includes('qué es'))parts=[{functionCall:{name:'player_studio_switch',args:{feature:'smartmix',enabled:true}}}];
+    return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({candidates:[{content:{role:'model',parts},finishReason:'STOP'}]})});
+  }
+  if(url.startsWith('https://generativelanguage.googleapis.com/')&&route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'content-type,x-goog-api-key','access-control-allow-methods':'POST,OPTIONS'}});
+  return route.abort();
+ });
+ await page.addInitScript(()=>{
+  for(const [k,v] of Object.entries({'woodstock-studio-gapless':'false','woodstock-studio-normalize':'false','woodstock-studio-smartmix':'false','woodstock-studio-analysis':'false','woodstock-auto-identify':'false','woodstock-auto-upload':'false','woodstock-aurora-ui':'false','sonora-ai-enabled':'true','sonora-ai-key':'synthetic-test-key','sonora-crossfade':'0'}))localStorage.setItem(k,v);
+ });
+ await page.goto(origin+'/woodstock.html',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('0'));
+ await page.locator('#chat-speak').uncheck();
+ const send=async(text,expected)=>{
+  await page.locator('#chat-question').fill(text);await page.locator('#chat-send').click();
+  await page.waitForFunction(s=>!document.querySelector('#chat-send').disabled&&document.querySelector('#chat-feed').lastElementChild?.textContent.includes(s),expected,{timeout:20000});
+ };
+ await send('Activa Smart Mix','Smart Mix activado');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('woodstock-studio-smartmix')),'true');
+ await send('Desactiva Smart Mix','Smart Mix desactivado');
+ await send('Me interesa conocer los ajustes del sonido','Studio:');
+ await send('Activa normalización; activa Gapless','Gapless activado');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('woodstock-studio-normalize')),'true');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('woodstock-studio-gapless')),'true');
+ await send('Dime qué es el Smart Mix','¿Quieres que ejecute');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('woodstock-studio-smartmix')),'false');
+ await page.locator('#file-picker').setInputFiles([{name:'Intelligence-a.wav',mimeType:'audio/wav',buffer:wav(5,440)},{name:'Intelligence-b.wav',mimeType:'audio/wav',buffer:wav(6,550)}]);
+ await page.waitForFunction(()=>[...document.querySelectorAll('.track-duration')].length===2&&document.querySelector('#studio-coverage').textContent.includes('2 archivos locales'));
+ await send('Analiza tres pistas pendientes','2 de 2 pistas del lote completadas');
+ assert.match(await page.locator('#studio-coverage').textContent(),/2 de 2 archivos/);
+ await send('Prepara una sesión DJ de fiesta con dos canciones','Preparé 2 canciones');
+ assert.equal(await page.locator('#ai-dj-output li').count(),2);
+ assert(calls>=3);
+ assert.equal(errors.length,0,errors.join('\n'));
+ console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
+ }finally{await browser?.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
