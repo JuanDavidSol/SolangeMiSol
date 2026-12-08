@@ -23,6 +23,22 @@ async function run(server){
     const denied=await call('acoustic',{method:'POST',headers:{'content-type':'application/json'},body});
     await denied.body?.cancel();
     say('Protección sin contraseña',denied.status===401?'OK':'ERROR HTTP '+denied.status);
+    // Separate application validation from user validation, without exposing either key.
+    const app=(process.env.WOODSTOCK_ACOUSTID_APP_KEY||'').trim();
+    const user=(process.env.WOODSTOCK_ACOUSTID_USER_KEY||'').trim();
+    const probe=async(route,headers,params)=>{
+      try{
+        const response=await fetch('https://api.acoustid.org/v2/'+route,{method:'POST',redirect:'error',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(params),signal:AbortSignal.timeout(12000)});
+        const data=await response.json().catch(()=>null);
+        return data?.status==='ok'?{ok:true,state:data.key?.state,match:data.results?.some(r=>r.id===expected)}:{ok:false,code:Number(data?.error?.code)||response.status};
+      }catch{return {ok:false,code:0};}
+    };
+    const appProbe=await probe('lookup',{'Acoustid-App-Key':app},{trackid:expected});
+    say('Clave aplicación aislada',appProbe.ok?'OK': 'ERROR '+appProbe.code);
+    if(appProbe.ok||appProbe.code===21){
+      const userProbe=await probe('user/link_status',{'Acoustid-App-Key':app,'Acoustid-User-Key':user},{});
+      say('Estado clave usuario',userProbe.ok&&['approved','pending','unknown','revoked','expired','declined'].includes(userProbe.state)?userProbe.state:'ERROR '+(userProbe.code||0));
+    }
     const result=await call('acoustic',{method:'POST',headers:{'content-type':'application/json','x-sonora-library-token':token},body});
     if(!result.ok){say('AcoustID','ERROR HTTP '+result.status);await result.body?.cancel();return;}
     const data=await result.json();
