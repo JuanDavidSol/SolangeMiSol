@@ -1630,6 +1630,7 @@
       function selectionActionAllowed(message,command,normalize){
         const t=normalize(message);
         if(/^(?:no|nunca|como|por que|imagina|supongamos|ejemplo)\b/.test(t))return false;
+        if(/\b(?:mas escuchad[ao]s?|mas reproducid[ao]s?|de la cola|de mis favoritas)\b/.test(t)&&!/\b(?:resultados|busqueda anterior|seleccion anterior)\b/.test(t))return false;
         if(!/\b(?:primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa]|sext[oa]|septim[oa]|octav[oa]|noven[oa]|decim[oa]|\d+|resultados|seleccion|busqueda anterior)\b/.test(t))return false;
         if(command.operation==='info')return true;
         if(command.operation==='play')return /\b(?:pon|ponme|reproduce|reproducir|escucha|escuchar)\b/.test(t);
@@ -1995,7 +1996,7 @@
       }
       async function executeGeminiSequence(message,cmds,policy){
         if(!cmds.length||cmds.length>6||cmds.some(c=>!c)||(cmds.length>1&&cmds.some(c=>c.type==='clarify')))return 'No pude validar todas las acciones. No ejecuté ninguna.';
-        const changes=cmds.some(c=>!readOnlyPlayerActions.has(c.type));
+        const changes=cmds.some(c=>!readOnlyPlayerActions.has(c.type)&&!(c.type==='selection-action'&&c.operation==='info'));
         if(changes&&(policy.negative||policy.info||(cmds.length>1&&!sequenceCommandAllowed(message,normalizeVoiceText))))return '¿Quieres que ejecute esas acciones o solo que te explique cómo funcionan?';
         if(cmds[0].type==='clarify')return cmds[0].value;
         if(cmds.some(c=>c.type==='selection-action'&&!selectionActionAllowed(message,c,normalizeVoiceText)))return 'Indícame qué resultado quieres utilizar.';
@@ -2057,7 +2058,7 @@
           const confirmation=favoriteConfirmationAnswer(message,normalizeVoiceText);
           const prior=(!pending&&confirmation==='yes')?favoriteConfirmationFromHistory(message,generalTurns,normalizeVoiceText):null;
           const confirmed=pending&&pending.expires>=Date.now()&&confirmation==='yes'&&tracks.some(t=>t.id===pending.trackId)?pending.command:prior;
-          const favoriteIntent=confirmed||parseMemoryRank(message)||parseSelectionReference(message,normalizeVoiceText)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
+          const favoriteIntent=confirmed||parseMemoryRank(message)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
           if(pending&&pending.expires>=Date.now()&&confirmation==='no'){
             reply='De acuerdo, no cambié tus favoritas.';
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
@@ -3158,7 +3159,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const memory=musicMemoryEnabled?(typeof memoryOther!=='undefined'?combinedMusicMemory():musicMemory):{tracks:{}};
           const result=queryMusicCollection(tracks,memory,playlists,q,normalizeVoiceText,memoryTrackKey);
           if(result.error){lastMusicSelection=null;return result.error;}
-          if(q.operation==='list')lastMusicSelection=musicSelectionSnapshot(result,q,Date.now());
+          lastMusicSelection=q.operation==='list'?musicSelectionSnapshot(result,q,Date.now()):null;
           if(q.operation==='count')return 'Encontré '+result.total+' canciones que cumplen esos criterios en tu biblioteca.';
           if(!result.total)return 'No encontré canciones que cumplan esos criterios en tu biblioteca.';
           if(!result.rows.length)return 'Hay '+result.total+' coincidencias, pero ninguna en la posición solicitada.';
