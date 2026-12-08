@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
-const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection};')();
+const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan};')();
 let count=0;const check=fn=>{fn();count++;};
 const now=1800000000000,state={settings:{crossfade:6,volume:.5},trackIds:['a','b','c'],activeId:'a'};
 const g={kind:'goal',at:now,goal:{type:'universal-library',operation:'play',artist:'Lana Del Rey',window:'week',energy:'high',uniqueArtists:true,limit:10},ids:['a','b'],trackId:'a'};
@@ -39,4 +39,31 @@ const lib=[{id:'a',artist:'A',energy:20},{id:'b',artist:'B',energy:30},{id:'c',a
 const selection=goal=>select(lib,{tracks:{}},goal,norm,t=>t.id,()=>true,[],t=>({energy:t.energy}),now,()=>true);
 check(()=>assert.deepEqual(selection({energy:'low',energyFilter:true,limit:30,excludeIds:['a']}).ids,['b']));
 check(()=>assert.deepEqual(selection({energy:'high',energyFilter:true,limit:30}).ids,['c']));
+// Combinatorial boundary checks on real normalization and resolution.
+for(const intro of ['Mejor','No, mejor','Perdón','En realidad'])for(const [unit,target,anchor,scale,max] of [['segundos','crossfade',fade,1,12],['por ciento','volume',volume,100,150]])for(const n of [0,1,4,6,12,13,40,100,150,151]){
+ const s=intro+' a '+n+' '+unit;
+ check(()=>assert.equal(run(s,anchor).type,n<=max?(target==='volume'?'volume-set':'crossfade'):'context-invalid',s));
+ check(()=>assert.equal(run(s,anchor===fade?volume:fade).type,'context-invalid',s));
+ check(()=>assert.equal(run(s,anchor,state,now+600001).type,'context-invalid',s));
+ check(()=>assert.equal(run(s,anchor,{...state,settings:{...state.settings,[target]:NaN}}).type,'context-invalid',s));
+ if(n<=max)check(()=>assert.equal(run(s,anchor).value,n/scale,s));
+}
+for(const s of ['Mejor a -4 segundos','Mejor al −40%'])check(()=>assert.equal(run(s,s.includes('segundos')?fade:volume).type,'context-invalid',s));
+check(()=>assert.equal(run('Otra canción que cumpla lo mismo').limit,1));
+for(const op of ['Ponla','Reprodúcela','Agrégala a la cola','Márcala como favorita','Quítala de mis favoritas'])for(const activeId of ['a','b',undefined])for(const delta of [0,599999,600001]){
+ check(()=>assert.equal(run(op,track,{...state,activeId},now+delta).type,delta<=600000&&(!activeId||activeId==='a')?'context-track':'context-invalid',op));
+}
+for(const [before,ids,owned,expected] of [
+ [['b','x','y'],['a','c'],['b'],{queue:['c','x','y'],managedIds:['c']}],
+ [['b','x','y'],['a','b'],[],{queue:['b','x','y'],managedIds:[]}],
+ [['b','x','y'],['a','b','c'],['b'],{queue:['b','c','x','y'],managedIds:['b','c']}],
+ [['b','c','x'],['d'],['b','c'],{queue:['x'],managedIds:[]}],
+ [[],['a','b'],[],{queue:['b'],managedIds:['b']}]
+])check(()=>assert.deepEqual(queuePlan(before,ids,owned),expected));
+check(()=>assert.deepEqual(run('Otra selección',{...g,managedIds:['b']}).replaceManagedIds,['b']));
+let evolving=g;
+for(const phrase of ['Haz lo mismo pero solo cinco canciones','Haz lo mismo pero más tranquilas','Haz lo mismo pero que no haya escuchado hoy','Otra selección']){
+ const next=run(phrase,evolving);check(()=>assert.equal(next.artist,g.goal.artist));check(()=>assert.equal(next.uniqueArtists,true));evolving={...evolving,goal:next};
+}
+check(()=>assert.equal(evolving.goal.limit,5));check(()=>assert.equal(evolving.goal.energy,'low'));check(()=>assert.equal(evolving.goal.window,'today'));check(()=>assert.deepEqual(evolving.goal.excludeIds,['a','b']));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');

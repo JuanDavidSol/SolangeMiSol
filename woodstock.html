@@ -2476,6 +2476,13 @@
         if(result.some(c=>!c)||result.length>6)return [{type:'universal-invalid',reason:'No pude validar todas las partes de la orden compuesta.'}];
         return result;
       }
+      function contextualQueuePlan(before,ids,priorManaged){
+        const next=ids.slice(1),owned=new Set(priorManaged),selected=new Set(ids);
+        // Replace only entries that this context added; preserve unrelated existing queue entries.
+        const queue=[...next,...before.filter(id=>!selected.has(id)&&!owned.has(id))];
+        const managedIds=next.filter(id=>!before.includes(id)||owned.has(id));
+        return {queue,managedIds};
+      }
       function contextFresh(anchor,now){
         return !!anchor&&Number.isFinite(anchor.at)&&now>=anchor.at&&now-anchor.at<=10*60*1000;
       }
@@ -2483,7 +2490,7 @@
         const t=normalize(message);
         // Corrections are explicit changes to a previous setting, not a general override of negations.
         let m=numberize(normalize(String(message).replace(/%/g,' por ciento '))).match(/^(?:no )?(?:(?:mejor|perdon|corrige|en realidad) )?(?:a|al) (\d+)(?: punto (\d+))? (segundos?|seg|s|por ciento|porciento)$/);
-        if(m){const value=Number(m[1]+(m[2]?'.'+m[2]:''));return {kind:'correction',target:/^(?:seg|s)/.test(m[3])?'crossfade':'volume',value:/^(?:seg|s)/.test(m[3])?value:value/100};}
+        if(m){const value=Number(m[1]+(m[2]?'.'+m[2]:''));if(/[-−]\s*\d|\bmenos\s+\d/i.test(String(message)))return {kind:'invalid',reason:'No se permiten ajustes negativos.'};return {kind:'correction',target:/^(?:seg|s)/.test(m[3])?'crossfade':'volume',value:/^(?:seg|s)/.test(m[3])?value:value/100};}
         if(/^(?:no|nunca|como|que|cual|dime|explica|si|imagina|supongamos)\b/.test(t))return null;
         m=t.match(/^(?:haz (?:lo mismo|eso)|repite (?:la seleccion|la busqueda|lo mismo)|otra seleccion|otra vez) (?:pero )?(?:con )?(?:canciones |musica )?(?:mas )?(tranquil[oa]s?|energetic[oa]s?|alegres?)$/);
         if(m)return {kind:'goal',change:{energy:/tranquil/.test(m[1])?'low':'high',energyFilter:true}};
@@ -2491,7 +2498,8 @@
         if(m){const limit=Number(numberize(m[1]));return {kind:'goal',change:{limit}};}
         m=t.match(/^(?:haz lo mismo|repite la seleccion|repite la busqueda) (?:pero )?(?:que no haya escuchado )?(hoy|esta semana)$/);
         if(m)return {kind:'goal',change:{window:m[1]==='hoy'?'today':'week'}};
-        if(/^(?:otra seleccion|otra cancion que cumpla (?:lo mismo|esos criterios)|dame otra seleccion)$/.test(t))return {kind:'goal',change:{exclude:true}};
+        if(/^otra cancion que cumpla (?:lo mismo|esos criterios)$/.test(t))return {kind:'goal',change:{exclude:true,limit:1}};
+        if(/^(?:otra seleccion|dame otra seleccion)$/.test(t))return {kind:'goal',change:{exclude:true}};
         if(/^(?:haz lo mismo|repite la seleccion|repite la busqueda)$/.test(t))return {kind:'goal',change:{}};
         const explicit=/^(?:pon|reproduce|escucha) (?:la que me (?:pusiste|reprodujiste) antes|la cancion que me (?:pusiste|reprodujiste))$/.test(t);
         if(explicit)return {kind:'track',operation:'play',explicit:true};
@@ -2503,6 +2511,7 @@
       }
       function contextualResolve(intent,anchor,state,now){
         const invalid=reason=>({type:'context-invalid',reason});
+        if(!intent||intent.kind==='invalid')return invalid(intent?.reason||'No pude resolver esa referencia.');
         if(!contextFresh(anchor,now))return invalid('No tengo una referencia reciente y verificada. Indica la canción, selección o ajuste que quieres usar.');
         if(intent.kind==='correction'){
           if(anchor.kind!=='setting'||anchor.target!==intent.target)return invalid('La unidad no coincide con el último ajuste verificado. Indica qué parámetro quieres corregir.');
@@ -2519,6 +2528,7 @@
           if(change.window)goal.window=change.window;
           if(change.limit)goal.limit=change.limit;
           if(change.exclude)goal.excludeIds=[...new Set([...(goal.excludeIds||[]),...(anchor.ids||[])])].slice(-120);
+          if(anchor.managedIds?.length)goal.replaceManagedIds=anchor.managedIds.slice();
           return goal;
         }
         if(intent.kind==='track'){
@@ -2975,9 +2985,11 @@
           const first=tracks.findIndex(t=>t.id===result.ids[0]);
           if(first<0||!await playTrack(first)||tracks[activeIndex]?.id!==result.ids[0]||audio.paused)return 'No pude iniciar la selección. No cambié la cola.';
           const next=result.ids.slice(1),before=queue.slice();
-          queue=[...next,...before.filter(id=>id!==result.ids[0]&&!next.includes(id))];renderQueue();
+          const queuePlan=contextualQueuePlan(before,result.ids,cmd.replaceManagedIds||[]);
+          queue=queuePlan.queue;renderQueue();
           if(!next.every((id,i)=>queue[i]===id))return 'No pude verificar la cola.';
-          conversationMark({kind:'goal',goal:{...cmd},ids:result.ids.slice(),trackId:result.ids[0]});
+          const {replaceManagedIds,...savedGoal}=cmd;
+          conversationMark({kind:'goal',goal:savedGoal,ids:result.ids.slice(),managedIds:queuePlan.managedIds,trackId:result.ids[0]});
           return 'Reproduciendo '+labelOf(tracks[activeIndex])+'. Preparé '+next.length+' canciones más. Selección verificada.'+note;
         }
         if(cognitiveTarget(cmd))return await cognitiveRunPlan([{command:cmd}],'motor local');
@@ -3013,6 +3025,7 @@
         const changes=cmds.some(c=>!readOnlyPlayerActions.has(c.type)&&!(c.type==='selection-action'&&c.operation==='info')&&!(c.type==='personal-recommendation'&&c.operation==='list'));
         if(changes&&(policy.negative||policy.info||(cmds.length>1&&!sequenceCommandAllowed(message,normalizeVoiceText))))return '¿Quieres que ejecute esas acciones o solo que te explique cómo funcionan?';
         if(cmds[0].type==='clarify')return cmds[0].value;
+        if(conversationRecording&&cmds.length>1)conversationDraft=false;
         if(!numericAudioAllowed(message,cmds,normalizeControlIntent,voiceNumbers,instantPlayerCommand))return 'No cambié los ajustes: el fundido se mide en segundos, no en porcentaje de volumen. Indica el fundido de 0 a 12 segundos.';
         if(cmds.some(c=>c.type.startsWith('intelligence-')&&!intelligenceAllowed(message,c,normalizeControlIntent,voiceNumbers)))return 'No cambié los ajustes: indica la función de Studio o sesión DJ y la acción exacta.';
         if(cmds.some(c=>c.type==='personal-recommendation'&&!personalRecommendationAllowed(message,c,normalizeVoiceText)))return '¿Quieres recomendaciones o ejecutar una acción musical?';
