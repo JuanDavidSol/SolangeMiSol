@@ -1771,8 +1771,9 @@
       }
       function sequenceCommandAllowed(message,normalize){
         const t=normalize(message);
-        return !/^(?:no|nunca|como|que|cual|por que|cuando|donde|quien|explica|imagina|supongamos|ejemplo|si yo|si quisiera|puedo|se puede)\b/.test(t)
-          && /\b(?:pon|ponme|pongas|reproduce|reproduzca|escucha|pausa|pauses|siguiente|anterior|salta|cambia|baja|bajes|sube|subas|ajusta|agrega|agregues|anade|anadas|marca|marques|crea|crear|arma|haz|hagas|activa|desactiva|deten|detente|para|repite|quita|quiero|quisiera)\b/.test(t);
+        return !/^(?:no|nunca|como|que|cual|por que|cuando|donde|quien|explica|imagina|supongamos|ejemplo|si yo|si quisiera|puedo|se puede|quiero saber|quisiera saber|me gustaria saber)\b/.test(t)
+          && !/\b(?:no|nunca)\s+(?:pongas|reproduzcas|marques|agregues|anadas|borres|quites|crees|cambies|subas|bajes|pauses|actives|desactives)\b/.test(t)
+          && /\b(?:pon|ponme|pongas|reproduce|reproduzca|reproducir|escucha|pausa|pauses|siguiente|anterior|salta|cambia|baja|bajes|sube|subas|ajusta|agrega|agregues|anade|anadas|marca|marques|crea|crear|arma|haz|hagas|activa|desactiva|deten|detente|para|repite|quita|silencia|reanuda|continua|adelanta|retrocede|mezcla|quiero|quisiera)\b/.test(t);
       }
       function sequenceStepBlocked(reply,normalize){
         const t=normalize(reply);
@@ -1949,13 +1950,13 @@
       async function executeGeminiSequence(message,cmds,policy){
         if(!cmds.length||cmds.length>6||cmds.some(c=>!c)||(cmds.length>1&&cmds.some(c=>c.type==='clarify')))return 'No pude validar todas las acciones. No ejecuté ninguna.';
         const changes=cmds.some(c=>!readOnlyPlayerActions.has(c.type));
-        if(changes&&(policy.negative||policy.info||!sequenceCommandAllowed(message,normalizeVoiceText)))return '¿Quieres que ejecute esas acciones o solo que te explique cómo funcionan?';
+        if(changes&&(policy.negative||policy.info||(cmds.length>1&&!sequenceCommandAllowed(message,normalizeVoiceText))))return '¿Quieres que ejecute esas acciones o solo que te explique cómo funcionan?';
         if(cmds[0].type==='clarify')return cmds[0].value;
         if(cmds.some(c=>c.type==='collection-action')&&!collectionActionAllowed(message,normalizeVoiceText))return '¿Quieres que ejecute esa selección musical?';
         if(cmds.some(c=>c.type==='favorite-artist'&&normalizeVoiceText(favoriteRequestTarget(message,normalizeVoiceText)?.target||'')!==normalizeVoiceText(c.name)))return '¿Qué artista quieres guardar como favorito?';
         if(cmds.some(c=>c.type==='favorite-track'&&favoriteRequestTarget(message,normalizeVoiceText)&&!normalizeVoiceText(favoriteRequestTarget(message,normalizeVoiceText).target).includes(normalizeVoiceText(c.title))))return '¿Te refieres al artista o a una canción concreta?';
         if(cmds.some(c=>c.type==='favorite-track')&&!favoriteMutationAllowed(message,generalTurns))return '¿Quieres que marque o quite esa canción de favoritas? Dímelo explícitamente.';
-        if(cmds.some(c=>c.type==='favorite')&&!/\bfavorit[oa]s?\b/.test(normalizeVoiceText(message)))return '¿Quieres modificar tus favoritas?';
+        if(cmds.length>1&&cmds.some(c=>c.type==='favorite')&&!/\bfavorit[oa]s?\b/.test(normalizeVoiceText(message)))return '¿Quieres modificar tus favoritas?';
         if(cmds.length===1)return await executeVoiceCommand(cmds[0]);
         return await runVerifiedSequence(cmds,executeVoiceCommand,()=>typeof voiceChoiceState!=='undefined'&&voiceChoiceState.items.length>0,normalizeVoiceText);
       }
