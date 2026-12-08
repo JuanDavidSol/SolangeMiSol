@@ -7,13 +7,15 @@ const crypto = require('crypto');
 const { once } = require('events');
 const githubStore = require('./sonora-github');
 const memoryStore = require('./woodstock-memory');
+const r2Store = require('./woodstock-r2');
+if(r2Store.enabled)r2Store.verify().catch(()=>{});
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_TRACKS = 200;
 const DIR = process.env.SONORA_STORAGE_DIR || '';
 const TOKEN = process.env.SONORA_LIBRARY_TOKEN || '';
 const diskEnabled = path.isAbsolute(DIR) && TOKEN.length >= 16;
-const enabled = githubStore.enabled && TOKEN.length >= 16 || diskEnabled;
+const enabled = (githubStore.enabled || r2Store.enabled) && TOKEN.length >= 16 || diskEnabled;
 const provider = githubStore.enabled && TOKEN.length >= 16 ? 'github' : diskEnabled ? 'disk' : 'none';
 const MIMES = Object.freeze({
   '.mp3':'audio/mpeg', '.m4a':'audio/mp4', '.wav':'audio/wav', '.ogg':'audio/ogg',
@@ -109,12 +111,14 @@ async function download(res, id) {
 module.exports = async function handleSonora(req,res,url) {
   const p=url.pathname;
   if(p==='/api/sonora/status' && req.method==='GET')
-    return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,memoryEnabled:await memoryStore.ready()});
+    return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,r2Enabled:r2Store.enabled&&TOKEN.length>=16,r2Verified:r2Store.health().verified,memoryEnabled:await memoryStore.ready()});
   if(!enabled) return reply(res,503,{error:'Biblioteca compartida no configurada. Conecta un repositorio privado GitHub o un disco persistente y define SONORA_LIBRARY_TOKEN.'});
   if(!sameSite(req)) return reply(res,403,{error:'Solicitud de origen no permitido.'});
   if(!authorized(req)) return reply(res,401,{error:'Contraseña de la biblioteca incorrecta.'});
   if(p==='/api/sonora/memory') return memoryStore.handle(req,res,url,reply);
+  if(p.startsWith('/api/sonora/r2/')) return r2Store.handle(req,res,url,reply);
   if(provider==='github') return githubStore.handle(req,res,url,reply);
+  if(provider==='none')return reply(res,503,{error:'Biblioteca anterior no configurada.'});
   if(p==='/api/sonora/tracks' && req.method==='GET')
     return reply(res,200,await list());
   if(p==='/api/sonora/tracks' && req.method==='POST')
