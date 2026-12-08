@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 6.0.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 6.0.1 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -492,6 +492,7 @@
             </div>
           </details>
           <audio id="audio-player" controls preload="metadata"></audio>
+          <div id="gapless-transport" hidden><input id="gapless-position" type="range" min="0" max="1" step=".01" value="0" aria-label="Posición Gapless" style="width:100%"><output id="gapless-time">0:00 / 0:00</output></div>
           <div class="aurora-ui au-tools"><button id="au-open" type="button">⛶ Modo inmersivo</button></div>
         </div>
       </div>
@@ -690,10 +691,11 @@
         <label class="switch"><input type="checkbox" id="studio-protect" checked> Protección adicional de picos</label>
         <label class="switch"><input type="checkbox" id="studio-overlap"> Crossfade con superposición real (copias locales)</label>
         <label class="switch"><input type="checkbox" id="studio-preload" checked> Preparar siguiente pista local</label>
+        <label class="switch"><input type="checkbox" id="studio-gapless"> Gapless por reloj de audio (experimental, copias locales)</label>
         <label class="switch"><input type="checkbox" id="studio-analysis" checked> Analizar música local al escucharla</label>
         <button type="button" id="studio-analyze-now">Analizar canción actual</button>
         <p id="studio-status" class="settings-note" role="status" aria-live="polite">Studio utiliza audio local; los efectos son opcionales.</p>
-        <p class="settings-note">LUFS estimado con ponderación K y compuertas; BPM y tonalidad son estimaciones. El efecto estéreo no es Dolby Atmos. El prebuffer reduce pausas, pero no garantiza gapless de muestra exacta. La protección no garantiza ausencia de picos intermuestreo.</p>
+        <p class="settings-note">LUFS estimado con ponderación K y compuertas; BPM y tonalidad son estimaciones. El efecto estéreo no es Dolby Atmos. Gapless programa buffers compatibles sin pausa añadida; requiere velocidad 1×, fundido 0 s, sin omitir silencios y copias locales de duración limitada. Si no puede preparar la siguiente pista, vuelve a la reproducción normal. No elimina silencios presentes en el archivo ni garantiza compensación de todos los códecs. La protección no garantiza ausencia de picos intermuestreo.</p>
       </div></details>
       <details class="settings-group"><summary>✦ Interfaz Aurora</summary><div class="settings-group-body"><label class="switch"><input type="checkbox" id="au-enabled" checked> Activar minirreproductor, modo inmersivo y biblioteca visual</label><p class="settings-note">Desactiva esta opción para recuperar la presentación clásica sin modificar tus canciones ni ajustes musicales.</p></div></details>
       <details class="settings-group"><summary>♪ Sincronización de letras</summary><div class="settings-group-body"><label class="switch"><input type="checkbox" id="lyrics-ai-auto" checked> Sincronización automática con Gemini</label><p class="settings-note">Si Gemini está activado, se envía el audio y la letra a Google para calcular los tiempos. Puede consumir cuota. Desactiva esta opción para impedir nuevos envíos automáticos. Usa únicamente material autorizado.</p>            <div id="lyrics-sync-controls" class="lyrics-sync-controls" hidden>
@@ -770,7 +772,146 @@
       const picker = document.querySelector('#file-picker');
       const folderPicker = document.querySelector('#folder-picker');
       const list = document.querySelector('#track-list');
-      const audio = document.querySelector('#audio-player');
+      // Gapless uses the AudioContext clock, not a timer, to join decoded local tracks.
+      function createGapless(native,controls,options){
+        const events=new EventTarget(), types=['play','playing','pause','ended','timeupdate','seeking','seeked','loadedmetadata','waiting','emptied','error','volumechange','ratechange'];
+        let current=null,pending=null,loading=null,failedNext=null,starting=false,generation=0,ending=false,volumeNode=null,timer=null;
+        const emit=name=>events.dispatchEvent(new Event(name));
+        const ctx=()=>options.context();
+        const time=()=>ctx().currentTime;
+        const position=()=>current?Math.max(0,Math.min(current.buffer.duration,current.paused?current.offset:current.offset+Math.max(0,time()-current.when))):native.currentTime;
+        const update=()=>{if(!current)return;controls.range.max=String(current.buffer.duration);controls.range.value=String(position());controls.label.textContent=options.format(position())+' / '+options.format(current.buffer.duration);};
+        function show(on){native.style.display=on?'none':'';controls.row.hidden=!on;if(on)update();}
+        function stop(node){if(node){node.onended=null;try{node.stop();}catch{}try{node.disconnect();}catch{}}}
+        function clearPending(){if(pending)stop(pending.node);pending=null;loading=null;}
+        function reset(){generation++;starting=false;failedNext=null;clearPending();if(current)stop(current.node);current=null;ending=false;clearInterval(timer);timer=null;show(false);}
+        function connect(buffer,when,offset){
+          const context=ctx();
+          if(!volumeNode){volumeNode=context.createGain();volumeNode.connect(options.input());}
+          volumeNode.gain.value=native.muted?0:native.volume;
+          const node=context.createBufferSource();node.buffer=buffer;node.connect(volumeNode);node.start(when,offset);return node;
+        }
+        async function decode(track){
+          const buffer=await ctx().decodeAudioData(await track.file.arrayBuffer());
+          if(buffer.numberOfChannels>2||buffer.duration>options.maxDuration()||!buffer.length||buffer.length*buffer.numberOfChannels*4>96*1048576)throw Error('Audio fuera del límite Gapless');
+          return buffer;
+        }
+        function refresh(){
+          if(!current||current.paused||ending)return;
+          const next=options.next();
+          if(!options.eligible(current.track)||!options.eligible(next)||next===current.track){clearPending();return;}
+          if(pending?.track===next||loading?.track===next||failedNext?.track===next&&failedNext?.current===current)return;
+          clearPending();
+          const request={track:next,generation,current};loading=request;
+          decode(next).then(buffer=>{
+            if(loading!==request||generation!==request.generation||current!==request.current||current.paused||ending||options.next()!==next||!options.eligible(next))return;
+            const when=current.when+current.buffer.duration-current.offset;
+            if(when<=time()+.04){failedNext=request;return;}
+            pending={track:next,buffer,when,node:connect(buffer,when,0)};
+          }).catch(()=>{if(loading===request)failedNext=request;}).finally(()=>{if(loading===request)loading=null;});
+        }
+        function tick(){if(current&&!current.paused&&!ending){update();emit('timeupdate');refresh();}}
+        function onEnd(item){
+          if(current!==item||item.paused)return;
+          item.offset=item.buffer.duration;item.paused=true;stop(item.node);item.node=null;ending=true;
+          if(pending&&(pending.track!==options.next()||!options.eligible(pending.track)))clearPending();
+          update();emit('timeupdate');emit('ended');
+          // The existing nextTrack handler chooses the next track synchronously.
+          if(current===item){clearPending();ending=false;emit('pause');}
+        }
+        function activate(item){
+          current=item;ending=false;
+          if(item.node)item.node.onended=()=>onEnd(item);
+          show(true);if(!timer)timer=setInterval(tick,150);
+          emit('loadedmetadata');emit('play');emit('playing');tick();
+        }
+        function play(){
+          if(!current)return starting?Promise.resolve():native.play();
+          if(!current.paused)return Promise.resolve();
+          if(current.offset>=current.buffer.duration)current.offset=0;
+          failedNext=null;current.when=time()+.025;current.node=connect(current.buffer,current.when,current.offset);
+          current.paused=false;const item=current;current.node.onended=()=>onEnd(item);emit('play');emit('playing');tick();return Promise.resolve();
+        }
+        function pause(){
+          if(!current){if(loading||starting){generation++;starting=false;loading=null;native.pause();emit('pause');return;}native.pause();return;}
+          if(current.paused){clearPending();return;}
+          current.offset=position();current.paused=true;clearPending();stop(current.node);current.node=null;update();emit('pause');
+        }
+        function seek(value){
+          if(!current){native.currentTime=value;return;}
+          if(!Number.isFinite(value))return;
+          const item=current,wasPlaying=!item.paused;failedNext=null;clearPending();stop(item.node);item.node=null;
+          item.offset=Math.max(0,Math.min(item.buffer.duration,value));item.paused=true;
+          emit('seeking');if(wasPlaying){if(item.offset<item.buffer.duration)play();else{item.paused=false;onEnd(item);}}
+          update();emit('timeupdate');emit('seeked');
+        }
+        function select(track){
+          if(ending&&pending?.track===track)return;
+          if(current||loading||starting){reset();native.pause();}
+        }
+        async function start(track){
+          if(current?.track===track&&!ending){await play();return true;}
+          if(starting)return false;
+          if(!options.eligible(track)){reset();return null;}
+          if(ending&&pending?.track===track){
+            const next=pending;pending=null;loading=null;generation++;
+            activate({track,buffer:next.buffer,when:next.when,offset:0,paused:false,node:next.node,url:options.url(track)});
+            return true;
+          }
+          reset();const id=++generation;starting=true;native.pause();emit('play');
+          try{
+            if(ctx().state==='suspended')await ctx().resume();
+            const buffer=await decode(track);
+            if(id!==generation||options.active()!==track)return false;
+            starting=false;if(!options.eligible(track))return null;
+            const url=options.url(track),when=time()+.035,node=connect(buffer,when,0);
+            activate({track,buffer,when,offset:0,paused:false,node,url});
+            return true;
+          }catch{if(id!==generation)return false;reset();options.status('Gapless no disponible para esta pista; reproducción normal.');return null;}
+        }
+        function fallbackRate(){
+          if(!current)return;
+          const src=current.url,offset=position(),playing=!current.paused;reset();
+          native.addEventListener('loadedmetadata',()=>{if(native.src===src){native.currentTime=Math.min(offset,native.duration||offset);if(playing)native.play().catch(()=>{});}},{once:true});
+          native.src=src;native.load();
+        }
+        const audio=new Proxy(native,{
+          get(target,key){
+            if(key==='addEventListener'||key==='removeEventListener')return events[key].bind(events);
+            if(key==='play')return play;if(key==='pause')return pause;
+            if(key==='paused'&&starting)return false;
+            if(key==='load')return ()=>{reset();native.load();};
+            if(key==='removeAttribute')return name=>{if(name==='src')reset();native.removeAttribute(name);};
+            if(current){
+              if(key==='currentTime')return position();if(key==='duration')return current.buffer.duration;
+              if(key==='paused')return current.paused;if(key==='ended')return ending;
+              if(key==='seeking')return false;if(key==='readyState')return 4;if(key==='src')return current.url;if(key==='error')return null;
+            }
+            const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;
+          },
+          set(target,key,value){
+            if(key==='currentTime'){seek(value);return true;}
+            if(key==='src')reset();
+            Reflect.set(target,key,value,target);
+            if(key==='playbackRate'&&current&&value!==1)fallbackRate();
+            return true;
+          }
+        });
+        for(const name of types)native.addEventListener(name,()=>{
+          if(name==='volumechange'&&volumeNode)volumeNode.gain.value=native.muted?0:native.volume;
+          if((!current&&!starting)||name==='volumechange'||name==='ratechange')emit(name);
+        });
+        controls.range.addEventListener('input',()=>seek(Number(controls.range.value)));
+        return {audio,start,select,refresh,get active(){return !!current;},reset};
+      }
+      const nativeAudio = document.querySelector('#audio-player');
+      const gapless=createGapless(nativeAudio,{row:document.querySelector('#gapless-transport'),range:document.querySelector('#gapless-position'),label:document.querySelector('#gapless-time')},{
+        context:()=>audioContext,input:()=>eqFilters[0],active:()=>tracks[activeIndex],next:()=>peekStudioNext(),url:track=>localTrackSource(track),
+        format:seconds=>durationText(seconds),status:studioStatus,
+        maxDuration:()=>((navigator.deviceMemory||4)<=4?180:360),
+        eligible:track=>!!(studioFlags.gapless&&audioContext&&eqFilters.length&&fadeGain&&crossfadeSeconds===0&&!skipSilence&&!sleepAfterTrack&&!sleepUntil&&repeatMode!=='one'&&nativeAudio.playbackRate===1&&track&&!track.remoteOnly&&track.file instanceof Blob&&track.file.size>0&&track.file.size<=20*1048576&&Number.isFinite(track.duration)&&track.duration>0&&track.duration<=((navigator.deviceMemory||4)<=4?180:360))
+      });
+      const audio = gapless.audio;
       const dropZone = document.querySelector('#drop-zone');
       const toast = document.querySelector('#toast');
       const voiceButton = document.querySelector('#voice-button');
@@ -1233,6 +1374,7 @@
       }
 
       function updatePlayer() {
+        gapless.refresh();
         const track = tracks[activeIndex];
         const empty = !track;
         document.querySelector('#empty-player').hidden = !empty;
@@ -1273,7 +1415,7 @@
       const EQ_NAMES = { flat: 'Plano', rock: 'Rock', pop: 'Pop', bass: 'Bajos', vocal: 'Voces', classical: 'Clásica' };
       let audioContext = null, eqFilters = [], fadeGain = null, analyser = null, boostGain = null, djEqAnalyser = null;
       let studioNorm=null,studioWidthDry=null,studioWidthWet=null,studioWidthSide=null,studioLimiter=null,studioPeak=null,studioTail=null,studioTransition=false,studioTailCache=null,studioDecodeBusy=false,studioPrepared=null,studioPrepareTimer=null,studioWorker=null,studioAnalysisBusy=false;
-      const studioFlags={};for(const key of ['normalize','adaptive','space','protect','overlap','preload','analysis'])studioFlags[key]=readSetting('woodstock-studio-'+key)===null?['protect','preload','analysis'].includes(key):readSetting('woodstock-studio-'+key)==='true';
+      const studioFlags={};for(const key of ['normalize','adaptive','space','protect','overlap','preload','analysis','gapless'])studioFlags[key]=readSetting('woodstock-studio-'+key)===null?['protect','preload','analysis'].includes(key):readSetting('woodstock-studio-'+key)==='true';
       let fading = false, fadeInNext = false, silentMs = 0, extrasFor = '', lyricsRenderedFor = '', lyricLines = [], lastActiveLyric = -1, lyricsTarget = null;
       let crossfadeSeconds = Number(readSetting('sonora-crossfade')) || 0;
       let skipSilence = readSetting('sonora-skipsilence') === 'true';
@@ -1288,7 +1430,7 @@
         let graphSource=null;
         try {
           audioContext = new Context();
-          graphSource = audioContext.createMediaElementSource(audio);const source=graphSource;
+          graphSource = audioContext.createMediaElementSource(nativeAudio);const source=graphSource;
           eqFilters = EQ_BANDS.map((band, index) => {
             const filter = audioContext.createBiquadFilter();
             filter.type = band.type; filter.frequency.value = band.f; filter.Q.value = 1; filter.gain.value = eqGains[index];
@@ -2755,13 +2897,13 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         clearTimeout(studioPrepareTimer);studioPrepareTimer=setTimeout(async()=>{
           if(tracks[activeIndex]!==track)return;
           if(studioTailCache?.track!==track)studioTailCache=null;
-          prepareStudioNext();await prepareStudioTail(track);
+          if(gapless.active){gapless.refresh();return;}prepareStudioNext();await prepareStudioTail(track);
           if((studioFlags.analysis||studioFlags.normalize||studioFlags.adaptive)&&tracks[activeIndex]===track)analyzeStudioTrack(track);
         },1000);
       }
       for(const key of Object.keys(studioFlags)){
         const box=document.querySelector('#studio-'+key);box.checked=studioFlags[key];
-        box.addEventListener('change',()=>{studioFlags[key]=box.checked;saveSetting('woodstock-studio-'+key,String(box.checked));if(key==='overlap'&&!box.checked)stopStudioTail();applyStudioSound(tracks[activeIndex]);if(key==='preload')prepareStudioNext();if(tracks[activeIndex])scheduleStudioPrepare(tracks[activeIndex]);});
+        box.addEventListener('change',()=>{studioFlags[key]=box.checked;saveSetting('woodstock-studio-'+key,String(box.checked));if(key==='overlap'&&!box.checked)stopStudioTail();applyStudioSound(tracks[activeIndex]);if(key==='preload')prepareStudioNext();if(key==='gapless'){gapless.refresh();studioStatus(box.checked?'Gapless se aplicará a la próxima pista local compatible.':'Gapless desactivado para la próxima pista.');}if(tracks[activeIndex])scheduleStudioPrepare(tracks[activeIndex]);});
       }
       document.querySelector('#studio-analyze-now').addEventListener('click',()=>analyzeStudioTrack(tracks[activeIndex],true));
       audio.addEventListener('seeking',()=>{if(!studioTransition)stopStudioTail();});
@@ -2778,6 +2920,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       audio.addEventListener('timeupdate', () => {
+        if(gapless.active)return;
         if(studioFlags.overlap&&tryStudioOverlap())return;
         if (!fadeGain || crossfadeSeconds <= 0 || !Number.isFinite(audio.duration)) return;
         const remaining = audio.duration - audio.currentTime, now = audioContext.currentTime;
@@ -3062,6 +3205,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       function renderQueue() {
+        gapless.refresh();
         const panel = document.querySelector('#queue-panel');
         const items = queue.map(id => tracks.find(track => track.id === id)).filter(Boolean);
         queue = items.map(track => track.id);
@@ -3136,6 +3280,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       function renderTracks() {
+        gapless.refresh();
         const scrollTop = list.scrollTop;
         renderPlaylistSelect(); renderQueue();
         list.replaceChildren();
@@ -3959,6 +4104,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         try{
           if(!track||tracks[activeIndex]!==track)return false;
           setupAudioGraph();
+          const seamless=await gapless.start(track);if(seamless!==null)return seamless;
+          if(tracks[activeIndex]!==track)return false;
           const src=localTrackSource(track);
           if(audio.src!==new URL(src,location.href).href){audio.src=src;audio.load();}
           await audio.play();if(tracks[activeIndex]===track)lastPlaybackIssue='';return true;
@@ -3984,7 +4131,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           forwardHistory = [];
         }
         if(!studioTransition)stopStudioTail();
-        setupAudioGraph(); startTrackFade();
+        gapless.select(track);setupAudioGraph(); startTrackFade();
         if(typeof musicMemoryEnabled!=="undefined")memoryCounted=false; activeIndex = index;
         if (shuffleOn) shufflePlayed.add(index);
         if(track.remoteOnly&&!track.cover&&!track.coverLoading){track.coverLoading=true;loadTrackCover(track).then(()=>{if(tracks.includes(track)&&track.cover){writeRecord(recordFor(track));scheduleRender();}}).finally(()=>{track.coverLoading=false;});}

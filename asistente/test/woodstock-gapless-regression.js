@@ -1,0 +1,36 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
+const a=html.indexOf('function createGapless('),b=html.indexOf('      const nativeAudio',a);
+assert(a>=0&&b>a);
+const create=new Function(html.slice(a,b)+';return createGapless;')();
+const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)].map(x=>x[1]).filter(x=>x.trim());for(const script of scripts)new Function(script);
+class Media extends EventTarget{constructor(){super();Object.assign(this,{style:{},volume:1,muted:false,playbackRate:1,paused:true,currentTime:0,src:''});}pause(){this.paused=true;}play(){this.paused=false;return Promise.resolve();}load(){}removeAttribute(){this.src='';}}
+const context={currentTime:0,state:'running',nodes:[],createGain(){return {gain:{value:1},connect(){}};},createBufferSource(){const node={connect(){},disconnect(){},start(when,offset){this.when=when;this.offset=offset;},stop(){this.stopped=true;}};this.nodes.push(node);return node;},async decodeAudioData(){return {duration:10,length:480000,numberOfChannels:2};}};
+const range=new EventTarget(),controls={row:{hidden:true},range,label:{}};
+const file={arrayBuffer:async()=>new ArrayBuffer(1)},tracks=['a','b','c'].map(id=>({id,file}));
+let active=tracks[0],next=tracks[1],enabled=true;
+const g=create(new Media(),controls,{context:()=>context,input:()=>({}),active:()=>active,next:()=>next,url:t=>'blob:'+t.id,format:String,maxDuration:()=>180,eligible:t=>enabled&&!!t,status:()=>{}});
+const flush=()=>new Promise(r=>setImmediate(r));
+(async()=>{try{
+ assert.equal(await g.start(active),true);await flush();
+ assert.equal(context.nodes.length,2);
+ assert.equal(context.nodes[1].when,context.nodes[0].when+10);
+ assert.equal(g.audio.duration,10);assert.equal(controls.row.hidden,false);
+ g.audio.addEventListener('ended',()=>{active=next;next=tracks[2];g.select(active);void g.start(active);},{once:true});
+ context.currentTime=context.nodes[1].when;context.nodes[0].onended();await flush();
+ assert.equal(g.audio.src,'blob:b');assert.equal(g.audio.paused,false);
+ assert.equal(context.nodes.length,3);assert.equal(context.nodes[2].when,context.nodes[1].when+10);
+ context.currentTime+=2;g.audio.pause();assert.equal(g.audio.currentTime,2);assert(context.nodes[2].stopped);
+ await g.audio.play();assert.equal(g.audio.paused,false);assert.equal(context.nodes[3].offset,2);
+ g.audio.currentTime=5;assert.equal(g.audio.currentTime,5);
+ context.currentTime+=.01;assert.equal(g.audio.currentTime,5);context.currentTime+=.025;assert(Math.abs(g.audio.currentTime-5.01)<1e-8);
+ await flush();const old=context.nodes.at(-1);next=null;g.refresh();assert(old.stopped);
+ enabled=false;g.select(tracks[2]);active=tracks[2];assert.equal(await g.start(active),null);assert(controls.row.hidden);
+ enabled=true;active=tracks[0];next=tracks[1];let resolveDecode;
+ const decode=context.decodeAudioData;context.decodeAudioData=()=>new Promise(r=>{resolveDecode=r;});
+ const opening=g.start(active);await flush();assert.equal(g.audio.paused,false);g.audio.pause();assert.equal(g.audio.paused,true);
+ resolveDecode({duration:10,length:480000,numberOfChannels:2});assert.equal(await opening,false);assert.equal(g.active,false);
+ context.decodeAudioData=decode;
+ console.log('Gapless synthetic clock, handoff, pause, seek, queue change, fallback, script syntax passed');
+ }finally{g.reset();}})().catch(e=>{console.error(e);process.exitCode=1;});
