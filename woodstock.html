@@ -3054,7 +3054,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           source.start(now,offset,seconds);
           studioTransition=true;fadeInNext=true;if(smart)smartMixReport('Mezclando '+seconds.toFixed(1)+' s · '+labelOf(t)+' → '+labelOf(next));recordMusicCompletion(t);memoryCounted=false;
           const result=nextTrack(true);
-          Promise.resolve(result).then(ok=>{if(!ok){smartFadePending=false;stopStudioTail();if(fadeGain){fadeGain.gain.cancelScheduledValues(audioContext.currentTime);fadeGain.gain.value=1;}}}).catch(()=>stopStudioTail()).finally(()=>{studioTransition=false;});
+          Promise.resolve(result).then(ok=>{if(!ok){smartFadePending=false;stopStudioTail();if(fadeGain){fadeGain.gain.cancelScheduledValues(audioContext.currentTime);fadeGain.gain.value=1;}}}).catch(()=>{smartFadePending=false;stopStudioTail();if(fadeGain){fadeGain.gain.cancelScheduledValues(audioContext.currentTime);fadeGain.gain.value=1;}}).finally(()=>{studioTransition=false;});
           return true;
         }catch{studioTransition=false;stopStudioTail();return false;}
       }
@@ -3087,7 +3087,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       for(const key of Object.keys(studioFlags)){
         const box=document.querySelector('#studio-'+key);box.checked=studioFlags[key];
-        box.addEventListener('change',()=>{studioFlags[key]=box.checked;saveSetting('woodstock-studio-'+key,String(box.checked));if(key==='overlap'&&!box.checked&&!studioFlags.smartmix)stopStudioTail();if(key==='smartmix'){smartMixReport(box.checked?'Smart Mix activado.':'Smart Mix desactivado.');if(!box.checked&&studioTail?.smart){stopStudioTail();smartFadePending=false;if(fadeGain){fadeGain.gain.cancelScheduledValues(audioContext.currentTime);fadeGain.gain.value=1;}}}applyStudioSound(tracks[activeIndex]);if(key==='preload')prepareStudioNext();if(key==='gapless'){gapless.refresh();studioStatus(box.checked?'Gapless se aplicará a la próxima pista local compatible.':'Gapless desactivado para la próxima pista.');}if(tracks[activeIndex])scheduleStudioPrepare(tracks[activeIndex]);});
+        box.addEventListener('change',()=>{studioFlags[key]=box.checked;saveSetting('woodstock-studio-'+key,String(box.checked));if(key==='overlap'&&!box.checked&&!studioFlags.smartmix)stopStudioTail();if(key==='smartmix'){if(fading&&fadeGain){fading=false;fadeInNext=false;fadeGain.gain.cancelScheduledValues(audioContext.currentTime);fadeGain.gain.value=1;}smartMixReport(box.checked?'Smart Mix activado.':'Smart Mix desactivado.');if(!box.checked&&studioTail?.smart){stopStudioTail();smartFadePending=false;if(fadeGain){fadeGain.gain.cancelScheduledValues(audioContext.currentTime);fadeGain.gain.value=1;}}}applyStudioSound(tracks[activeIndex]);if(key==='preload')prepareStudioNext();if(key==='gapless'){gapless.refresh();studioStatus(box.checked?'Gapless se aplicará a la próxima pista local compatible.':'Gapless desactivado para la próxima pista.');}if(tracks[activeIndex])scheduleStudioPrepare(tracks[activeIndex]);});
       }
       document.querySelector('#studio-analyze-now').addEventListener('click',()=>analyzeStudioTrack(tracks[activeIndex],true));
       audio.addEventListener('seeking',()=>{if(!studioTransition)stopStudioTail();});
@@ -3397,6 +3397,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
 
       function renderQueue() {
         gapless.refresh();
+        if(studioFlags.smartmix&&crossfadeSeconds>0&&tracks[activeIndex]&&studioPrepared?.track!==peekStudioNext())scheduleStudioPrepare(tracks[activeIndex]);
         const panel = document.querySelector('#queue-panel');
         const items = queue.map(id => tracks.find(track => track.id === id)).filter(Boolean);
         queue = items.map(track => track.id);
@@ -5110,7 +5111,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             const nearest = RATES.reduce((p,c)=>Math.abs(c-cmd.value)<Math.abs(p-cmd.value)?c:p);
             setRate(nearest); return `Velocidad ${nearest} por uno.`;
           }
-          case 'crossfade': crossfadeSeconds=cmd.value; saveSetting('sonora-crossfade',String(crossfadeSeconds)); syncSettings(); return crossfadeSeconds ? `Fundido entre canciones de ${crossfadeSeconds} segundos.` : 'Fundido desactivado.';
+          case 'crossfade': crossfadeSeconds=cmd.value; saveSetting('sonora-crossfade',String(crossfadeSeconds)); syncSettings();if(studioFlags.smartmix&&tracks[activeIndex])scheduleStudioPrepare(tracks[activeIndex]); return crossfadeSeconds ? `Fundido entre canciones de ${crossfadeSeconds} segundos.` : 'Fundido desactivado.';
           case 'silence': skipSilence=cmd.value; saveSetting('sonora-skipsilence',String(skipSilence)); syncSettings(); return skipSilence ? 'Omitir silencios activado.' : 'Omitir silencios desactivado.';
           case 'track-info': return track ? [labelOf(track),track.album?`Álbum ${track.album}`:'',track.genre?`Género ${track.genre}`:'',track.musicMetadata?.composers?.length?`Créditos ${track.musicMetadata.composers.join(', ')}`:'',track.musicMetadata?.year?`Año ${track.musicMetadata.year}`:'',Number.isFinite(track.duration)?`Duración ${durationText(track.duration)}`:'',Number.isFinite(audio.duration)?`Restan ${durationText(Math.max(0,audio.duration-audio.currentTime))}`:''].filter(Boolean).join('. ')+'.' : 'No hay canción sonando.';
           case 'lyrics': { const box=document.querySelector('#lyrics-box'); if (!track || !track.lyrics) return track?.musicMetadata?.lyricsId?'Encontré una letra en LRCLIB. Puedes consultarla y guardarla desde el menú de la canción.':'No tengo una letra LRC para la canción actual. Puedes añadirla desde tu dispositivo.'; box.hidden=false; box.open=true; return 'Mostré la letra disponible debajo de la canción.'; }
