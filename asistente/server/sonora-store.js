@@ -8,6 +8,8 @@ const { once } = require('events');
 const githubStore = require('./sonora-github');
 const memoryStore = require('./woodstock-memory');
 const r2Store = require('./woodstock-r2');
+const identifyStore = require('./woodstock-identify');
+const security = require('./security');
 if(r2Store.enabled)r2Store.verify().catch(()=>{});
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -112,6 +114,11 @@ module.exports = async function handleSonora(req,res,url) {
   const p=url.pathname;
   if(p==='/api/sonora/status' && req.method==='GET')
     return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,r2Enabled:r2Store.enabled&&TOKEN.length>=16,r2Verified:r2Store.health().verified,memoryEnabled:await memoryStore.ready()});
+  if(p==='/api/sonora/identify'&&req.method==='GET'){
+    if(!sameSite(req)||req.headers['x-woodstock-identify']!=='1'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reply(res,403,{error:'Origen no permitido.'});
+    if(!security.limit('woodstock-identify:'+security.ip(req),40,60000))return reply(res,429,{error:'Demasiadas consultas de identificación.'});
+    return identifyStore.handle(req,res,url,reply);
+  }
   if(!enabled) return reply(res,503,{error:'Biblioteca compartida no configurada. Conecta un repositorio privado GitHub o un disco persistente y define SONORA_LIBRARY_TOKEN.'});
   if(!sameSite(req)) return reply(res,403,{error:'Solicitud de origen no permitido.'});
   if(!authorized(req)) return reply(res,401,{error:'Contraseña de la biblioteca incorrecta.'});
