@@ -680,6 +680,7 @@
   <dialog id="settings" aria-labelledby="settings-title">
     <div class="settings-body">
       <h2 id="settings-title">Ajustes de Woodstock</h2>
+      <details class="settings-group"><summary>✦ Interfaz Aurora</summary><div class="settings-group-body"><label class="switch"><input type="checkbox" id="au-enabled" checked> Activar minirreproductor, modo inmersivo y biblioteca visual</label><p class="settings-note">Desactiva esta opción para recuperar la presentación clásica sin modificar tus canciones ni ajustes musicales.</p></div></details>
       <details class="settings-group"><summary>♪ Sincronización de letras</summary><div class="settings-group-body"><label class="switch"><input type="checkbox" id="lyrics-ai-auto" checked> Sincronización automática con Gemini</label><p class="settings-note">Si Gemini está activado, se envía el audio y la letra a Google para calcular los tiempos. Puede consumir cuota. Desactiva esta opción para impedir nuevos envíos automáticos. Usa únicamente material autorizado.</p>            <div id="lyrics-sync-controls" class="lyrics-sync-controls" hidden>
               <span>Sincronización de letra</span>
               <div class="lyrics-sync-buttons">
@@ -2985,7 +2986,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         updatePlayer();
       }
       // Aurora is a view only: no duplicate player, no new audio graph, no migration.
-      let auroraView='tracks',auroraGroup='',auroraGroups=new Map(),auroraPlayerVisible=true,auroraFullTrack='',auroraLastLyric=-2;
+      let auroraEnabled=readSetting('woodstock-aurora-ui')!=='false',auroraView='tracks',auroraGroup='',auroraGroups=new Map(),auroraPlayerVisible=true,auroraFullTrack=null,auroraLastLyric=-2;
       const auMini=document.querySelector('#au-mini'),auFull=document.querySelector('#au-immersive');
       const auGrid=document.querySelector('#au-grid'),auGroupHead=document.querySelector('#au-group-head');
       function auroraGroupLabel(track,view){
@@ -3013,7 +3014,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function renderAuroraLibrary(rows){
         document.querySelectorAll('[data-au-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.auView===auroraView)));
         auGrid.replaceChildren();auGrid.hidden=true;auGroupHead.hidden=true;list.hidden=false;
-        if(auroraView==='tracks')return rows;
+        if(!auroraEnabled||auroraView==='tracks')return rows;
         auroraGroups=auroraGroupsFor(rows,auroraView);
         const selected=auroraGroups.get(auroraGroup);
         if(selected){
@@ -3043,20 +3044,20 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function updateAuroraLyrics(track){
         if(!auFull.open)return;
         const holder=document.querySelector('#au-lyrics');
-        const key=track?track.id+':'+lyricSignature(track.lyrics||'')+':'+JSON.stringify(track.lyricsAlignment||null):'';
+        const key=track?lyricLines:null;
         if(key!==auroraFullTrack){
           auroraFullTrack=key;auroraLastLyric=-2;holder.replaceChildren();
-          const lines=lyricLines.filter(l=>l.el?.textContent?.trim());
+          const lines=lyricLines;
           holder.classList.toggle('au-plain',!lines.length||lines[0].time===null);
           if(!lines.length){const p=document.createElement('p');p.textContent='La letra aún no está disponible.';holder.append(p);}
           else for(const line of lines){const p=document.createElement('p');p.textContent=line.el.textContent;holder.append(p);}
         }
         const active=lyricLines[0]?.time===null?-1:lastActiveLyric;
-        if(active!==auroraLastLyric){auroraLastLyric=active;Array.from(holder.children).forEach((el,i)=>el.classList.toggle('active',i===active));const el=holder.children[active];if(el)holder.scrollTo({top:el.offsetTop-holder.offsetTop-holder.clientHeight/2+el.clientHeight/2,behavior:reducedMotion?.matches?'auto':'smooth'});}
+        if(active!==auroraLastLyric){auroraLastLyric=active;Array.from(holder.children).forEach((el,i)=>el.classList.toggle('active',i===active));const el=holder.children[active];if(el)holder.scrollTo({top:holder.scrollTop+el.getBoundingClientRect().top-holder.getBoundingClientRect().top-holder.clientHeight/2+el.clientHeight/2,behavior:reducedMotion?.matches?'auto':'smooth'});}
       }
       function updateAuroraPlayer(){
         const t=tracks[activeIndex];
-        const show=Boolean(t&&!auroraPlayerVisible&&!auFull.open);
+        const show=Boolean(auroraEnabled&&t&&!auroraPlayerVisible&&!auFull.open);
         auMini.hidden=!show;document.body.classList.toggle('au-mini-visible',show);
         if(!t){if(auFull.open)auFull.close();return;}
         const title=t.title||t.displayName||t.file.name,sub=t.artist||t.album||'Tu biblioteca';
@@ -3067,8 +3068,16 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         updateAuroraProgress();
       }
       function openAurora(){
-        if(!tracks[activeIndex]||auFull.open)return;auroraFullTrack='!';auFull.showModal();updateAuroraPlayer();
+        if(!auroraEnabled||!tracks[activeIndex]||auFull.open)return;auroraFullTrack=null;auFull.showModal();updateAuroraPlayer();
       }
+      function applyAuroraSetting(){
+        document.querySelector('#au-enabled').checked=auroraEnabled;
+        document.querySelector('#au-library').hidden=!auroraEnabled;
+        document.querySelector('#au-open').parentElement.hidden=!auroraEnabled;
+        if(!auroraEnabled){auroraView='tracks';auroraGroup='';if(auFull.open)auFull.close();}
+        renderTracks();
+      }
+      document.querySelector('#au-enabled').addEventListener('change',e=>{auroraEnabled=e.target.checked;saveSetting('woodstock-aurora-ui',String(auroraEnabled));applyAuroraSetting();});
       document.querySelectorAll('[data-au-view]').forEach(b=>b.addEventListener('click',()=>{auroraView=b.dataset.auView;auroraGroup='';renderTracks();}));
       document.querySelector('#au-back').addEventListener('click',()=>{auroraGroup='';renderTracks();});
       document.querySelector('#au-group-play').addEventListener('click',()=>{
@@ -3085,8 +3094,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         document.querySelector('#au-'+mode+'-next').addEventListener('click',()=>nextTrack());
         document.querySelector('#au-'+mode+'-progress').addEventListener('input',e=>{if(Number.isFinite(audio.duration))audio.currentTime=Number(e.target.value);});
       }
-      if('IntersectionObserver' in window)new IntersectionObserver(entries=>{auroraPlayerVisible=entries[0].isIntersecting;updateAuroraPlayer();},{threshold:0}).observe(document.querySelector('.player'));
-      else window.addEventListener('scroll',()=>{auroraPlayerVisible=document.querySelector('.player').getBoundingClientRect().bottom>0;updateAuroraPlayer();},{passive:true});
+      if('IntersectionObserver' in window)new IntersectionObserver(entries=>{auroraPlayerVisible=entries[0].isIntersecting;updateAuroraPlayer();},{threshold:0}).observe(document.querySelector('#transport'));
+      else window.addEventListener('scroll',()=>{const rect=document.querySelector('#transport').getBoundingClientRect();auroraPlayerVisible=rect.bottom>0&&rect.top<innerHeight;updateAuroraPlayer();},{passive:true});
       for(const event of ['timeupdate','seeked','loadedmetadata'])audio.addEventListener(event,()=>{if(!auMini.hidden||auFull.open)updateAuroraProgress();if(auFull.open)updateAuroraLyrics(tracks[activeIndex]);});
       function recordFor(track) {
         return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, remoteOnly:Boolean(track.remoteOnly), cloudMissing:Boolean(track.cloudMissing), remoteMetadataChecks:Number(track.remoteMetadataChecks||0), remoteMetadataChecked:Number(track.remoteMetadataChecked||0), duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
@@ -5740,6 +5749,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       autoIdentify.addEventListener('change',()=>{if(autoIdentify.checked)reviewPendingMusic();});
       if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
       syncSettings();
+      applyAuroraSetting();
       restoreLibrary().then(()=>{showOfflineStatus();return initServerLibrary();}).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
       if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
     })();
