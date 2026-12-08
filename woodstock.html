@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.0.6 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.0.7 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -845,7 +845,7 @@
           const available=rows.map(row=>tracks.findIndex(t=>memoryTrackKey(t)===row.key)).filter(i=>i>=0);
           if(cmd.type==='memory-last'&&available.length)return await playTrack(available[0])?'Reproduciendo '+labelOf(tracks[activeIndex])+'.':'Seleccioné tu última canción, pero no pude reproducirla.';
           if(cmd.type==='memory-play'){
-            const terms=view.preferences.filter(p=>!/^no /i.test(p)).map(p=>normalizeVoiceText(p).replace(/^(?:me gusta(?:n)?|me encanta(?:n)?|prefiero)\s+(?:escuchar\s+)?(?:la musica\s+)?/,'')).filter(Boolean);
+            const terms=view.preferences.filter(p=>!/^no /i.test(p)).map(p=>normalizeVoiceText(p).replace(/^(?:me gusta(?:n)?|me encanta(?:n)?|prefiero)\s+(?:escuchar\s+)?(?:la musica\s+|el artista\s+)?/,'')).filter(Boolean);
             const avoided=view.preferences.filter(p=>/^no /i.test(p)).map(p=>normalizeVoiceText(p).replace(/^no me (?:gusta(?:n)?|encanta(?:n)?)\s+(?:escuchar\s+)?(?:la musica\s+)?/,'')).filter(Boolean);
             const good=index=>!avoided.some(w=>searchText(tracks[index]).includes(w));
             const liked=tracks.map((t,index)=>({t,index})).filter(({t,index})=>good(index)&&(t.favorite||terms.some(w=>searchText(t).includes(w)))).map(x=>x.index);
@@ -1595,6 +1595,8 @@
         const tool=(name,description,properties,required)=>({name,description,parameters:{type:'OBJECT',properties,required}});
         return [
           tool('player_transport','Controla reproducción y consulta el estado real. Usa play para una canción cualquiera o reanudar. No solicites confirmación.',{action:en('play pause next previous surprise now artist-info remaining position-info duration-info player-info track-info repeat-info volume-info timer-info up-next history-info count help memory-summary memory-top memory-recent memory-play memory-last','Acción exacta')},['action']),
+          tool('player_favorite_artist','Guarda un artista favorito como gusto musical declarado, no marca canciones ni reproduce música. Usa el artista explícito en el mensaje actual, nunca un título anterior.',{name:str('Nombre del artista')},['name']),
+          tool('player_favorite_list','Consulta los favoritos reales: artistas declarados, canciones marcadas o ambos. No cambia nada.',{scope:en('artists tracks all','Tipo de favoritos')},['scope']),
           tool('player_favorite_track','Marca o quita de favoritas una canción específica de toda la biblioteca, sin reproducirla. Usa el título y artista mencionados por el usuario o resueltos del contexto anterior, no la canción activa salvo que el usuario se refiera a ella.',{title:str('Título exacto de la canción'),artist:str('Artista, si se conoce'),enabled:{type:'BOOLEAN'}},['title','enabled']),
           tool('player_switch','Activa o desactiva funciones musicales.',{action:en('shuffle favorite silence replies','Aleatorio, favorita actual, omitir silencios, respuestas habladas'),enabled:{type:'BOOLEAN'}},['action','enabled']),
           tool('player_mode','Configura repetición, ecualizador u orden de biblioteca.',{action:en('repeat eq sort sort-extra','Modo'),value:str('repeat: one/all/off; eq: flat/rock/pop/bass/vocal/classical; sort: name/duration/added; sort-extra: duration-desc/oldest')},['action','value']),
@@ -1620,6 +1622,8 @@
           if(spec.type==='BOOLEAN'&&typeof v!=='boolean')return null;
         }
         if(call.name==='player_clarify')return {type:'clarify',value:a.question};
+        if(call.name==='player_favorite_artist')return {type:'favorite-artist',name:a.name};
+        if(call.name==='player_favorite_list')return {type:'favorite-list',scope:a.scope};
         if(call.name==='player_favorite_track')return {type:'favorite-track',title:a.title,artist:a.artist||'',value:a.enabled};
         let result={kind:'control',action:a.action,value:a.value??a.enabled};
         if(call.name==='player_queue_position')result={kind:'control',action:'queue-position',value:a.position,operation:a.operation};
@@ -1627,7 +1631,7 @@
         if(call.name==='player_sleep_end')result.value='track';
         return validateGeminiControl(result);
       }
-      const readOnlyPlayerActions=new Set(['now','artist-info','remaining','position-info','duration-info','player-info','track-info','repeat-info','volume-info','timer-info','up-next','history-info','count','help','queue-info','queue-status','list-playlists','count-favorites','clarify','search-choices','memory-summary','memory-top','memory-recent']);
+      const readOnlyPlayerActions=new Set(['favorite-list','now','artist-info','remaining','position-info','duration-info','player-info','track-info','repeat-info','volume-info','timer-info','up-next','history-info','count','help','queue-info','queue-status','list-playlists','count-favorites','clarify','search-choices','memory-summary','memory-top','memory-recent']);
       function playerRequestPolicy(message){
         const t=normalizeControlIntent(message);
         const info=/^(?:que|cual|como|cuando|donde|quien|por que|cuanto|cuanta|dime|explica|sabes|puedo|se puede|es posible|decirme|explicarme|contarme|decir|explicar|contar|informarme)\b/.test(t);
@@ -1660,7 +1664,7 @@
           t.description='Ejecuta una sola orden musical directa e inequívoca, sin necesitar contexto de la biblioteca. Para cualquier otra petición usa route_player o responde directamente.';
           return t;
         });
-        return [geminiRouteDeclaration(),...quick,playerFunctionDeclarations().find(t=>t.name==='player_favorite_track')];
+        return [geminiRouteDeclaration(),...quick,...playerFunctionDeclarations().filter(t=>['player_favorite_track','player_favorite_artist','player_favorite_list'].includes(t.name))];
       }
       function isQuickPlayerCall(call){
         const allowed={player_transport:['play','pause','next','previous'],player_number:['volume-set','volume-step','seek-delta','seek-absolute']};
@@ -1674,8 +1678,42 @@
         if(calls.length===1&&calls[0].name==='route_player'&&Object.keys(calls[0].args||{}).length===1&&['query','control','recommendation','memory'].includes(calls[0].args?.intent))return {intent:calls[0].args.intent};
         if(calls.length===1&&isQuickPlayerCall(calls[0]))return {intent:'quick',call:calls[0]};
         if(calls.length===1&&calls[0].name==='player_favorite_track')return {intent:'favorite-track',call:calls[0]};
+        if(calls.length===1&&calls[0].name==='player_favorite_artist')return {intent:'favorite-artist',call:calls[0]};
+        if(calls.length===1&&calls[0].name==='player_favorite_list')return {intent:'favorite-list',call:calls[0]};
         if(calls.length===0&&typeof result?.text==='string'&&result.text.trim())return {intent:'general',text:result.text.trim().slice(0,10000)};
         throw new Error('Gemini no devolvió una intención válida.');
+      }
+      function favoriteRequestTarget(message,normalize){
+        const text=String(message||'').trim().replace(/[.!?]+$/,'');
+        const match=text.match(/^(?:por favor[,\s]+)?(?:agrega|añade|anade|marca|guarda|pon|incluye)\s+(?:a\s+)?(.+?)\s+(?:a|en|como|entre)\s+(?:mis\s+|mi\s+|los\s+|las\s+)?favorit[oa]s?$/i);
+        if(!match)return null;
+        const name=match[1].trim();
+        const explicitArtist=/^(?:el|la)?\s*(?:artista|cantante|grupo|banda)\s+/i.test(name);
+        const target=name.replace(/^(?:el|la)?\s*(?:artista|cantante|grupo|banda)\s+/i,'').trim();
+        if(!target||/^(?:esa|ese|esta|este|la actual|el actual|la cancion|el tema|la pista)$/.test(normalize(target)))return null;
+        return {target,explicitArtist};
+      }
+      function favoriteQueryScope(message,normalize){
+        const t=normalize(message);
+        if(/^(?:cuales son|quienes son|que son|dime|muestrame|muestra|ver|ensename|lista de)?\s*(?:mis\s+)?(?:artistas|cantantes|bandas|grupos)\s+favorit[oa]s$/.test(t))return 'artists';
+        if(/^(?:cuales son|que canciones son|dime|muestrame|muestra|ver|ensename|lista de)?\s*(?:mis\s+)?(?:canciones|temas|pistas)\s+favorit[oa]s$/.test(t))return 'tracks';
+        if(/^(?:cuales son|quienes son|dime|muestrame|muestra|ver|ensename|lista de)?\s*(?:mis\s+)?favorit[oa]s$/.test(t))return 'all';
+        return null;
+      }
+      function artistFavoritesFromPreferences(preferences){
+        return preferences.filter(p=>/^me gusta el artista /i.test(p)).map(p=>p.replace(/^me gusta el artista /i,''));
+      }
+      function explicitFavoriteIntent(message,library,preferences,normalize){
+        const scope=favoriteQueryScope(message,normalize);
+        if(scope)return {type:'favorite-list',scope};
+        const request=favoriteRequestTarget(message,normalize);
+        if(!request)return null;
+        const q=normalize(request.target);
+        const known=library.find(t=>normalize(t.artist||'')===q);
+        const saved=artistFavoritesFromPreferences(preferences).find(n=>normalize(n)===q);
+        const title=library.some(t=>normalize(t.title||'')===q);
+        if(request.explicitArtist||((known||saved)&&!title))return {type:'favorite-artist',name:known?.artist||saved||request.target};
+        return null;
       }
       function favoriteMutationAllowed(message,history){
         const t=normalizeVoiceText(message);
@@ -1692,13 +1730,25 @@
         return library.filter(t=>normalize(t.title||t.displayName?.replace(/\.[^.]+$/,'')||t.file?.name?.replace(/\.[^.]+$/,'')||'')===q&&(!a||normalize(t.artist||'')===a));
       }
       async function routeGeminiRequest(message){
-        const system=GENERAL_SYSTEM+'\nTú decides por el significado de la petición y la conversación anterior, no por palabras aisladas. Si es una conversación general, responde directamente. Si es una orden directa y única de reproducir, pausar, siguiente, anterior, volumen o avance/retroceso, usa la herramienta player_transport o player_number directamente. Si el usuario pide marcar o quitar como favorita una canción concreta, incluso mediante una referencia a un título del turno anterior, usa player_favorite_track directamente con el título y artista. No inventes el título ni actúes si solo pregunta si ya es favorita. Para peticiones ambiguas, compuestas o que necesitan contexto del reproductor, biblioteca o memoria, llama route_player con la intención adecuada. Incluye referencias como "otra", "esa", "más fuerte" si el contexto musical lo indica. Una pregunta sobre qué es un género musical es general; preguntar qué suena aquí es query. Nunca uses control para una negación, ejemplo hipotético o explicación de cómo funciona un botón. Para una solicitud real como "¿podrías bajar el volumen?" usa control. Si piden reproducir algo según sus gustos usa control; si solo piden sugerencias usa recommendation.';
+        const system=GENERAL_SYSTEM+'\nTú decides por el significado de la petición y la conversación anterior, no por palabras aisladas. Si es una conversación general, responde directamente. Si es una orden directa y única de reproducir, pausar, siguiente, anterior, volumen o avance/retroceso, usa la herramienta player_transport o player_number directamente. Distingue artista favorito de canción favorita. Si menciona un artista como Lana Del Rey, usa player_favorite_artist con ese nombre, no una canción anterior. Si pregunta cuáles son sus favoritos, usa player_favorite_list, sin inventar datos. El nombre explícito del mensaje nuevo siempre prevalece sobre el contexto anterior. Si el usuario pide marcar o quitar como favorita una canción concreta, incluso mediante una referencia a un título del turno anterior, usa player_favorite_track directamente con el título y artista. No inventes el título ni actúes si solo pregunta si ya es favorita. Para peticiones ambiguas, compuestas o que necesitan contexto del reproductor, biblioteca o memoria, llama route_player con la intención adecuada. Incluye referencias como "otra", "esa", "más fuerte" si el contexto musical lo indica. Una pregunta sobre qué es un género musical es general; preguntar qué suena aquí es query. Nunca uses control para una negación, ejemplo hipotético o explicación de cómo funciona un botón. Para una solicitud real como "¿podrías bajar el volumen?" usa control. Si piden reproducir algo según sus gustos usa control; si solo piden sugerencias usa recommendation.';
         let route;
         try { route=decodeGeminiRoute(await callModel(system,message,3000,false,generalTurns,geminiRequestOptions(false,false).timeout,'route')); }
         catch(error){throw Object.assign(new Error(error?.message||'Gemini no está disponible.'),{routeUnavailable:true});}
         if(route.intent==='general')return route.text;
+        if(route.intent==='favorite-list'){
+          const command=decodePlayerCall(route.call);
+          if(command)return await executeVoiceCommand(command);
+        }
+        if(route.intent==='favorite-artist'){
+          const command=decodePlayerCall(route.call);
+          const target=favoriteRequestTarget(message,normalizeVoiceText);
+          if(command&&target&&normalizeVoiceText(target.target)===normalizeVoiceText(command.name))return await executeVoiceCommand(command);
+          return '¿Qué artista quieres guardar como favorito?';
+        }
         if(route.intent==='favorite-track'){
           const command=decodePlayerCall(route.call);
+          const target=favoriteRequestTarget(message,normalizeVoiceText);
+          if(target&&command&&!normalizeVoiceText(target.target).includes(normalizeVoiceText(command.title)))return '¿Quieres guardar a '+target.target+' como artista favorito o marcar una canción concreta?';
           if(command&&favoriteMutationAllowed(message,generalTurns))return await executeVoiceCommand(command);
           return await askPlayerGemini(message,true,'query');
         }
@@ -1742,6 +1792,8 @@
         if(cmds.length){
           if(cmds.length>4||cmds.some(c=>!c)||(cmds.length>1&&cmds.some(c=>c.type==='clarify'))||cmds.some(c=>(policy.info||policy.negative||(!musical&&!policy.explicit))&&!readOnlyPlayerActions.has(c.type)))return await localPlayerFallback(message,'invalid');
           if(cmds[0].type==='clarify')return cmds[0].value;
+          if(cmds.some(c=>c.type==='favorite-artist'&&normalizeVoiceText(favoriteRequestTarget(message,normalizeVoiceText)?.target||'')!==normalizeVoiceText(c.name)))return '¿Qué artista quieres guardar como favorito?';
+          if(cmds.some(c=>c.type==='favorite-track'&&favoriteRequestTarget(message,normalizeVoiceText)&&!normalizeVoiceText(favoriteRequestTarget(message,normalizeVoiceText).target).includes(normalizeVoiceText(c.title))))return '¿Te refieres al artista o a una canción concreta?';
           if(cmds.some(c=>c.type==='favorite-track')&&!favoriteMutationAllowed(message,generalTurns))return '¿Quieres que marque o quite esa canción de favoritas? Dímelo explícitamente.';
           const responses=[];
           for(const cmd of cmds){
@@ -1769,7 +1821,12 @@
         chatStatus.textContent = source === 'voice' ? 'Te escuché. Procesando…' : 'Procesando…';
         let reply = '';
         try {
-          if(aiSettings().enabled){
+          const favoriteIntent=explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
+          if(favoriteIntent){
+            reply=await executeVoiceCommand(favoriteIntent);
+            generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:String(reply||'')}]});
+            if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
+          } else if(aiSettings().enabled){
             try {
               reply=await routeGeminiRequest(message);
             } catch(error){
@@ -2797,6 +2854,21 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return {track:tracks[best.index],index:best.index};
       }
       async function executeVoiceCommand(cmd) {
+        if(cmd.type==='favorite-list'){
+          const songs=tracks.filter(t=>t.favorite);
+          const prefs=typeof memoryOther!=='undefined'?combinedMusicMemory().preferences:musicMemory.preferences;
+          const artists=musicMemoryEnabled?artistFavoritesFromPreferences(prefs):[];
+          const parts=[];
+          if(cmd.scope!=='tracks')parts.push(!musicMemoryEnabled?'Memoria musical en pausa.':artists.length?'Tus artistas favoritos declarados: '+artists.join(', ')+'.':'Todavía no has guardado artistas favoritos.');
+          if(cmd.scope!=='artists')parts.push(songs.length?'Tus canciones favoritas ('+songs.length+'): '+songs.slice(0,30).map(labelOf).join('; ')+(songs.length>30?'; y '+(songs.length-30)+' más.':'.'):'Todavía no tienes canciones marcadas como favoritas.');
+          return parts.join(' ');
+        }
+        if(cmd.type==='favorite-artist'){
+          if(!musicMemoryEnabled)return 'Tu memoria musical está en pausa. Actívala para guardar artistas favoritos.';
+          const name=memoryClean(cmd.name,120);
+          if(!name||/@|contrase[nñ]a|api.?key|dni|tel[eé]fono|correo/i.test(name))return 'No puedo guardar ese dato como artista.';
+          return await executeMusicMemory({type:'memory-remember',value:'Me gusta el artista '+name});
+        }
         if(cmd.type==='favorite-track'){
           const matches=exactFavoriteCandidates(tracks,cmd.title,cmd.artist,normalizeVoiceText);
           if(!matches.length)return 'No encontré «'+cmd.title+'»'+(cmd.artist?' de '+cmd.artist:'')+' con esos datos en tu biblioteca. No cambié ninguna favorita.';
