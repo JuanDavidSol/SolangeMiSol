@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {hints,selectRecording,compact,identify,catalogCandidates}=require('../server/woodstock-identify');
+const {hints,selectRecording,compact,identify,catalogCandidates,enrichKnown,validArtwork}=require('../server/woodstock-identify');
 const id='12345678-1234-1234-1234-123456789012',release='22345678-1234-1234-1234-123456789012',work='32345678-1234-1234-1234-123456789012';
 const recording={id,title:'Example Song',length:200000,'artist-credit':[{name:'Example Artist'}],releases:[{id:release,title:'Example Album',date:'2020-01-01',status:'Official'}],tags:[{name:'pop',count:3}]};
 const q=hints({name:'Example Artist - Example Song.mp3',duration:'200'});
@@ -31,7 +31,25 @@ global.fetch=async url=>{
  assert.equal(result.metadata.coverReference,'https://coverartarchive.org/release/'+release+'/front-250');
  await identify({name:'Example Artist - Example Song.mp3',duration:200});
  assert.equal(calls,4);
- console.log('Woodstock metadata identification checks passed');
+ assert.equal(validArtwork('https://is1-ssl.mzstatic.com/image/thumb/Music/100x100bb.jpg'),'https://is1-ssl.mzstatic.com/image/thumb/Music/100x100bb.jpg');
+ assert.equal(validArtwork('https://is1-ssl.mzstatic.com.evil.example/cover.jpg'),'');
+ global.fetch=async url=>{
+  if(url.startsWith('https://musicbrainz.org/ws/2/recording/?'))return Response.json({recordings:[recording,{...recording,id:'42345678-1234-1234-1234-123456789012'}]});
+  if(url.startsWith('https://musicbrainz.org/ws/2/recording/'))return Response.json({...recording,id:url.split('/').pop().split('?')[0],relations:[{type:'performance',work:{id:work}}]});
+  if(url.startsWith('https://musicbrainz.org/ws/2/work/'))return Response.json({relations:[{type:'composer',artist:{name:'Example Writer'}}]});
+  if(url.startsWith('https://itunes.apple.com/search?'))return Response.json({results:[{kind:'song',trackId:42,trackName:'Example Song',artistName:'Example Artist',collectionName:'Example Album',trackTimeMillis:200000,releaseDate:'2020-01-01',artworkUrl100:'https://is1-ssl.mzstatic.com/image/thumb/Music/100x100bb.jpg'}]});
+  if(url.startsWith('https://lrclib.net/api/get?'))return Response.json({id:12,trackName:'Example Song',artistName:'Example Artist',duration:200,syncedLyrics:'[00:00.00] Test line'});
+  throw Error('Unexpected URL');
+ };
+ const enriched=await enrichKnown({title:'Example Song',artist:'Example Artist',duration:200});
+ assert.equal(enriched.status,'enriched');
+ assert.deepEqual(enriched.metadata.composers,['Example Writer']);
+ assert.equal(enriched.metadata.recordingId,undefined);
+ assert.equal(enriched.metadata.year,'2020');
+ assert.equal(enriched.metadata.lyricsId,12);
+ assert.equal(enriched.metadata.lyrics,undefined);
+ assert.ok(enriched.metadata.catalogArtwork);
+ console.log('Woodstock metadata identification and incomplete acoustic identity enrichment checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
 const catalogRows=[

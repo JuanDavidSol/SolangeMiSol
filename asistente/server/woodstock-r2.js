@@ -115,6 +115,7 @@ function sanitizeMetadata(data){
   if(typeof data.fingerprint==='string'&&/^[A-Za-z0-9_+/=-]{16,24000}$/.test(data.fingerprint))result.fingerprint=data.fingerprint;
   if(typeof data.catalogId==='string'&&/^\d{1,20}$/.test(data.catalogId))result.catalogId=data.catalogId;
   if(result.releaseId)result.coverReference='https://coverartarchive.org/release/'+result.releaseId+'/front-250';
+  const artwork=require('./woodstock-identify').validArtwork(data.catalogArtwork);if(artwork)result.catalogArtwork=artwork;
   if(Array.isArray(data.composers))result.composers=data.composers.slice(0,20).map(x=>clean(x,180)).filter(Boolean);
   if(Number.isSafeInteger(data.lyricsId)&&data.lyricsId>0)result.lyricsId=data.lyricsId;
   if(typeof data.lyricsAvailable==='boolean')result.lyricsAvailable=data.lyricsAvailable;

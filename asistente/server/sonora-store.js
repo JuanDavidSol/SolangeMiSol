@@ -117,6 +117,11 @@ module.exports = async function handleSonora(req,res,url) {
   if(p==='/api/sonora/status' && req.method==='GET')
     return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,r2Enabled:r2Store.enabled&&TOKEN.length>=16,r2Verified:r2Store.health().verified,acousticEnabled:acousticStore.enabled&&acousticStore.engineReady()&&TOKEN.length>=16,acousticLinkEnabled:acousticStore.enabled&&r2Store.enabled&&TOKEN.length>=16,memoryEnabled:await memoryStore.ready()});
   if(p.startsWith('/api/sonora/fingerprint-engine/'))return acousticStore.serveEngine(req,res,url,reply);
+  if(p==='/api/sonora/enrich'&&req.method==='GET'){
+    if(!sameSite(req)||req.headers['x-woodstock-identify']!=='1'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reply(res,403,{error:'Origen no permitido.'});
+    if(!security.limit('woodstock-enrich:'+security.ip(req),20,60000))return reply(res,429,{error:'Demasiadas consultas de ficha.'});
+    return identifyStore.handleEnrich(req,res,url,reply);
+  }
   if(p==='/api/sonora/identify'&&req.method==='GET'){
     if(!sameSite(req)||req.headers['x-woodstock-identify']!=='1'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reply(res,403,{error:'Origen no permitido.'});
     if(!security.limit('woodstock-identify:'+security.ip(req),40,60000))return reply(res,429,{error:'Demasiadas consultas de identificación.'});

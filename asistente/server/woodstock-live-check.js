@@ -50,6 +50,13 @@ async function run(server){
     const match=data.metadata?.acousticId===expected||data.candidates?.some(r=>r.acousticId===expected);
     say('AcoustID',match?'OK coincidencia de referencia ('+data.status+')':'NO CONFIRMADO '+String(data.status).replace(/[^a-z-]/g,'')+' código '+(Number(data.code||data.httpStatus)||0));
     if(match&&data.metadata)say('Enriquecimiento',data.metadata.source==='AcoustID + MusicBrainz'?'MusicBrainz OK':'identidad acústica OK; créditos externos no confirmados');
+    if(match&&data.metadata){
+      const m=data.metadata;
+      const q=new URLSearchParams({title:m.title,artist:m.artist,duration:'641',recordingId:m.recordingId||''});
+      const enriched=await call('enrich?'+q,{headers:{'x-woodstock-identify':'1'}});
+      const result=await enriched.json();
+      say('Ficha musical',enriched.ok&&result.status==='enriched'?'OK campos '+Object.keys(result.metadata).filter(k=>!['title','artist'].includes(k)).join(','):'NO CONFIRMADO '+String(result.status||enriched.status).replace(/[^a-z0-9-]/g,''));
+    }
     const usage=await call('r2/usage',{headers:{'x-sonora-library-token':token}});
     await usage.body?.cancel();say('R2 lectura privada',usage.ok?'OK':'ERROR HTTP '+usage.status);
   }catch{say('Diagnóstico','ERROR de conexión o motor');}
