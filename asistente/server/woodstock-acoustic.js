@@ -1,8 +1,8 @@
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');
-const app=process.env.WOODSTOCK_ACOUSTID_APP_KEY||'';
-const user=process.env.WOODSTOCK_ACOUSTID_USER_KEY||'';
+const app=(process.env.WOODSTOCK_ACOUSTID_APP_KEY||'').trim();
+const user=(process.env.WOODSTOCK_ACOUSTID_USER_KEY||'').trim();
 const enabled=Boolean(app&&user);
 const engineRoot=path.resolve(__dirname,'../node_modules/rusty-chromaprint-wasm/dist');
 const files={'rusty_chromaprint_wasm_bg.js':'text/javascript; charset=utf-8','rusty_chromaprint_wasm_bg.wasm':'application/wasm'};
