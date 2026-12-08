@@ -124,12 +124,12 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.locator('#gapless-position').inputValue(),paused);
  // Context uses the actual last verified setting and does not replay unrelated actions.
  await send('Configura el fundido a 6 segundos','Verifiqué 1 ajuste');
- await send('No, a cuatro segundos','contexto verificado');
+ await send('No, mejor a cuatro segundos','contexto verificado');
  assert.equal(await page.locator('#set-crossfade').inputValue(),'4');
  await send('Mejor al 40 por ciento','La unidad no coincide');
  assert.equal(await page.locator('#set-crossfade').inputValue(),'4');
  await send('Ajusta el volumen al 60 por ciento','Verifiqué 1 ajuste');
- await send('Mejor al 40 por ciento','contexto verificado');
+ await send('Mejor al 40%','contexto verificado');
  assert.equal(Number(await page.locator('#volume').inputValue()),.4);
  await send('Configura el fundido a 0 segundos','Verifiqué 1 ajuste');
  await send('Reproduce la canción actual desde la mitad','Posición verificada');

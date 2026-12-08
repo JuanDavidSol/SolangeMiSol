@@ -2482,7 +2482,7 @@
       function contextualIntent(message,normalize,numberize=s=>s){
         const t=normalize(message);
         // Corrections are explicit changes to a previous setting, not a general override of negations.
-        let m=numberize(t).match(/^(?:(?:no|mejor|perdon|corrige|en realidad) )?(?:a|al) (\d+)(?: punto (\d+))? (segundos?|seg|s|por ciento|porciento)$/);
+        let m=numberize(normalize(String(message).replace(/%/g,' por ciento '))).match(/^(?:no )?(?:(?:mejor|perdon|corrige|en realidad) )?(?:a|al) (\d+)(?: punto (\d+))? (segundos?|seg|s|por ciento|porciento)$/);
         if(m){const value=Number(m[1]+(m[2]?'.'+m[2]:''));return {kind:'correction',target:/^(?:seg|s)/.test(m[3])?'crossfade':'volume',value:/^(?:seg|s)/.test(m[3])?value:value/100};}
         if(/^(?:no|nunca|como|que|cual|dime|explica|si|imagina|supongamos)\b/.test(t))return null;
         m=t.match(/^(?:haz (?:lo mismo|eso)|repite (?:la seleccion|la busqueda|lo mismo)|otra seleccion|otra vez) (?:pero )?(?:con )?(?:canciones |musica )?(?:mas )?(tranquil[oa]s?|energetic[oa]s?|alegres?)$/);
@@ -3358,7 +3358,8 @@
       document.querySelectorAll('[data-voice-example]').forEach(button => button.addEventListener('click', () => dispatchRequest(button.dataset.voiceExample)));
       document.querySelector('#chat-settings').addEventListener('click', () => { syncSettings(); settingsDialog.showModal(); });
       document.querySelector('#chat-clear').addEventListener('click', () => {
-        generalTurns.length = 0; pendingFavoriteConfirmation=null; lastMusicSelection=null; conversationAnchor=null; conversationDraft=null; conversationRecording=false; chatFeed.replaceChildren();
+        generalTurns.length = 0; pendingFavoriteConfirmation=null; lastMusicSelection=null; chatFeed.replaceChildren();
+        conversationAnchor=null; conversationDraft=null; conversationRecording=false;
         appendChat('WOODSTOCK', 'Conversación limpiada. ¿En qué te ayudo?');
         chatStatus.textContent = 'Historial de esta pestaña borrado. Tu memoria musical se conserva.';
       });
