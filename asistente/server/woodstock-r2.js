@@ -111,6 +111,7 @@ function sanitizeMetadata(data){
   for(const key of ['title','artist','album','genre','year','source'])if(data[key])result[key]=clean(data[key],180);
   const validId=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
   for(const key of ['recordingId','releaseId'])if(validId(data[key]))result[key]=data[key];
+  if(typeof data.catalogId==='string'&&/^\d{1,20}$/.test(data.catalogId))result.catalogId=data.catalogId;
   if(result.releaseId)result.coverReference='https://coverartarchive.org/release/'+result.releaseId+'/front-250';
   if(Array.isArray(data.composers))result.composers=data.composers.slice(0,20).map(x=>clean(x,180)).filter(Boolean);
   if(Number.isSafeInteger(data.lyricsId)&&data.lyricsId>0)result.lyricsId=data.lyricsId;
