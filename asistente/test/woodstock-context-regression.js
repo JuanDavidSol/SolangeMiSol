@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
-const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan};')();
+const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan,conversationalTrackQuestion:question,conversationalPreviousTrack:previous}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan,conversationalTrackQuestion,conversationalPreviousTrack};')();
 let count=0;const check=fn=>{fn();count++;};
 const now=1800000000000,state={settings:{crossfade:6,volume:.5},trackIds:['a','b','c'],activeId:'a'};
 const g={kind:'goal',at:now,goal:{type:'universal-library',operation:'play',artist:'Lana Del Rey',window:'week',energy:'high',uniqueArtists:true,limit:10},ids:['a','b'],trackId:'a'};
@@ -66,4 +66,24 @@ for(const phrase of ['Haz lo mismo pero solo cinco canciones','Haz lo mismo pero
  const next=run(phrase,evolving);check(()=>assert.equal(next.artist,g.goal.artist));check(()=>assert.equal(next.uniqueArtists,true));evolving={...evolving,goal:next};
 }
 check(()=>assert.equal(evolving.goal.limit,5));check(()=>assert.equal(evolving.goal.energy,'low'));check(()=>assert.equal(evolving.goal.window,'today'));check(()=>assert.deepEqual(evolving.goal.excludeIds,['a','b']));
+const queryAnchor={kind:'track',reference:'query',trackId:'b',at:now};
+for(const phrase of ['Puedes colocarla','¿Puedes colocarla?','Colócala','Colócamela','Ponla','Reprodúcela','Sí, reprodúcela','¿Podrías ponerla?','Ponme esa canción','Coloca esa canción','¿Puedes reproducirla?','¿Puedes escucharla?']){
+ check(()=>assert.deepEqual(intent(phrase,norm,num),{kind:'track',operation:'play'},phrase));
+ check(()=>assert.deepEqual(run(phrase,queryAnchor),{type:'context-track',id:'b',operation:'play'},phrase));
+ check(()=>assert.equal(run(phrase,queryAnchor,{...state,trackIds:['a']}).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,queryAnchor,state,now+600001).type,'context-invalid',phrase));
+}
+for(const phrase of ['¿Qué canción escuché justo antes de la actual?','¿Cuál fue la canción que escuché antes de esta?','¿Cuál fue la canción anterior?','¿Qué canción escuchamos antes?','¿Qué escuché justo antes de esta?','¿Cuál era la anterior?','¿Cuál era la canción que sonaba antes?','Dime qué canción escuché antes de la actual']){
+ check(()=>assert.equal(question(phrase,norm),'previous',phrase));
+}
+for(const phrase of ['¿Cuál es la siguiente canción?','¿Qué canción sigue?','¿Qué viene después?'])check(()=>assert.equal(question(phrase,norm),'next',phrase));
+for(const phrase of ['¿Qué canción está sonando?','¿Qué suena?','¿Cuál es la canción actual?'])check(()=>assert.equal(question(phrase,norm),'current',phrase));
+for(const phrase of ['Pon la canción anterior','No pongas la anterior','¿Cómo reproduzco la anterior?','¿Qué canción escuché antes de viajar?','¿Qué canción escuché antes de esta y activa Smart Mix?'])check(()=>assert.equal(question(phrase,norm),null,phrase));
+for(const phrase of ['No puedes colocarla','No la coloques','¿Cómo puedes colocarla?','Colócala y borra archivos','Si la reproduces se escuchará mejor'])check(()=>assert.equal(intent(phrase,norm,num),null,phrase));
+const historyLib=[{id:'mockingbird'},{id:'current'},{id:'other'}];
+check(()=>assert.equal(previous(historyLib,[2,0],1).id,'mockingbird'));
+check(()=>assert.equal(previous(historyLib,[2,0,1],1).id,'mockingbird'));
+check(()=>assert.equal(previous(historyLib,[2,99,1,-1],1).id,'other'));
+check(()=>assert.equal(previous(historyLib,[1],1),null));
+check(()=>assert.equal(previous(historyLib,[],1),null));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
