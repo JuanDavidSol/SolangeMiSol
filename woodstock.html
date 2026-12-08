@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 5.6.1 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.6.2 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
+  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
   <style>
     :root {
       color-scheme: dark;
@@ -412,7 +412,7 @@
 
     <section class="player" aria-label="Reproductor de audio">
       <div class="player-info">
-        <div class="player-label">BIBLIOTECA LOCAL</div>
+        <div class="player-label" id="playback-source">BIBLIOTECA LOCAL</div>
         <div id="empty-player" class="empty-player">
           <span class="empty-mark" aria-hidden="true">♫</span>
           <h2 class="player-title">Elige una canción</h2>
@@ -1166,6 +1166,7 @@
         repeatButton.classList.toggle('mode-active', repeatMode !== 'off');
         repeatButton.setAttribute('aria-label', `Repetición ${repeatMode === 'off' ? 'desactivada' : repeatMode === 'all' ? 'toda la cola' : 'una pista'}`);
         if (track) {
+          document.querySelector('#playback-source').textContent=track.remoteOnly?'STREAMING R2 · INTERNET NECESARIO':'BIBLIOTECA LOCAL · SIN CONEXIÓN';
           if (track.cover && !track.coverUrl) track.coverUrl = URL.createObjectURL(track.cover);
           const disc = document.querySelector('#disc');
           disc.classList.toggle('has-cover', Boolean(track.coverUrl));
@@ -2906,8 +2907,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const saved = await readRecords();
         saved.sort((left, right) => left.added - right.added);
         for (const record of saved) {
-          const remoteOnly=Boolean(record.remoteOnly&&/^[a-f0-9]{64}$/.test(record.cloudId||''));
-          const file = remoteOnly?record.file:record.file instanceof File ? record.file : new File([record.file], record.name || 'Audio', { type: record.file?.type || '' });
+          const localValid=record.file instanceof Blob&&record.file.size>0;
+          const remoteOnly=Boolean(!localValid&&/^[a-f0-9]{64}$/.test(record.cloudId||''));
+          if(!localValid&&!remoteOnly)continue;
+          const file = remoteOnly?{name:record.file?.name||record.name||'Audio',size:Number(record.file?.size||0),type:record.file?.type||'audio/mpeg'}:record.file instanceof File ? record.file : new File([record.file], record.name || 'Audio', { type: record.file?.type || '' });
           if(!file||typeof file.name!=='string')continue;
           const track = {
             id: record.id || `${Date.now()}-${Math.random()}`,
@@ -3515,6 +3518,47 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         showToast(`${fresh.length} ${fresh.length === 1 ? 'archivo añadido' : 'archivos añadidos'}.${skipped ? ` ${skipped} repetidos omitidos.` : ''}`);
       }
 
+      function localAudioMime(file){
+        const ext=String(file?.name||'').split('.').pop().toLowerCase();
+        return ({mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',aac:'audio/aac',opus:'audio/ogg'})[ext]||file?.type||'audio/mpeg';
+      }
+      function playbackError(error,track){
+        if(error?.name==='AbortError')return;
+        const code=audio.error?.code;
+        if(error?.name==='NotAllowedError'){showToast('El navegador necesita que pulses reproducir.');return;}
+        if(track?.remoteOnly){showToast('No se pudo conectar al audio en R2. Descarga esta canción cuando tengas Internet.');return;}
+        showToast(code===3||code===4?'No se pudo decodificar la copia local de esta canción.':'No se pudo reproducir el archivo local'+(code?' (error '+code+')':'')+'.');
+      }
+      function localTrackSource(track,refresh=false){
+        if(track.remoteOnly)return track.url;
+        if(!(track.file instanceof Blob)||!track.file.size)throw Error('Copia local vacía o no disponible.');
+        if(refresh||!track.url?.startsWith('blob:')){
+          const old=track.url;
+          track.url=URL.createObjectURL(track.file.slice(0,track.file.size,localAudioMime(track.file)));
+          if(old?.startsWith('blob:')&&old!==audio.src)URL.revokeObjectURL(old);
+        }
+        return track.url;
+      }
+      async function startPlayback(track,retry=true){
+        try{
+          if(!track||tracks[activeIndex]!==track)return false;
+          setupAudioGraph();
+          const src=localTrackSource(track);
+          if(audio.src!==new URL(src,location.href).href){audio.src=src;audio.load();}
+          await audio.play();return true;
+        }catch(error){
+          if(tracks[activeIndex]!==track||error?.name==='AbortError')return false;
+          if(retry&&!track.remoteOnly&&error?.name!=='NotAllowedError'){
+            try{
+              const old=audio.src;
+              audio.src=localTrackSource(track,true);audio.load();
+              if(old.startsWith('blob:')&&old!==track.url)URL.revokeObjectURL(old);
+              await audio.play();return true;
+            }catch(second){if(tracks[activeIndex]===track)playbackError(second,track);return false;}
+          }
+          playbackError(error,track);return false;
+        }
+      }
       function playTrack(index, remember = true) {
         const track = tracks[index];
         if (!track) return Promise.resolve(false);
@@ -3524,13 +3568,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           forwardHistory = [];
         }
         setupAudioGraph(); startTrackFade();
-        if(typeof musicMemoryEnabled!=="undefined")memoryCounted=false; activeIndex = index; audio.src = track.url; audio.load(); renderTracks();
+        if(typeof musicMemoryEnabled!=="undefined")memoryCounted=false; activeIndex = index;
         if (shuffleOn) shufflePlayed.add(index);
         if(track.remoteOnly&&!track.cover&&!track.coverLoading){track.coverLoading=true;loadTrackCover(track).then(()=>{if(tracks.includes(track)&&track.cover){writeRecord(recordFor(track));scheduleRender();}}).finally(()=>{track.coverLoading=false;});}
-        return audio.play().then(() => true).catch(() => {
-          showToast('Pulsa reproducir en los controles de audio.');
-          return false;
-        });
+        const playing=startPlayback(track);renderTracks();return playing;
       }
 
       function confirmSongDelete(track,shared){
@@ -3645,7 +3686,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
 
       function togglePlay() {
         if (activeIndex < 0 && tracks.length) { playTrack(visibleTracks()[0]?.index ?? 0); return; }
-        if (audio.paused) audio.play().catch(() => showToast('Pulsa reproducir en los controles de audio.'));
+        if (audio.paused) startPlayback(tracks[activeIndex]);
         else audio.pause();
       }
 
@@ -4236,7 +4277,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(cmd.type==='play'){
           if(!tracks.length)return 'Tu biblioteca está vacía.';
           if(activeIndex<0)return await playTrack(visibleTracks()[0]?.index??0)?'Reproduciendo '+labelOf(tracks[activeIndex])+'.':'Pulsa reproducir para continuar.';
-          try{await audio.play();return 'Reproduciendo '+labelOf(tracks[activeIndex])+'.';}catch{return 'Pulsa reproducir para continuar.';}
+          return await startPlayback(tracks[activeIndex])?'Reproduciendo '+labelOf(tracks[activeIndex])+'.':'No se pudo iniciar el audio.';
         }
         if(cmd.type==='replies'){
           voiceReplies=cmd.value;saveSetting('sonora-replies',String(voiceReplies));syncSettings();
@@ -5207,8 +5248,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return response;
       }
       async function initServerLibrary() {
+        if(navigator.onLine===false){cloudMessage('Sin Internet · tus canciones descargadas están disponibles.');return;}
         try {
-          const response = await fetch('/api/sonora/status', { cache: 'no-store' });
+          const response = await fetch('/api/sonora/status', { cache: 'no-store',signal:AbortSignal.timeout(3500) });
           if (!response.ok) throw new Error('no disponible');
           const config = await response.json();
           cloudConfig=config;
@@ -5423,6 +5465,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       cloudDownload.addEventListener('click',()=>cloudProvider.value==='r2'&&cloudConfig?.streamingEnabled?downloadSharedOffline():recoverCloudTracks());
       window.addEventListener('online',()=>{if(cloudToken)scheduleCloudSync(100);else if(storedCloudPassword())initServerLibrary();});
+      window.addEventListener('offline',()=>{cloudMessage('Sin Internet · modo local.');const t=tracks[activeIndex];if(t&&!t.remoteOnly&&audio.src&&!audio.src.startsWith('blob:')){const position=audio.currentTime,wasPlaying=!audio.paused;audio.src=localTrackSource(t);audio.load();audio.addEventListener('loadedmetadata',()=>{if(tracks[activeIndex]===t&&Number.isFinite(position))audio.currentTime=Math.min(position,audio.duration||position);},{once:true});if(wasPlaying)startPlayback(t);}});
       document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudToken)scheduleCloudSync(100);});
       setInterval(()=>{if(!document.hidden&&cloudToken){scheduleCloudSync(100);scheduleOfflineDownload(1500);}},30000);
       // One background task at a time; persist retry dates so reloads do not hammer providers.
