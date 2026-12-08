@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.3.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.3.1 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -426,6 +426,11 @@
       <label>Almacén <select id="cloud-provider"><option value="r2">Woodstock R2 privado</option><option value="legacy">Biblioteca anterior</option></select></label>
       <p id="cloud-usage" class="cloud-status" hidden></p>
       <div class="cloud-actions"><label><input type="checkbox" id="auto-identify" checked> Identificar canciones nuevas automáticamente en Internet</label><button type="button" id="identify-library">Identificar biblioteca existente</button></div>
+      <div class="cloud-actions" id="acoustid-link-panel">
+        <button type="button" id="acoustid-connect">Vincular cuenta de AcoustID</button>
+        <a id="acoustid-approval" target="_blank" rel="noopener noreferrer" hidden>Autorizar en AcoustID</a>
+      </div>
+      <p id="acoustid-status" role="status" aria-live="polite">Conecta la biblioteca privada para vincular tu cuenta.</p>
       <p id="identify-status" role="status" aria-live="polite">Reconocimiento por sonido cuando conectas la biblioteca privada: la huella se genera en el navegador. Solo se envían huella, duración y metadatos, nunca el audio para identificar.</p>
       <div class="cloud-actions">
         <input id="cloud-password" type="password" autocomplete="off" placeholder="Contraseña de biblioteca compartida" aria-label="Contraseña de biblioteca compartida">
@@ -4443,6 +4448,47 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       const cloudRemember = document.querySelector('#cloud-remember-password');
       const cloudForget = document.querySelector('#cloud-forget-password');
       const CLOUD_KEY = 'sonora-library-remembered-password-v1';
+      const acousticLinkButton=document.querySelector('#acoustid-connect');
+      const acousticApproval=document.querySelector('#acoustid-approval');
+      const acousticLinkStatus=document.querySelector('#acoustid-status');
+      let acousticLinkTimer=null,acousticLinkBusy=false,acousticLinkGeneration=0;
+      function resetAcousticLink(){
+        acousticLinkGeneration++;clearTimeout(acousticLinkTimer);
+        acousticApproval.hidden=true;acousticApproval.removeAttribute('href');
+        acousticLinkStatus.textContent='Conecta la biblioteca privada para vincular tu cuenta.';
+        acousticLinkButton.disabled=false;
+      }
+      async function refreshAcousticLink(start=false){
+        if(acousticLinkBusy)return;
+        if(!cloudToken){resetAcousticLink();showToast('Conecta primero la biblioteca privada.');return;}
+        if(!cloudConfig?.acousticLinkEnabled){acousticLinkStatus.textContent='Vinculación no disponible en el servidor.';return;}
+        clearTimeout(acousticLinkTimer);const generation=acousticLinkGeneration,token=cloudToken;
+        acousticLinkBusy=true;acousticLinkButton.disabled=true;
+        try{
+          const res=await cloudRequest('/api/sonora/acoustic/link',{method:start?'POST':'GET',signal:AbortSignal.timeout(25000)});
+          const data=await res.json();
+          if(generation!==acousticLinkGeneration||token!==cloudToken)return;
+          acousticApproval.hidden=true;acousticApproval.removeAttribute('href');
+          if(data.state==='approved'){
+            acousticLinkStatus.textContent='✓ Cuenta vinculada. Ya puedes identificar canciones por sonido.';
+            acousticLinkButton.textContent='Cuenta AcoustID vinculada';
+            return;
+          }
+          acousticLinkButton.textContent='Vincular cuenta de AcoustID';
+          if(data.state==='pending'){
+            const url=new URL(data.url);
+            if(url.origin!=='https://acoustid.org'||url.pathname!=='/link')throw Error('Enlace no válido');
+            acousticApproval.href=url.href;acousticApproval.hidden=false;
+            acousticLinkStatus.textContent='Código: '+data.code+' · Abre «Autorizar en AcoustID» y confirma. Esperando autorización.';
+            if(Date.parse(data.expires)>Date.now())acousticLinkTimer=setTimeout(()=>refreshAcousticLink(),4000);
+          }else acousticLinkStatus.textContent='Cuenta no vinculada ('+data.state+'). Pulsa Vincular cuenta de AcoustID.';
+        }catch{
+          if(generation===acousticLinkGeneration)acousticLinkStatus.textContent='No se pudo comprobar AcoustID. Pulsa Vincular para reintentar.';
+        }finally{
+          acousticLinkBusy=false;acousticLinkButton.disabled=false;
+        }
+      }
+      acousticLinkButton.addEventListener('click',()=>refreshAcousticLink(true));
       let cloudToken = '';
       const cloudProvider=document.querySelector('#cloud-provider'),cloudUsage=document.querySelector('#cloud-usage');
       let cloudConfig=null;
@@ -4521,7 +4567,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           else forgetStoredCloudPassword();
           cloudMessage('✓ Biblioteca conectada: ' + list.length +
             ' canciones compartidas.' + (cloudRemember.checked ? ' Contraseña recordada en este navegador.' : ''));
-          memoryCloudConnected=true;memoryDirty=true;syncMusicMemory(true);await refreshCloudUsage();
+          memoryCloudConnected=true;memoryDirty=true;syncMusicMemory(true);await refreshCloudUsage();refreshAcousticLink();
         } catch (error) {
           cloudToken = '';memoryCloudConnected=false;memoryOther=emptyMusicMemory();renderMusicMemory();
           cloudUpload.disabled = true;
@@ -4559,7 +4605,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
       });
       cloudForget.addEventListener('click', () => {
-        cloudToken = '';cloudUsage.hidden=true;memoryCloudConnected=false;memoryOther=emptyMusicMemory();clearTimeout(memorySyncTimer);renderMusicMemory();memorySyncMessage('Memoria local. Conecta la biblioteca para sincronizar.');
+        cloudToken = '';resetAcousticLink();cloudUsage.hidden=true;memoryCloudConnected=false;memoryOther=emptyMusicMemory();clearTimeout(memorySyncTimer);renderMusicMemory();memorySyncMessage('Memoria local. Conecta la biblioteca para sincronizar.');
         cloudPassword.value = '';
         cloudRemember.checked = false;
         forgetStoredCloudPassword();

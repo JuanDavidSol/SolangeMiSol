@@ -167,4 +167,37 @@ async function verify(){
   catch(e){health={verified:false};console.warn('[Woodstock R2] No se pudo verificar el inventario'+(e.upstream?' (HTTP '+e.upstream+')':'')+'.');}
   return health;
 }
-module.exports={enabled,quota,MAX_BYTES,handle,verify,health:()=>health,sign,parsePage,objectTrack,checkQuota,safeName,sanitizeMetadata};
+
+// Fixed, server-only object. Never exposed through audio/metadata routes.
+const LINK_OBJECT='private/acoustid-link.v1';
+function linkCipherKey(){
+  const token=process.env.SONORA_LIBRARY_TOKEN||'';
+  if(token.length<16||!secret)throw Error('Private store unavailable');
+  return crypto.createHash('sha256').update('woodstock-acoustid-v1\0'+secret+'\0'+token).digest();
+}
+function sealLink(record,key=linkCipherKey()){
+  const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+  cipher.setAAD(Buffer.from(LINK_OBJECT));
+  const body=Buffer.concat([cipher.update(JSON.stringify(record),'utf8'),cipher.final()]);
+  return Buffer.concat([iv,cipher.getAuthTag(),body]);
+}
+function openLink(body,key=linkCipherKey()){
+  if(body.length<29||body.length>4096)throw Error('Invalid credential record');
+  const cipher=crypto.createDecipheriv('aes-256-gcm',key,body.subarray(0,12));
+  cipher.setAAD(Buffer.from(LINK_OBJECT));cipher.setAuthTag(body.subarray(12,28));
+  return JSON.parse(Buffer.concat([cipher.update(body.subarray(28)),cipher.final()]).toString('utf8'));
+}
+async function readAcoustidLink(){
+  try{const res=await r2('GET',LINK_OBJECT);if(Number(res.headers.get('content-length'))>4096){await res.body?.cancel();throw Error('Invalid credential record');}return openLink(Buffer.from(await res.arrayBuffer()));}
+  catch(e){if(e.upstream===404)return null;throw e;}
+}
+async function writeAcoustidLink(record){
+  const payload=sealLink(record);
+  return serialize(async()=>{
+    const all=await inventory();
+    if(!checkQuota(all.filter(o=>o.key!==LINK_OBJECT),payload.length))throw Error('Private storage full');
+    const res=await r2('PUT',LINK_OBJECT,{},payload,{'content-type':'application/octet-stream'});await res.body?.cancel();
+  });
+}
+
+module.exports={readAcoustidLink,writeAcoustidLink,sealLink,openLink,enabled,quota,MAX_BYTES,handle,verify,health:()=>health,sign,parsePage,objectTrack,checkQuota,safeName,sanitizeMetadata};
