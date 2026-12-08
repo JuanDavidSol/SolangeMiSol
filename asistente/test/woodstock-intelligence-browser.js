@@ -21,7 +21,7 @@ const server=http.createServer((req,res)=>{
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const page=await browser.newPage();const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- let calls=0;
+ let calls=0,plans=0,reviews=0;
  await page.route('**/*',route=>{
   const url=route.request().url();
   if(url.startsWith(origin))return route.continue();
@@ -29,6 +29,13 @@ const server=http.createServer((req,res)=>{
     const body=route.request().postDataJSON(),prompt=body.contents.at(-1).parts[0].text;
     const offered=body.tools?.[0]?.functionDeclarations||[];
     calls++;
+    if(!offered.length){
+      const system=body.systemInstruction.parts[0].text;let value;
+      if(system.startsWith('Eres el planificador')){plans++;const bad=prompt.includes('Activa normalización; me gustaría');value={steps:bad?[{clause:0,name:'player_studio_switch',args:{feature:'normalize',enabled:true}},{clause:1,name:'player_number',args:{action:'volume-set',value:6}}]:[{clause:0,name:'player_number',args:{action:'crossfade',value:5}}]};}
+      else if(system.startsWith('Revisa de manera independiente')){reviews++;value={approved:true};}
+      else throw Error('Unexpected JSON model request');
+      return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({candidates:[{content:{role:'model',parts:[{text:JSON.stringify(value)}]},finishReason:'STOP'}]})});
+    }
     assert(offered.some(d=>d.name==='player_studio_query'));
     let parts=[{functionCall:{name:'player_studio_query',args:{scope:'studio'}}}];
     if(prompt.includes(';'))parts=[{functionCall:{name:'player_studio_switch',args:{feature:'normalize',enabled:true}}},{functionCall:{name:'player_studio_switch',args:{feature:'gapless',enabled:true}}}];
@@ -63,8 +70,12 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.evaluate(()=>localStorage.getItem('sonora-crossfade')),'6');
  assert.equal(await page.locator('#volume').inputValue(),originalVolume);
  assert.equal(await page.locator('#set-crossfade').inputValue(),'6');
- await send('Activa normalización; me gustaría un fundido de 6 segundos','No cambié los ajustes: el fundido');
+ await send('Activa normalización; me gustaría un fundido de 6 segundos','No cambié los ajustes: no pude validar');
  assert.equal(await page.locator('#volume').inputValue(),originalVolume);
+ await send('Me gustaría un fundido de cinco segundos','Gemini y validación local');
+ assert.equal(await page.locator('#set-crossfade').inputValue(),'5');
+ assert.equal(await page.locator('#volume').inputValue(),originalVolume);
+ await send('Configura el fundido a 6 segundos','Verifiqué 1 ajuste');
  await send('Configura el fundido a 15 segundos','No cambié el fundido');
  assert.equal(await page.locator('#set-crossfade').inputValue(),'6');
  await send('Desactiva Smart Mix','Smart Mix desactivado');
@@ -75,7 +86,7 @@ const server=http.createServer((req,res)=>{
  assert.match(await page.locator('#studio-coverage').textContent(),/2 de 2 archivos/);
  await send('Prepara una sesión DJ de fiesta con dos canciones','Preparé 2 canciones');
  assert.equal(await page.locator('#ai-dj-output li').count(),2);
- assert(calls>=3);
+ assert(calls>=3);assert(plans>=3);assert(reviews>=1);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
