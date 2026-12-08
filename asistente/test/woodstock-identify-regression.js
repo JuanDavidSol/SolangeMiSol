@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {hints,selectRecording,compact,identify}=require('../server/woodstock-identify');
+const {hints,selectRecording,compact,identify,catalogCandidates}=require('../server/woodstock-identify');
 const id='12345678-1234-1234-1234-123456789012',release='22345678-1234-1234-1234-123456789012',work='32345678-1234-1234-1234-123456789012';
 const recording={id,title:'Example Song',length:200000,'artist-credit':[{name:'Example Artist'}],releases:[{id:release,title:'Example Album',date:'2020-01-01',status:'Official'}],tags:[{name:'pop',count:3}]};
 const q=hints({name:'Example Artist - Example Song.mp3',duration:'200'});
@@ -33,3 +33,16 @@ global.fetch=async url=>{
  assert.equal(calls,4);
  console.log('Woodstock metadata identification checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+const catalogRows=[
+ {kind:'song',trackId:1,trackName:'I Wanna Be Yours',artistName:'Arctic Monkeys',collectionName:'AM',trackTimeMillis:183000,primaryGenreName:'Alternative'},
+ {kind:'song',trackId:2,trackName:'I Wanna Be Yours',artistName:'Arctic Monkeys',collectionName:'AM Deluxe',trackTimeMillis:183000},
+ {kind:'song',trackId:3,trackName:'I Wanna Be Yours',artistName:'Another Artist',collectionName:'Other',trackTimeMillis:220000}
+];
+const titleOnly=hints({name:'I Wanna Be Yours.mp3',duration:183});
+assert.equal(catalogCandidates(catalogRows,titleOnly).length,1);
+assert.equal(catalogCandidates(catalogRows,titleOnly)[0].artist,'Arctic Monkeys');
+assert.equal(catalogCandidates(catalogRows,titleOnly)[0].album,'');
+assert.equal(catalogCandidates(catalogRows,{...titleOnly,duration:0}).length,2);
+assert.equal(catalogCandidates(catalogRows,{...titleOnly,artist:'Wrong'}).length,0);
+console.log('Woodstock title-only fallback checks passed');
