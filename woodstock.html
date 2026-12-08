@@ -1802,7 +1802,7 @@
         if(calls.length===1&&calls[0].name==='player_memory_rank')return {intent:'memory-rank',call:calls[0]};
         if(calls.length===1&&calls[0].name==='player_query_tracks')return {intent:'query-tracks',call:calls[0]};
         if(calls.length===1&&calls[0].name==='player_collection_action')return {intent:'collection-action',call:calls[0]};
-        if(calls.length>=2&&calls.length<=6&&calls.every(c=>c.name!=='route_player'))return {intent:'sequence',calls};
+        if(calls.length>=2&&calls.length<=6&&calls.every(c=>c.name!=='route_player')&&new Set(calls.map(c=>c.name+JSON.stringify(c.args||{}))).size===calls.length)return {intent:'sequence',calls};
         if(calls.length===0&&typeof result?.text==='string'&&result.text.trim())return {intent:'general',text:result.text.trim().slice(0,10000)};
         throw new Error('Gemini no devolvió una intención válida.');
       }
