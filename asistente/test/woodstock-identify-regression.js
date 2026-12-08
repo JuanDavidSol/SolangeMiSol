@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {hints,selectRecording,compact,identify,catalogCandidates,enrichKnown,validArtwork}=require('../server/woodstock-identify');
+const {hints,selectRecording,compact,identify,catalogCandidates,enrichKnown,validArtwork,creditTitle,structuredCredits,directWorkCredits}=require('../server/woodstock-identify');
 const id='12345678-1234-1234-1234-123456789012',release='22345678-1234-1234-1234-123456789012',work='32345678-1234-1234-1234-123456789012';
 const recording={id,title:'Example Song',length:200000,'artist-credit':[{name:'Example Artist'}],releases:[{id:release,title:'Example Album',date:'2020-01-01',status:'Official'}],tags:[{name:'pop',count:3}]};
 const q=hints({name:'Example Artist - Example Song.mp3',duration:'200'});
@@ -49,6 +49,19 @@ global.fetch=async url=>{
  assert.equal(enriched.metadata.lyricsId,12);
  assert.equal(enriched.metadata.lyrics,undefined);
  assert.ok(enriched.metadata.catalogArtwork);
+ assert.equal(creditTitle('Young & Beautiful'),creditTitle('Young and Beautiful'));
+ assert.equal(creditTitle('Young and Beautiful (original version)'),creditTitle('Young and Beautiful'));
+ assert.notEqual(creditTitle('Young and Beautiful (remix)'),creditTitle('Young and Beautiful'));
+ assert.equal(enriched.metadata.credits[0].role,'composer');
+ assert.equal(enriched.metadata.credits[0].source,'https://musicbrainz.org/work/'+work);
+ global.fetch=async url=>{
+   if(url.includes('/work/?'))return Response.json({works:[{id:work,title:'Young and Beautiful'}]});
+   return Response.json({id:work,title:'Young and Beautiful',relations:[{type:'performance',recording:{id}},{type:'writer',artist:{name:'Lana Del Rey'}},{type:'writer',artist:{name:'Rick Nowels'}}]});
+ };
+ const credits=await directWorkCredits({title:'Young & Beautiful'},[id]);
+ assert.deepEqual(credits.map(x=>x.name),['Lana Del Rey','Rick Nowels']);
+ assert.equal(await directWorkCredits({title:'Young & Beautiful'},[id],'Invented Writer'),null);
+ assert.equal(await directWorkCredits({title:'Young & Beautiful'},[release]),null);
  console.log('Woodstock metadata identification and incomplete acoustic identity enrichment checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
