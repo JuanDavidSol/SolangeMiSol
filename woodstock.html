@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 4.8 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 4.9 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -483,14 +483,17 @@
     <section class="library" aria-labelledby="music-memory-title">
       <details id="music-memory-panel">
         <summary id="music-memory-title" style="cursor:pointer;font-weight:700">✦ Mi memoria musical</summary>
-        <p class="settings-note">Woodstock aprende de las canciones que reproduces y de los gustos musicales que tú le pides recordar. Se guarda en este navegador, separado del chat.</p>
+        <p class="settings-note">Woodstock aprende de las canciones que reproduces y de los gustos musicales que tú le pides recordar. Se conserva en WoodstockMemory (Supabase) al conectar con la contraseña de tu biblioteca. También se guarda una copia local, separada del chat y de los archivos de música.</p>
         <p id="memory-stats" aria-live="polite"></p>
         <div class="chat-actions"><div><button type="button" data-memory-request="qué he escuchado recientemente">Escuchadas recientemente</button> <button type="button" data-memory-request="qué canciones escucho más">Más escuchadas</button> <button type="button" data-memory-request="qué recuerdas de mis gustos musicales">Mis gustos</button> <button type="button" data-memory-request="pon algo que me guste">Según mis gustos</button></div></div>
         <p id="memory-preferences" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
         <label class="switch"><input id="memory-enabled" type="checkbox" checked> Guardar mi memoria musical</label>
         <label class="switch"><input id="memory-share" type="checkbox" checked> Usar mi resumen musical cuando pida música a Gemini</label>
         <p class="settings-note">Si está activado y usas Gemini, Google recibe un resumen limitado de títulos, artistas, reproducciones y gustos musicales que pediste recordar. No se comparten archivos ni claves como parte de esta memoria. Puedes desactivarlo o borrarlo.</p>
-        <button type="button" id="memory-clear">Borrar memoria musical</button>
+        <p id="memory-sync-status" class="settings-note" role="status">Memoria local. Conecta tu biblioteca para sincronizar con WoodstockMemory.</p>
+        <button type="button" id="memory-sync-now">Sincronizar ahora</button>
+        <button type="button" id="memory-clear">Borrar memoria de este dispositivo</button>
+        <button type="button" id="memory-clear-cloud">Borrar memoria compartida</button>
       </details>
     </section>
 
@@ -720,14 +723,16 @@
         musicMemory.recent=musicMemory.recent.slice(0,60);
         musicMemory.preferences=musicMemory.preferences.slice(0,24);
         saveSetting(MUSIC_MEMORY_KEY,JSON.stringify(musicMemory));
+        if(typeof notifyMemoryChanged==="function")notifyMemoryChanged();
         renderMusicMemory();
       }
       function renderMusicMemory(){
         const stats=document.querySelector('#memory-stats'),prefs=document.querySelector('#memory-preferences');
         if(!stats||!prefs)return;
-        const rows=Object.values(musicMemory.tracks);
-        stats.textContent=musicMemoryEnabled?rows.reduce((n,r)=>n+r.plays,0)+' reproducciones iniciadas · '+rows.length+' canciones recordadas · '+musicMemory.preferences.length+' gustos guardados':'Memoria en pausa. No se registran nuevas reproducciones.';
-        prefs.textContent=musicMemory.preferences.length?'Gustos guardados:\n'+musicMemory.preferences.map(p=>'• '+p).join('\n'):'Puedes decir: «recuerda que me gusta escuchar jazz» o «recuerda que prefiero la música tranquila».';
+        const view=typeof memoryOther!=="undefined"?combinedMusicMemory():musicMemory;
+        const rows=Object.values(view.tracks);
+        stats.textContent=musicMemoryEnabled?rows.reduce((n,r)=>n+r.plays,0)+' reproducciones iniciadas · '+rows.length+' canciones recordadas · '+view.preferences.length+' gustos guardados':'Memoria en pausa. No se registran nuevas reproducciones.';
+        prefs.textContent=view.preferences.length?'Gustos guardados:\n'+view.preferences.map(p=>'• '+p).join('\n'):'Puedes decir: «recuerda que me gusta escuchar jazz» o «recuerda que prefiero la música tranquila».';
         document.querySelector('#memory-enabled').checked=musicMemoryEnabled;
         document.querySelector('#memory-share').checked=musicMemoryShare;
         document.querySelector('#memory-share').disabled=!musicMemoryEnabled;
@@ -746,14 +751,15 @@
         if(row){row.finished=(row.finished||0)+1;saveMusicMemory();}
       }
       function musicMemorySummary(){
-        const rows=Object.values(musicMemory.tracks).sort((a,b)=>b.plays-a.plays||b.last-a.last);
+        const view=typeof memoryOther!=="undefined"?combinedMusicMemory():musicMemory;
+        const rows=Object.values(view.tracks).sort((a,b)=>b.plays-a.plays||b.last-a.last);
         const artists=new Map(),genres=new Map();
         for(const row of rows){
           if(row.artist)artists.set(row.artist,(artists.get(row.artist)||0)+row.plays);
           if(row.genre)genres.set(row.genre,(genres.get(row.genre)||0)+row.plays);
         }
         const rank=counts=>[...counts].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([name,plays])=>({name,plays}));
-        return {preferences:musicMemory.preferences.slice(0,12),mostPlayed:rows.slice(0,8).map(({title,artist,plays})=>({title,artist,plays})),recent:musicMemory.recent.slice(0,8).map(({title,artist})=>({title,artist})),artists:rank(artists),genres:rank(genres)};
+        return {preferences:view.preferences.slice(0,12),mostPlayed:rows.slice(0,8).map(({title,artist,plays})=>({title,artist,plays})),recent:view.recent.slice(0,8).map(({title,artist})=>({title,artist})),artists:rank(artists),genres:rank(genres)};
       }
       function musicMemoryForAI(){return musicMemoryEnabled&&musicMemoryShare?musicMemorySummary():undefined;}
       function parseMusicMemoryCommand(raw){
@@ -770,7 +776,7 @@
       }
       function memoryLabel(row){return (row.artist?row.artist+' – ':'')+row.title;}
       async function executeMusicMemory(cmd){
-        if(cmd.type==='memory-clear-help'){document.querySelector('#music-memory-panel').open=true;return 'Puedes borrar tu memoria musical desde Mi memoria musical, con el botón Borrar memoria musical. No se borrará tu música.';}
+        if(cmd.type==='memory-clear-help'){document.querySelector('#music-memory-panel').open=true;return 'Puedes borrar tu memoria musical desde Mi memoria musical, con el botón Borrar memoria de este dispositivo o Borrar memoria compartida. No se borrará tu música.';}
         if(!musicMemoryEnabled)return 'Tu memoria musical está en pausa. Puedes activarla en Mi memoria musical.';
         const summary=musicMemorySummary();
         if(cmd.type==='memory-remember'){
@@ -794,12 +800,13 @@
         if(cmd.type==='memory-top')return summary.mostPlayed.length?'Tus canciones más reproducidas: '+summary.mostPlayed.map((r,i)=>(i+1)+'. '+memoryLabel(r)+' ('+r.plays+')').join('; ')+'.':'Todavía no hay reproducciones guardadas.';
         if(cmd.type==='memory-recent')return summary.recent.length?'Escuchaste recientemente: '+summary.recent.map(memoryLabel).join('; ')+'.':'Todavía no hay reproducciones guardadas.';
         if(cmd.type==='memory-play'||cmd.type==='memory-last'){
-          const rows=cmd.type==='memory-last'?musicMemory.recent:Object.entries(musicMemory.tracks).sort((a,b)=>b[1].plays-a[1].plays||b[1].last-a[1].last).map(([key,row])=>({...row,key}));
+          const view=typeof memoryOther!=='undefined'?combinedMusicMemory():musicMemory;
+          const rows=cmd.type==='memory-last'?view.recent:Object.entries(view.tracks).sort((a,b)=>b[1].plays-a[1].plays||b[1].last-a[1].last).map(([key,row])=>({...row,key}));
           const available=rows.map(row=>tracks.findIndex(t=>memoryTrackKey(t)===row.key)).filter(i=>i>=0);
           if(cmd.type==='memory-last'&&available.length)return await playTrack(available[0])?'Reproduciendo '+labelOf(tracks[activeIndex])+'.':'Seleccioné tu última canción, pero no pude reproducirla.';
           if(cmd.type==='memory-play'){
-            const terms=musicMemory.preferences.filter(p=>!/^no /i.test(p)).map(p=>normalizeVoiceText(p).replace(/^(?:me gusta(?:n)?|me encanta(?:n)?|prefiero)\s+(?:escuchar\s+)?(?:la musica\s+)?/,'')).filter(Boolean);
-            const avoided=musicMemory.preferences.filter(p=>/^no /i.test(p)).map(p=>normalizeVoiceText(p).replace(/^no me (?:gusta(?:n)?|encanta(?:n)?)\s+(?:escuchar\s+)?(?:la musica\s+)?/,'')).filter(Boolean);
+            const terms=view.preferences.filter(p=>!/^no /i.test(p)).map(p=>normalizeVoiceText(p).replace(/^(?:me gusta(?:n)?|me encanta(?:n)?|prefiero)\s+(?:escuchar\s+)?(?:la musica\s+)?/,'')).filter(Boolean);
+            const avoided=view.preferences.filter(p=>/^no /i.test(p)).map(p=>normalizeVoiceText(p).replace(/^no me (?:gusta(?:n)?|encanta(?:n)?)\s+(?:escuchar\s+)?(?:la musica\s+)?/,'')).filter(Boolean);
             const good=index=>!avoided.some(w=>searchText(tracks[index]).includes(w));
             const liked=tracks.map((t,index)=>({t,index})).filter(({t,index})=>good(index)&&(t.favorite||terms.some(w=>searchText(t).includes(w)))).map(x=>x.index);
             const choices=[...new Set([...liked,...available.filter(good)])];
@@ -809,15 +816,13 @@
         }
         return null;
       }
-      document.querySelector('#memory-enabled').addEventListener('change',e=>{musicMemoryEnabled=e.target.checked;saveSetting('woodstock-memory-enabled',String(musicMemoryEnabled));renderMusicMemory();});
+      document.querySelector('#memory-enabled').addEventListener('change',e=>{musicMemoryEnabled=e.target.checked;saveSetting('woodstock-memory-enabled',String(musicMemoryEnabled));renderMusicMemory();if(musicMemoryEnabled)scheduleMemorySync();});
       document.querySelector('#memory-share').addEventListener('change',e=>{musicMemoryShare=e.target.checked;saveSetting('woodstock-memory-share',String(musicMemoryShare));renderMusicMemory();});
       document.querySelector('#memory-clear').addEventListener('click',()=>{
-        if(!confirm('¿Borrar todas las reproducciones y preferencias de la memoria musical? Tu biblioteca, favoritas, listas y chat se conservarán.'))return;
+        if(!confirm('¿Borrar las reproducciones y preferencias de este dispositivo? Se sincronizará el borrado de este dispositivo si estás conectado. La memoria de otros dispositivos y tu biblioteca se conservarán.'))return;
         musicMemory=emptyMusicMemory();memoryCounted=!audio.paused;saveMusicMemory();showToast('Memoria musical borrada.');
       });
       document.querySelectorAll('[data-memory-request]').forEach(button=>button.addEventListener('click',()=>dispatchRequest(button.dataset.memoryRequest)));
-      renderMusicMemory();
-
       // Higher optional gain on desktop, while retaining the mobile limit.
       const desktopVolume = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
       const MAX_VOLUME = desktopVolume ? 1.5 : 1.25;
@@ -3380,6 +3385,115 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       dropZone.addEventListener('drop', event => { event.preventDefault(); dropZone.classList.remove('dragging'); addFiles(event.dataTransfer.files); });
       window.addEventListener('beforeunload', () => tracks.forEach(track => URL.revokeObjectURL(track.url)));
 
+      // Sync uses the already authenticated library session, but a separate database.
+      const MEMORY_DEVICE_KEY='woodstock-memory-device-v1';
+      const MEMORY_GENERATION_KEY='woodstock-memory-generation-v1';
+      const MEMORY_REVISION_KEY='woodstock-memory-revision-v1';
+      let memoryDevice=readSetting(MEMORY_DEVICE_KEY)||crypto.randomUUID();
+      saveSetting(MEMORY_DEVICE_KEY,memoryDevice);
+      let memoryGeneration=readSetting(MEMORY_GENERATION_KEY)||'initial';
+      let memoryKnownGeneration=Boolean(readSetting(MEMORY_GENERATION_KEY));
+      let memoryRevision=Number(readSetting(MEMORY_REVISION_KEY))||0;
+      let memoryOther=emptyMusicMemory();
+      let memoryCloudConnected=false,memorySyncBusy=false,memorySyncTimer=0,memoryDirty=true;
+      function combinedMusicMemory(){
+        const result=emptyMusicMemory();
+        for(const source of [musicMemory,memoryOther]){
+          for(const [key,row] of Object.entries(source.tracks)){
+            const old=result.tracks[key];
+            result.tracks[key]=old?{...(row.last>=old.last?row:old),plays:old.plays+row.plays,finished:(old.finished||0)+(row.finished||0),last:Math.max(old.last,row.last)}:row;
+          }
+          result.recent.push(...source.recent);
+          result.preferences.push(...source.preferences);
+        }
+        result.recent.sort((a,b)=>b.at-a.at);
+        result.recent=result.recent.slice(0,60);
+        result.preferences=[...new Set(result.preferences)].slice(0,24);
+        return result;
+      }
+      function memorySyncMessage(message){
+        const el=document.querySelector('#memory-sync-status');if(el)el.textContent=message;
+      }
+      function saveLocalMemoryOnly(){
+        saveSetting(MUSIC_MEMORY_KEY,JSON.stringify(musicMemory));
+        saveSetting(MEMORY_GENERATION_KEY,memoryGeneration);
+        saveSetting(MEMORY_REVISION_KEY,String(memoryRevision));
+      }
+      function scheduleMemorySync(){
+        if(!memoryCloudConnected||!musicMemoryEnabled)return;
+        clearTimeout(memorySyncTimer);
+        memorySyncTimer=setTimeout(()=>syncMusicMemory(),4000);
+      }
+      function notifyMemoryChanged(){
+        memoryRevision++;
+        saveSetting(MEMORY_REVISION_KEY,String(memoryRevision));
+        memoryDirty=true;
+        if(memoryCloudConnected)memorySyncMessage('Cambios locales pendientes de sincronizar…');
+        scheduleMemorySync();
+      }
+      function applyMemoryRemote(data,requestRevision){
+        if(!data||typeof data.generation!=='string'||!data.other)return false;
+        if(data.generation!==memoryGeneration){
+          if(memoryKnownGeneration){
+            musicMemory=emptyMusicMemory();memoryRevision=0;memoryCounted=!audio.paused;
+            memoryDirty=false;
+          }
+          memoryGeneration=data.generation;
+        }
+        memoryKnownGeneration=true;
+        if(data.own&&Number.isSafeInteger(data.own.revision)&&data.own.revision>memoryRevision){
+          musicMemory=data.own.memory||emptyMusicMemory();memoryRevision=data.own.revision;
+          memoryDirty=false;
+        }
+        if(data.own?.revision===memoryRevision&&(requestRevision===undefined||requestRevision===memoryRevision)){
+          musicMemory=data.own.memory||musicMemory;memoryDirty=false;
+        }
+        memoryOther=data.other;
+        saveLocalMemoryOnly();renderMusicMemory();
+        return true;
+      }
+      async function syncMusicMemory(force=false){
+        if(!memoryCloudConnected){if(force)memorySyncMessage('Conecta tu biblioteca con su contraseña para sincronizar WoodstockMemory.');return;}
+        if(!musicMemoryEnabled||memorySyncBusy)return;
+        memorySyncBusy=true;clearTimeout(memorySyncTimer);
+        const endpoint='/api/sonora/memory?device='+encodeURIComponent(memoryDevice);
+        try{
+          const first=await (await cloudRequest(endpoint)).json();
+          if(!memoryCloudConnected)return;
+          const oldGeneration=memoryGeneration;
+          if(!applyMemoryRemote(first))throw new Error('Respuesta de memoria inválida.');
+          if(memoryDirty||force&&oldGeneration===memoryGeneration&&!first.own){
+            const revision=memoryRevision,body=JSON.stringify({action:'sync',generation:memoryGeneration,revision,memory:musicMemory});
+            const data=await (await cloudRequest(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body})).json();
+            if(!memoryCloudConnected)return;
+            if(!applyMemoryRemote(data,revision))throw new Error('Respuesta de memoria inválida.');
+          }
+          memorySyncMessage('✓ Memoria sincronizada con WoodstockMemory. Se conserva entre dispositivos.');
+        }catch(error){memorySyncMessage('Sin conexión con WoodstockMemory. Tus recuerdos locales se conservan; reintentaremos automáticamente.');}
+        finally{memorySyncBusy=false;if(memoryDirty&&memoryCloudConnected){clearTimeout(memorySyncTimer);memorySyncTimer=setTimeout(()=>syncMusicMemory(),15000);}}
+      }
+      async function clearSharedMusicMemory(){
+        if(!memoryCloudConnected){memorySyncMessage('Conecta la biblioteca compartida para borrar también la memoria de la nube.');return;}
+        if(memorySyncBusy){memorySyncMessage('Espera a que termine la sincronización y vuelve a intentar.');return;}
+        if(!confirm('¿Borrar la memoria musical en todos los dispositivos? Tus canciones, listas y chat no se borrarán.'))return;
+        memorySyncBusy=true;clearTimeout(memorySyncTimer);
+        try{
+          const endpoint='/api/sonora/memory?device='+encodeURIComponent(memoryDevice);
+          const data=await (await cloudRequest(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'clear',generation:memoryGeneration})})).json();
+          if(!data.reset)throw new Error('No se confirmó el borrado.');
+          applyMemoryRemote(data);
+          memoryDirty=false;
+          memorySyncMessage('Memoria compartida borrada. Los otros dispositivos se actualizarán al conectar.');
+        }catch(error){memorySyncMessage('No se pudo confirmar el borrado en la nube. Vuelve a intentarlo.');}
+        finally{memorySyncBusy=false;}
+      }
+      document.querySelector('#memory-sync-now').addEventListener('click',()=>syncMusicMemory(true));
+      document.querySelector('#memory-clear-cloud').addEventListener('click',clearSharedMusicMemory);
+      window.addEventListener('online',()=>syncMusicMemory());
+      document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncMusicMemory();});
+      setInterval(()=>syncMusicMemory(),30000);
+      renderMusicMemory();
+
       /* Biblioteca remota OPCIONAL: contraseña en memoria; ninguna canción se sube al seleccionarla. */
       const cloudPassword = document.querySelector('#cloud-password');
       const cloudStatus = document.querySelector('#cloud-status');
@@ -3458,8 +3572,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           else forgetStoredCloudPassword();
           cloudMessage('✓ Biblioteca conectada: ' + list.length +
             ' canciones compartidas.' + (cloudRemember.checked ? ' Contraseña recordada en este navegador.' : ''));
+          memoryCloudConnected=true;memoryDirty=true;syncMusicMemory(true);
         } catch (error) {
-          cloudToken = '';
+          cloudToken = '';memoryCloudConnected=false;memoryOther=emptyMusicMemory();renderMusicMemory();
           cloudUpload.disabled = true;
           cloudDownload.disabled = true;
           if (automatic) {
@@ -3490,7 +3605,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
       });
       cloudForget.addEventListener('click', () => {
-        cloudToken = '';
+        cloudToken = '';memoryCloudConnected=false;memoryOther=emptyMusicMemory();clearTimeout(memorySyncTimer);renderMusicMemory();memorySyncMessage('Memoria local. Conecta la biblioteca para sincronizar.');
         cloudPassword.value = '';
         cloudRemember.checked = false;
         forgetStoredCloudPassword();
