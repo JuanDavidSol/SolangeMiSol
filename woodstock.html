@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 7.1.1 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 7.2.0 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -2036,7 +2036,7 @@
         if(strings.has(a)&&typeof v==='string'&&v.trim()&&v.length<=120)return {type:a,value:v.trim()};
         if(a==='repeat'&&['off','all','one'].includes(v))return {type:a,value:v};
         if(['shuffle','favorite','silence','replies'].includes(a)&&typeof v==='boolean')return {type:a,value:v};
-        if(a==='volume-set'&&Number.isFinite(v)&&v>=0&&v<=100)return {type:a,value:v/100};
+        if(a==='volume-set'&&Number.isFinite(v)&&v>=0&&v<=150)return {type:a,value:v/100};
         if(a==='volume-step'&&Number.isFinite(v)&&Math.abs(v)<=100)return {type:a,value:v/100};
         if(a==='seek-delta'&&Number.isFinite(v)&&Math.abs(v)<=86400)return {type:a,value:v};
         if(a==='seek-absolute'&&Number.isFinite(v)&&v>=0&&v<=86400)return {type:a,value:v};
@@ -2389,6 +2389,91 @@
         const equal=(a,b)=>typeof a==='number'&&typeof b==='number'?Math.abs(a-b)<.00001:a===b;
         return Object.hasOwn(after,expected.target)&&equal(after[expected.target],expected.value)&&Object.keys(before).every(k=>k===expected.target||equal(before[k],after[k]));
       }
+      // Universal Cognitive Engine: bounded cross-domain plans, real track identities and effects.
+      function universalTransportIntent(message,normalize,numberize=s=>s){
+        const t=normalize(message);
+        if(/^(?:no|nunca|como|que|cual|dime|explica|si|imagina|supongamos)\b/.test(t))return null;
+        const m=t.match(/^(?:(?:pon(?:me)?|reproduce|escucha|vuelve a|regresa a|pasa a|ve a) )?(?:(?:la |el )?(?:(?:cancion|pista|tema) )?(anterior|siguiente|actual)|(?:esta cancion|este tema|esta pista|la cancion que escuchamos antes de esta))(?: (?:pero )?(?:desde|a partir de|en) (?:la |el )?(mitad|principio|inicio|comienzo|(?:\d+|[a-z]+) (?:por ciento|porciento|segundos?|minutos?)))$/);
+        if(!m)return null;
+        const direction=m[1]||(/cancion que escuchamos antes/.test(t)?'anterior':'actual'),position=m[2];
+        let mode='fraction',value=position==='mitad'?.5:0;
+        if(!/^(?:mitad|principio|inicio|comienzo)$/.test(position)){
+          const n=numberize(position).match(/^(\d+) (por ciento|porciento|segundos?|minutos?)$/);
+          if(!n)return null;
+          if(n[2].startsWith('por')){value=+n[1]/100;if(value<0||value>=1)return {type:'universal-invalid',reason:'La posición porcentual debe estar entre 0 y 99.'};}
+          else{mode='seconds';value=+n[1]*(n[2].startsWith('min')?60:1);if(value>86400)return {type:'universal-invalid',reason:'La posición solicitada es demasiado grande.'};}
+        }
+        return {type:'universal-position',direction:({anterior:'previous',siguiente:'next',actual:'current'})[direction],mode,value};
+      }
+      function universalGoalIntent(message,normalize,numberize=s=>s){
+        const t=normalize(message);
+        if(/^(?:no|nunca|como|que|cual|dime|explica|si|imagina|supongamos)\b/.test(t)||/\b(?:no reproduzcas|no pongas|sin tocar|sin modificar|sin cambiar)\b/.test(t))return null;
+        // Strictly consume the whole request; never discard unrecognized filters.
+        const artist=t.match(/^(?:pon(?:me)?|reproduce|escucha) (?:las |algunas )?(?:canciones|temas|musica) de (.+?) que no (?:haya|he) escuchado (hoy|esta semana)(?: (?:empezando|ordenadas) por las mas (tranquilas|energeticas))?$/);
+        if(artist&&artist[1].length<=120)return {type:'universal-library',operation:'play',artist:artist[1],window:artist[2]==='hoy'?'today':'week',energy:artist[3]==='tranquilas'?'low':artist[3]==='energeticas'?'high':'any',limit:30};
+        const liked=t.match(/^(?:pon(?:me)?|reproduce|escucha) (?:algo|musica|canciones) que me guste(?:n)? (?:pero )?que no (?:haya|he) escuchado (hoy|esta semana)$/);
+        if(liked)return {type:'universal-library',operation:'play',affinity:true,window:liked[1]==='hoy'?'today':'week',energy:'any',limit:30};
+        const energy=t.match(/^(?:(?:pon(?:me)?|reproduce|escucha|quiero) )?(?:musica|canciones) (alegre|energetica|energeticas|tranquila|tranquilas) (?:pero )?sin repetir artistas$/);
+        if(energy&&(/^(?:pon|ponme|reproduce|escucha)\b/.test(t)||/^(?:quiero|quisiera|me gustar[ií]a|necesito)\b/i.test(String(message).trim())))return {type:'universal-library',operation:'play',energy:/tranquila/.test(energy[1])?'low':'high',uniqueArtists:true,limit:30};
+        const list=t.match(/^(?:crea|arma|prepara) (?:una )?(?:lista|playlist)(?: de reproduccion)? de (\d+|[a-z]+) (hora|horas|minuto|minutos) con mis artistas favoritos$/);
+        if(list){const maxTotalSeconds=Number(numberize(list[1]))*(list[2].startsWith('hora')?3600:60);if(!Number.isFinite(maxTotalSeconds)||maxTotalSeconds<=0||maxTotalSeconds>86400)return {type:'universal-invalid',reason:'Duración de lista fuera del rango permitido.'};return {type:'universal-library',operation:'playlist',favoriteArtists:true,maxTotalSeconds,name:'Favoritos '+Math.round(maxTotalSeconds/60)+' min',energy:'any',limit:100};}
+        return null;
+      }
+      function universalHistoryCutoff(window,now){
+        const d=new Date(now);d.setHours(0,0,0,0);
+        if(window==='week')d.setDate(d.getDate()-(d.getDay()+6)%7);
+        return d.getTime();
+      }
+      function universalLibrarySelection(library,memory,goal,normalize,keyFor,artistMatch,favoriteArtists,features,now,canPlay){
+        const cutoff=goal.window?universalHistoryCutoff(goal.window,now):null;
+        const preferences=Array.isArray(favoriteArtists)?favoriteArtists:[];
+        const rows=[];
+        for(const track of library){
+          if(!track?.id||!canPlay(track))continue;
+          const entry=memory?.tracks?.[keyFor(track)],last=Number(entry?.last)||0;
+          if(cutoff!==null&&last>=cutoff)continue;
+          if(goal.artist&&!artistMatch(track,goal.artist,normalize))continue;
+          if(goal.favoriteArtists&&!preferences.some(a=>artistMatch(track,a,normalize)))continue;
+          const e=features(track).energy;
+          if(goal.energy&&goal.energy!=='any'&&(!Number.isFinite(e)||e<0||e>100))continue;
+          if(goal.energy==='low'&&goal.uniqueArtists&&e>45||goal.energy==='high'&&goal.uniqueArtists&&e<55)continue;
+          const artist=normalize(track.artist||'');
+          if(goal.uniqueArtists&&(!artist||/^(?:unknown|unknown artist|desconocido|sin artista|various artists|varios artistas)$/.test(artist)))continue;
+          const affinity=(track.favorite?3:0)+(preferences.some(a=>artistMatch(track,a,normalize))?3:0)+Math.min(5,Number(entry?.plays)||0);
+          if(goal.affinity&&affinity<=0)continue;
+          rows.push({track,energy:e,artist,affinity,duration:Number.isFinite(track.duration)&&track.duration>0?track.duration:null});
+        }
+        rows.sort((a,b)=>(goal.energy==='low'?a.energy-b.energy:goal.energy==='high'?b.energy-a.energy:goal.affinity?b.affinity-a.affinity:0)||normalize(a.track.title||a.track.id).localeCompare(normalize(b.track.title||b.track.id)));
+        const ids=new Set(),artists=new Set(),selected=[];let seconds=0;
+        for(const row of rows){
+          if(ids.has(row.track.id)||goal.uniqueArtists&&artists.has(row.artist))continue;
+          if(goal.maxTotalSeconds&&(!row.duration||seconds+row.duration>goal.maxTotalSeconds))continue;
+          ids.add(row.track.id);artists.add(row.artist);selected.push(row.track.id);seconds+=row.duration||0;
+          if(selected.length>=goal.limit)break;
+        }
+        return {ids:selected,seconds,eligible:rows.length};
+      }
+      function universalPlan(message,normalize,numberize,instant,parse){
+        const direct=universalTransportIntent(message,normalize,numberize)||universalGoalIntent(message,normalize,numberize);
+        if(direct)return [direct];
+        const parts=String(message).split(/\s*;\s*|\s+y\s+luego\s+|\s+despu[eé]s\s+(?=(?:pon|reproduce|pausa|reanuda|activa|desactiva|sube|baja|configura|ajusta|adelanta|retrocede|siguiente|anterior)\b)/i);
+        if(parts.length<2||parts.length>6)return null;
+        const result=[];
+        for(const p of parts){
+          const goal=universalTransportIntent(p,normalize,numberize)||universalGoalIntent(p,normalize,numberize);
+          if(goal){result.push(goal);continue;}
+          const settings=cognitiveLocalPlan(p,normalize,numberize,instant,parse);
+          if(settings){result.push(...settings.map(s=>s.command));continue;}
+          const transport=instant(p);
+          if(transport&&['play','pause','next','previous','seek-delta','seek-absolute'].includes(transport.type)){result.push(transport);continue;}
+          result.push(null);
+        }
+        // Do not hijack pure audio or older library sequences. Only cross-domain plans.
+        const relevant=result.some(c=>c?.type?.startsWith('universal-'))||result.some(c=>['play','pause','next','previous','seek-delta','seek-absolute'].includes(c?.type))&&result.some(c=>cognitiveTarget(c));
+        if(!relevant)return null;
+        if(result.some(c=>!c)||result.length>6)return [{type:'universal-invalid',reason:'No pude validar todas las partes de la orden compuesta.'}];
+        return result;
+      }
       function intelligenceAllowed(message,command,normalize,numberize=s=>s){
         if(command.type==='intelligence-query')return true;
         const full=normalize(message);
@@ -2427,7 +2512,7 @@
           tool('player_favorite_track','Marca o quita de favoritas una canción específica de toda la biblioteca, sin reproducirla. Usa el título y artista mencionados por el usuario o resueltos del contexto anterior, no la canción activa salvo que el usuario se refiera a ella.',{title:str('Título exacto de la canción'),artist:str('Artista, si se conoce'),enabled:{type:'BOOLEAN'}},['title','enabled']),
           tool('player_switch','Activa o desactiva funciones musicales.',{action:en('shuffle favorite silence replies','Aleatorio, favorita actual, omitir silencios, respuestas habladas'),enabled:{type:'BOOLEAN'}},['action','enabled']),
           tool('player_mode','Configura repetición, ecualizador u orden de biblioteca.',{action:en('repeat eq sort sort-extra','Modo'),value:str('repeat: one/all/off; eq: flat/rock/pop/bass/vocal/classical; sort: name/duration/added; sort-extra: duration-desc/oldest')},['action','value']),
-          tool('player_number','Configura números reales del reproductor. Fundido o crossfade siempre usa crossfade en segundos (0 a 12); jamás volume-set. Volumen usa porcentaje, no segundos.',{action:en('volume-set volume-step seek-delta seek-absolute rate-exact rate-step rate-set sleep crossfade choice','Acción'),value:num('volumen en porcentaje (0 a 100), cambio firmado; avance/retroceso en segundos; velocidad 0.75 a 2; rate-step -1 o 1; sleep minutos, 0 cancela; crossfade segundos de 0 a 12; choice número de resultado')},['action','value']),
+          tool('player_number','Configura números reales del reproductor. Fundido o crossfade siempre usa crossfade en segundos (0 a 12); jamás volume-set. Volumen usa porcentaje, no segundos.',{action:en('volume-set volume-step seek-delta seek-absolute rate-exact rate-step rate-set sleep crossfade choice','Acción'),value:num('volumen en porcentaje (0 a 150, sujeto al límite del dispositivo y audio compatible), cambio firmado; avance/retroceso en segundos; velocidad 0.75 a 2; rate-step -1 o 1; sleep minutos, 0 cancela; crossfade segundos de 0 a 12; choice número de resultado')},['action','value']),
           tool('player_library','Busca, reproduce y organiza música existente por título, artista, género o lista.',{action:en('play-query search-choices group-smart play-group playlist-show playlist-play playlist-mix queue-next queue-song queue-remove filter add-current-playlist create-empty-playlist create-themed-playlist create-favorite-playlist','Acción'),value:str('Título, artista, género, nombre de lista o texto de búsqueda. Usa esta canción para la actual cuando corresponda.')},['action','value']),
           tool('player_collection','Controla cola, biblioteca y vistas del reproductor.',{action:en('queue-add queue-clear queue-start queue-info queue-status favorites-show favorites-play list-playlists count-favorites filter-clear lyrics mute unmute choice-cancel','Acción')},['action']),
           tool('player_queue_position','Reproduce o quita una posición de la cola.',{operation:en('play remove','Operación'),position:num('Posición desde 1')},['operation','position']),
@@ -2766,6 +2851,72 @@
         }
         return 'No cambié los ajustes: no pude validar completamente el plan. '+(reason?'Motivo: '+reason+'.':'')+' Indica qué parámetros quieres cambiar.';
       }
+      async function universalRunStep(cmd){
+        if(cmd.type==='universal-invalid')return 'No cambié nada: '+cmd.reason;
+        if(cmd.type==='universal-position'){
+          if(!tracks.length||activeIndex<0)return 'No hay una canción activa para resolver esa referencia.';
+          const beforeId=tracks[activeIndex]?.id;
+          if(cmd.direction!=='current'){
+            const ok=await (cmd.direction==='previous'?previousTrack():nextTrack());
+            if(!ok||tracks[activeIndex]?.id===beforeId||audio.paused)return 'No pude cambiar a la canción solicitada. No cambié la posición.';
+          }else if(audio.paused&&!await startPlayback(tracks[activeIndex]))return 'No pude iniciar la canción actual.';
+          const id=tracks[activeIndex]?.id,duration=audio.duration;
+          if(!Number.isFinite(duration)||duration<=0)return 'No tengo la duración de la canción. No cambié la posición.';
+          const target=cmd.mode==='fraction'?duration*cmd.value:cmd.value;
+          if(target<0||target>=duration)return 'La posición solicitada queda fuera de la duración de la canción. No cambié la posición.';
+          audio.currentTime=target;
+          if(tracks[activeIndex]?.id!==id||Math.abs(audio.currentTime-target)>.5||audio.paused)return 'No pude verificar la nueva posición.';
+          return 'Reproduciendo '+labelOf(tracks[activeIndex])+' desde '+durationText(target)+'. Posición verificada.';
+        }
+        if(cmd.type==='universal-library'){
+          if((cmd.window||cmd.affinity||cmd.favoriteArtists)&&!musicMemoryEnabled)return 'La memoria musical está en pausa. No puedo verificar esos criterios.';
+          const memory=musicMemoryEnabled?(typeof memoryOther!=='undefined'?combinedMusicMemory():musicMemory):{tracks:{},preferences:[]};
+          const artists=artistFavoritesFromPreferences(memory.preferences||[]);
+          if(cmd.favoriteArtists&&!artists.length)return 'No hay artistas favoritos declarados. No creé una lista.';
+          const result=universalLibrarySelection(tracks,memory,cmd,normalizeVoiceText,memoryTrackKey,artistMatchesTrack,artists,djFeatures,Date.now(),canPlayTrack);
+          if(!result.ids.length)return 'No encontré canciones disponibles que cumplan todos los criterios. No cambié nada.';
+          const note=(cmd.window?' Según el historial registrado '+(cmd.window==='today'?'hoy':'esta semana')+'.':'')+(cmd.energy!=='any'?' Ordenadas por energía estimada del análisis de audio, no por emoción.':'');
+          if(cmd.operation==='playlist'){
+            if(playlists.some(p=>normalizeVoiceText(p.name)===normalizeVoiceText(cmd.name)))return 'Ya existe una lista llamada «'+cmd.name+'». No la sobrescribí.';
+            const id=crypto.randomUUID?.()||String(Date.now());
+            playlists.push({id,name:cmd.name,ids:result.ids.slice()});savePlaylists();renderPlaylistSelect();
+            const saved=playlists.find(p=>p.id===id);
+            if(!saved||JSON.stringify(saved.ids)!==JSON.stringify(result.ids))return 'No pude verificar la lista creada.';
+            return 'Creé «'+cmd.name+'» con '+result.ids.length+' canciones. Duración seleccionada: '+durationText(result.seconds)+' de '+durationText(cmd.maxTotalSeconds)+' como máximo. Lista verificada.'+note;
+          }
+          const first=tracks.findIndex(t=>t.id===result.ids[0]);
+          if(first<0||!await playTrack(first)||tracks[activeIndex]?.id!==result.ids[0]||audio.paused)return 'No pude iniciar la selección. No cambié la cola.';
+          const next=result.ids.slice(1),before=queue.slice();
+          queue=[...next,...before.filter(id=>id!==result.ids[0]&&!next.includes(id))];renderQueue();
+          if(!next.every((id,i)=>queue[i]===id))return 'No pude verificar la cola.';
+          return 'Reproduciendo '+labelOf(tracks[activeIndex])+'. Preparé '+next.length+' canciones más. Selección verificada.'+note;
+        }
+        if(cognitiveTarget(cmd))return await cognitiveRunPlan([{command:cmd}],'motor local');
+        const id=tracks[activeIndex]?.id,position=audio.currentTime,duration=audio.duration;
+        const reply=await executeVoiceCommand(cmd);
+        if(sequenceStepBlocked(reply,normalizeVoiceText))return reply;
+        if(cmd.type==='pause'&&!audio.paused||cmd.type==='play'&&audio.paused||['next','previous'].includes(cmd.type)&&(audio.paused||tracks[activeIndex]?.id===id))return 'No pude verificar la reproducción solicitada.';
+        if(['seek-delta','seek-absolute'].includes(cmd.type)){
+          const wanted=Math.max(0,Math.min(Number.isFinite(duration)?duration:Number.MAX_SAFE_INTEGER,cmd.type==='seek-delta'?position+cmd.value:cmd.value));
+          if(tracks[activeIndex]?.id!==id||Math.abs(audio.currentTime-wanted)>.6)return 'No pude verificar la posición.';
+        }
+        return reply;
+      }
+      async function universalRun(plan){
+        if(plan.some(c=>c.type==='universal-invalid'))return 'No ejecuté el plan: '+plan.find(c=>c.type==='universal-invalid').reason;
+        if(plan.filter(c=>c.type==='universal-library').length>1)return 'No ejecuté el plan: solicita una selección musical por vez.';
+        voiceChoiceState.items=[];
+        const results=[];
+        for(let i=0;i<plan.length;i++){
+          let reply;try{reply=await universalRunStep(plan[i]);}catch{reply='No pude completar la acción.';}
+          results.push(reply);
+          if(sequenceStepBlocked(reply,normalizeVoiceText)||/\bno pude verificar\b/i.test(reply)){
+            if(i+1<plan.length)results.push('Detuve el plan; '+(plan.length-i-1)+' pasos restantes sin ejecutar.');
+            return results.join(' ');
+          }
+        }
+        return results.join(' ')+(plan.length>1?' Plan de '+plan.length+' acciones verificado.':'');
+      }
       async function executeGeminiSequence(message,cmds,policy){
         if(!cmds.length||cmds.length>6||cmds.some(c=>!c)||(cmds.length>1&&cmds.some(c=>c.type==='clarify')))return 'No pude validar todas las acciones. No ejecuté ninguna.';
         const changes=cmds.some(c=>!readOnlyPlayerActions.has(c.type)&&!(c.type==='selection-action'&&c.operation==='info')&&!(c.type==='personal-recommendation'&&c.operation==='list'));
@@ -3014,11 +3165,16 @@
           const confirmed=pending&&pending.expires>=Date.now()&&confirmation==='yes'&&tracks.some(t=>t.id===pending.trackId)?pending.command:prior;
           const favoriteIntent=instant?null:confirmed||favoriteArtistReply(message,generalTurns,normalizeVoiceText)||parseArtistPlayback(message,normalizeVoiceText)||parsePreferenceEdit(message,normalizeVoiceText)||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
           const identificationIntent=instant?null:parseIdentificationRequest(message,normalizeControlIntent);
+          const universal=universalPlan(message,normalizeControlIntent,voiceNumbers,instantPlayerCommand,parseVoiceCommand);
           const cognitive=cognitiveRelevant(message,normalizeControlIntent);
           const audioSequence=preciseAudioSequence(message,normalizeControlIntent,voiceNumbers,instantPlayerCommand);
           const intelligenceCommand=audioSequence||(!/;|\by luego\b|\bdespu[eé]s\b/i.test(message)?preciseFadeIntent(message,normalizeControlIntent,voiceNumbers)||intelligenceIntent(message,normalizeControlIntent,voiceNumbers):null);
           const protectedAudio=cognitiveScopeForRequest(message,normalizeControlIntent).length>0&&/\b(?:sin cambiar|sin modificar|sin tocar|no actives|no desactives|no cambies|no subas|no bajes)\b/.test(normalizeControlIntent(message));
-          if(protectedAudio){
+          if(universal&&!protectedAudio){
+            reply=await universalRun(universal);
+            generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
+            if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
+          } else if(protectedAudio){
             reply='No cambié los ajustes: la petición contiene una restricción o negación que requiere confirmación. Indica solo los cambios que deseas aplicar.';
           } else if(cognitive){
             reply=intelligenceCommand?.type==='crossfade-invalid'||intelligenceCommand?.type==='audio-sequence-invalid'&&cognitiveClauses(message).some(p=>preciseFadeIntent(p,normalizeControlIntent,voiceNumbers)?.type==='crossfade-invalid')?await executeVoiceCommand(intelligenceCommand):await cognitiveRequest(message);
@@ -5397,8 +5553,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           if(!voiceReplies){pendingSpeech=null;stopWoodstockSpeech();}
           return voiceReplies?'Respuestas de voz activadas.':'Respuestas de voz desactivadas.';
         }
-        if(cmd.type==='volume-step')cmd={type:'volume-set',value:Math.max(0,Math.min(1,playerVolume+cmd.value))};
-        if(cmd.type==='volume-set')cmd={...cmd,value:Math.max(0,Math.min(1,cmd.value))};
+        if(cmd.type==='volume-step')cmd={type:'volume-set',value:Math.max(0,Math.min(MAX_VOLUME,playerVolume+cmd.value))};
+        if(cmd.type==='volume-set')cmd={...cmd,value:Math.max(0,Math.min(MAX_VOLUME,cmd.value))};
         return runExtendedCommand(cmd)||runCommand(cmd);
       }
 
