@@ -2897,7 +2897,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       function recordFor(track) {
-        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, remoteOnly:Boolean(track.remoteOnly), duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
+        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, remoteOnly:Boolean(track.remoteOnly), remoteMetadataChecks:Number(track.remoteMetadataChecks||0), remoteMetadataChecked:Number(track.remoteMetadataChecked||0), duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
       }
 
       async function restoreLibrary() {
@@ -2911,7 +2911,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             id: record.id || `${Date.now()}-${Math.random()}`,
             file,
             displayName: record.displayName || record.name || file.name,
-            url: remoteOnly?'/api/sonora/r2/stream/'+record.cloudId:URL.createObjectURL(file), remoteOnly,
+            url: remoteOnly?'/api/sonora/r2/stream/'+record.cloudId:URL.createObjectURL(file), remoteOnly, remoteMetadataChecks:Number(record.remoteMetadataChecks||0),remoteMetadataChecked:Number(record.remoteMetadataChecked||0),
             duration: Number.isFinite(record.duration) ? record.duration : NaN,
             favorite: Boolean(record.favorite),
             added: record.added || Date.now(),
@@ -5339,9 +5339,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             if(cloudToken!==recoveryToken)break;
             if(knownIds.has(item.id)){
               const existing=tracks.find(t=>t.cloudId===item.id);
-              if(existing?.remoteOnly&&(!isIdentified(existing)||!existing.lyrics&&!existing.musicMetadata?.instrumental)&&Date.now()-(existing.remoteMetadataChecked||0)>=120000){
-                existing.remoteMetadataChecked=Date.now();
-                try{const data=await (await cloudRequest(cloudTracks()+'/'+item.id+'/metadata')).json();if(cloudToken===recoveryToken&&tracks.includes(existing)){applyMusicMetadata(existing,data);if(Number.isFinite(data.duration)&&!Number.isFinite(existing.duration))existing.duration=data.duration;await writeRecord(recordFor(existing));scheduleRender();}}catch{}
+              if(existing?.remoteOnly&&(!isIdentified(existing)||!existing.lyrics&&!existing.musicMetadata?.instrumental)&&Number(existing.remoteMetadataChecks||0)<3&&Date.now()-(existing.remoteMetadataChecked||0)>=120000){
+                existing.remoteMetadataChecked=Date.now();existing.remoteMetadataChecks=Number(existing.remoteMetadataChecks||0)+1;
+                try{const data=await (await cloudRequest(cloudTracks()+'/'+item.id+'/metadata')).json();if(cloudToken===recoveryToken&&tracks.includes(existing)){applyMusicMetadata(existing,data);if(Number.isFinite(data.duration)&&!Number.isFinite(existing.duration))existing.duration=data.duration;await writeRecord(recordFor(existing));scheduleRender();}}catch{if(tracks.includes(existing))await writeRecord(recordFor(existing));}
               }
               continue;
             }
@@ -5359,7 +5359,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             if(cloudProvider.value==='r2'&&cloudConfig?.streamingEnabled){
               let metadata={};try{metadata=await (await cloudRequest(cloudTracks()+'/'+item.id+'/metadata')).json();}catch{}
               if(cloudToken!==recoveryToken)break;
-              const track={id:'r2-'+item.id,cloudId:item.id,remoteOnly:true,file:{name:item.name,size:item.size,type:item.mime||'audio/mpeg',lastModified:item.added},displayName:item.name,url:'/api/sonora/r2/stream/'+item.id,duration:Number.isFinite(metadata.duration)?metadata.duration:NaN,added:item.added||Date.now(),favorite:false,cloudPending:false,newMusicReview:false,remoteMetadataChecked:Date.now()};
+              const track={id:'r2-'+item.id,cloudId:item.id,remoteOnly:true,file:{name:item.name,size:item.size,type:item.mime||'audio/mpeg',lastModified:item.added},displayName:item.name,url:'/api/sonora/r2/stream/'+item.id,duration:Number.isFinite(metadata.duration)?metadata.duration:NaN,added:item.added||Date.now(),favorite:false,cloudPending:false,newMusicReview:false,remoteMetadataChecked:Date.now(),remoteMetadataChecks:0};
               applyMusicMetadata(track,metadata);tracks.push(track);await writeRecord(recordFor(track));knownIds.add(item.id);known.add(item.name+'|'+item.size);imported++;scheduleRender();continue;
             }
             cloudMessage('Descargando ' + item.name + '…');
