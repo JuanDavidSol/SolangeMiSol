@@ -28,6 +28,21 @@ assert.equal(store.byteRange('bytes=10-',10),false);
 assert.equal(store.byteRange('bytes=0-1,3-5',10),false);
 assert.equal(store.byteRange('bytes=-0',10),false);
 assert.equal(store.byteRange(undefined,10),null);
+const connectId='a'.repeat(64),favoriteKey='fav:'+connectId;
+const first=store.mergeConnectEntries({},[{key:favoriteKey,base:0,value:true}]);
+assert.equal(first.entries[favoriteKey].version,1);
+const concurrent=store.mergeConnectEntries(first.entries,[{key:favoriteKey,base:0,value:false},{key:'pref:repeat',base:0,value:'all'}]);
+assert.deepEqual(concurrent.conflicts,[favoriteKey]);
+assert.equal(concurrent.entries[favoriteKey].value,true);
+assert.equal(concurrent.entries['pref:repeat'].value,'all');
+const resolved=store.mergeConnectEntries(concurrent.entries,[{key:favoriteKey,base:1,value:false}]);
+assert.equal(resolved.entries[favoriteKey].version,2);
+assert.equal(store.mergeConnectEntries(resolved.entries,[{key:favoriteKey,base:0,value:false}]).changed,false);
+assert.equal(store.sanitizeConnectEntry('password','secret'),undefined);
+assert.equal(store.sanitizeConnectEntry('queue',['bad']),undefined);
+assert.deepEqual(store.sanitizeConnectEntry('lyric:'+connectId,{signature:'abc:10',delay:.5,times:[1,2]}).times,[1,2]);
+assert.equal(store.sanitizeConnectEntry('lyric:'+connectId,{signature:'abc:10',delay:.5,times:[2,1]}),undefined);
+
 
 const objects=new Map();
 let listCalls=0,lastPrefix='';

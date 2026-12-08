@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 5.8.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.9.0 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -510,6 +510,9 @@
       <div class="cloud-actions"><label><input type="checkbox" id="cloud-auto-upload" checked> Compartir automáticamente las canciones nuevas en R2 (solo música autorizada)</label></div>
       <div class="cloud-actions"><label><input type="checkbox" id="cloud-auto-offline" checked> Descargar automáticamente para escuchar sin Internet</label></div>
       <p id="cloud-offline-status" class="cloud-status" role="status" aria-live="polite">Las canciones locales estarán disponibles sin conexión.</p>
+      <div class="cloud-actions"><label><input type="checkbox" id="connect-enabled" checked> Sincronizar favoritos, playlists, cola, letras y ajustes musicales</label><button type="button" id="connect-now">Sincronizar ahora</button><button type="button" id="connect-resume" hidden>Continuar última canción</button></div>
+      <p id="connect-status" class="cloud-status" role="status" aria-live="polite">Connect · conecta tu biblioteca privada.</p>
+      <div class="cloud-actions" id="connect-conflicts" hidden><button type="button" id="connect-local">Conservar mis cambios locales</button><button type="button" id="connect-remote">Usar versión de la nube</button></div>
       <div class="cloud-actions"><button type="button" id="stability-check">Comprobar estado del reproductor</button></div>
       <p id="stability-report" class="cloud-status" role="status" aria-live="polite" hidden></p>
       <div class="cloud-actions"><label><input type="checkbox" id="auto-identify" checked> Identificar canciones nuevas automáticamente en Internet</label><button type="button" id="identify-library">Identificar biblioteca existente</button></div>
@@ -2851,6 +2854,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const panel = document.querySelector('#queue-panel');
         const items = queue.map(id => tracks.find(track => track.id === id)).filter(Boolean);
         queue = items.map(track => track.id);
+        if(connectLocalReady)saveSetting('woodstock-connect-local-queue',JSON.stringify(queue));
         panel.hidden = !items.length; panel.replaceChildren();
         if (!items.length) return;
         const head = document.createElement('div'); head.className = 'queue-head';
@@ -5443,8 +5447,165 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(cloudSyncRunning||cloudBusy||!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false)return;
         if(offlineRunning){scheduleCloudSync(3000);return;}
         cloudSyncRunning=true;
-        try{await recoverCloudTracks(null,true);if(cloudToken&&cloudAutoUpload.checked&&tracks.some(t=>t.cloudPending&&t.file.size<=20*1024*1024))await uploadCloudTracks(true);}finally{cloudSyncRunning=false;scheduleOfflineDownload(500);}
+        try{await recoverCloudTracks(null,true);if(cloudToken&&cloudAutoUpload.checked&&tracks.some(t=>t.cloudPending&&t.file.size<=20*1024*1024))await uploadCloudTracks(true);}finally{cloudSyncRunning=false;scheduleOfflineDownload(500);syncConnect();}
       }
+      // Connect stores only shared identifiers and non-secret listening state.
+      const CONNECT_LOCAL='woodstock-connect-v1';
+      const connectToggle=document.querySelector('#connect-enabled'),connectStatus=document.querySelector('#connect-status'),connectResume=document.querySelector('#connect-resume'),connectConflictBox=document.querySelector('#connect-conflicts');
+      connectToggle.checked=readSetting('woodstock-connect-enabled')!=='false';
+      let connectState=(()=>{try{const v=JSON.parse(readSetting(CONNECT_LOCAL)||'null');if(v&&v.base&&v.pending&&v.versions&&v.conflicts)return v;}catch{}return {base:{},pending:{},versions:{},conflicts:{},initialized:false};})();
+      let connectBusy=false,connectRemote={},connectTimer=null,connectLastPull=0,connectHasRemote=false,connectLocalReady=false;
+      const connectEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+      const connectClone=v=>JSON.parse(JSON.stringify(v));
+      const sharedId=t=>t&&!t.cloudMissing&&/^[a-f0-9]{64}$/.test(t.cloudId||'')?t.cloudId:null;
+      const connectTrack=id=>tracks.find(t=>sharedId(t)===id);
+      const connectLyricSignatures=new WeakMap();
+      function connectLyricSignature(t){const old=connectLyricSignatures.get(t);if(old?.text===t.lyrics)return old.signature;const signature=lyricSignature(t.lyrics);connectLyricSignatures.set(t,{text:t.lyrics,signature});return signature;}
+      function persistConnect(){saveSetting(CONNECT_LOCAL,JSON.stringify(connectState));}
+      function connectSnapshot(){
+        const out={};
+        for(const t of tracks){const id=sharedId(t);if(!id)continue;out['fav:'+id]=Boolean(t.favorite);if(typeof t.lyrics==='string'&&t.lyrics.length){const signature=connectLyricSignature(t),a=t.lyricsAlignment;const times=a?.signature===signature&&Array.isArray(a.times)&&a.times.length>0&&a.times.length<=180?a.times.slice():null;out['lyric:'+id]={signature,delay:lyricsDelay(t),times};}}
+        for(const p of playlists){
+          if(!/^[a-zA-Z0-9_-]{1,100}$/.test(p.id)||!p.name?.trim()||p.name.length>120||!Array.isArray(p.ids)||p.ids.length>500)continue;
+          const ids=p.ids.map(id=>sharedId(tracks.find(t=>t.id===id)));
+          if(ids.every(Boolean))out['list:'+p.id]={name:p.name.trim(),ids:[...new Set(ids)]};
+        }
+        const q=queue.map(id=>sharedId(tracks.find(t=>t.id===id)));
+        if(q.length<=500&&q.every(Boolean))out.queue=q;
+        out['pref:shuffle']=shuffleOn;out['pref:repeat']=repeatMode;out['pref:rate']=audio.playbackRate;
+        out['pref:crossfade']=crossfadeSeconds;out['pref:silence']=skipSilence;out['pref:eq']=eqGains.slice();
+        const t=tracks[activeIndex],id=sharedId(t);
+        if(id&&Number.isFinite(audio.currentTime)&&audio.currentTime>=0&&audio.currentTime<=3600&&audio.readyState>=1)out.resume={id,position:Math.floor(audio.currentTime/5)*5};
+        return out;
+      }
+      function connectCapture(){
+        if(!connectToggle.checked||!connectLocalReady)return;
+        saveSetting('woodstock-connect-local-queue',JSON.stringify(queue));
+        const current=connectSnapshot(),base=connectState.base;
+        for(const [key,value] of Object.entries(current)){
+          if(!Object.prototype.hasOwnProperty.call(base,key)){
+            // Fresh device defaults must not replace cloud preferences or favorites.
+            if(key.startsWith('fav:')?value===true:key.startsWith('lyric:')?Boolean(value.delay||value.times):key.startsWith('list:')||key==='resume'||key==='queue'&&value.length){
+              if(!connectState.pending[key]&&!connectRemote[key])connectState.pending[key]={key,base:connectState.versions[key]||0,value:connectClone(value)};
+            }
+          }else if(!connectEqual(base[key],value)){
+            const old=connectState.pending[key];
+            connectState.pending[key]={key,base:old?.base??connectState.versions[key]??0,value:connectClone(value)};
+          }
+          base[key]=connectClone(value);
+        }
+        for(const key of Object.keys(base)){
+          if(!key.startsWith('list:')||playlists.some(p=>'list:'+p.id===key)||base[key]===null)continue;
+          const old=connectState.pending[key];connectState.pending[key]={key,base:old?.base??connectState.versions[key]??0,value:null};base[key]=null;
+        }
+        persistConnect();
+      }
+      function applyConnectEntry(key,value){
+        if(key.startsWith('fav:')){
+          const t=connectTrack(key.slice(4));if(!t)return false;
+          if(t.favorite!==value){t.favorite=value;writeRecord(recordFor(t));}
+        }else if(key.startsWith('list:')){
+          const id=key.slice(5),p=playlists.find(x=>x.id===id);
+          if(p?.ids.some(local=>!sharedId(tracks.find(t=>t.id===local))))return false;
+          if(value===null){playlists=playlists.filter(x=>x.id!==id);if(currentPlaylist===id)currentPlaylist='';}
+          else{
+            const ids=value.ids.map(hash=>connectTrack(hash)?.id);if(!ids.every(Boolean))return false;
+            if(p){p.name=value.name;p.ids=ids;}else playlists.push({id,name:value.name,ids});
+          }
+          savePlaylists();
+        }else if(key.startsWith('lyric:')){
+          const t=connectTrack(key.slice(6));if(!t||!t.lyrics||connectLyricSignature(t)!==value.signature)return false;
+          if(value.times&&parseLrc(t.lyrics).length!==value.times.length)return false;
+          t.lyricsDelay=value.delay;t.lyricsAlignment=value.times?{signature:value.signature,times:value.times.slice()}:null;writeRecord(recordFor(t));if(tracks[activeIndex]===t){extrasFor='';renderLyrics(t);}
+        }else if(key==='queue'){
+          const ids=value.map(hash=>connectTrack(hash)?.id);if(!ids.every(Boolean)||queue.some(id=>!sharedId(tracks.find(t=>t.id===id))))return false;
+          queue=ids;
+        }else if(key==='resume'){return true;}
+        else if(key==='pref:shuffle'){shuffleOn=value;shufflePlayed=new Set(activeIndex>=0?[activeIndex]:[]);saveSetting('sonora-shuffle',String(value));}
+        else if(key==='pref:repeat'){repeatMode=value;saveSetting('sonora-repeat',value);}
+        else if(key==='pref:rate'){setRate(value);}
+        else if(key==='pref:crossfade'){crossfadeSeconds=value;saveSetting('sonora-crossfade',String(value));}
+        else if(key==='pref:silence'){skipSilence=value;saveSetting('sonora-skipsilence',String(value));}
+        else if(key==='pref:eq'){setEqGains(value);}
+        else return false;
+        return true;
+      }
+      function updateConnectStatus(message){
+        const count=Object.keys(connectState.conflicts).length;
+        connectConflictBox.hidden=!count;
+        connectStatus.textContent=message+(count?' · '+count+' conflictos: tus cambios locales siguen guardados.':'');
+        const resume=connectRemote.resume?.value||connectState.lastResume,t=resume&&connectTrack(resume.id);
+        connectResume.hidden=!connectToggle.checked||!t;
+        if(t)connectResume.textContent='Continuar: '+labelOf(t)+' · '+durationText(resume.position);
+      }
+      async function syncConnect(force=false){
+        if(!connectLocalReady||!connectToggle.checked||!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false||connectBusy)return;
+        if(!force&&Date.now()-connectLastPull<12000)return;
+        connectCapture();connectBusy=true;const token=cloudToken;
+        try{
+          // On the first pull, import remote state before submitting local defaults.
+          const endpoint='/api/sonora/r2/connect';
+          const initial=!connectHasRemote;
+          const ops=initial?[]:Object.values(connectState.pending).filter(op=>!connectState.conflicts[op.key]).slice(0,100);
+          const data=await (await cloudRequest(endpoint,ops.length?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ops})}:{})).json();
+          if(cloudToken!==token||!connectToggle.checked||cloudProvider.value!=='r2')return;
+          if(!data.entries||typeof data.entries!=='object'||!Array.isArray(data.conflicts))throw Error('Estado Connect inválido');
+          connectCapture();connectRemote=data.entries;connectHasRemote=true;connectLastPull=Date.now();
+          if(data.entries.resume?.value)connectState.lastResume=connectClone(data.entries.resume.value);
+          const localSnapshot=connectSnapshot();let changed=false;
+          for(const [key,entry] of Object.entries(data.entries)){
+            if(!entry||!Number.isSafeInteger(entry.version)||entry.version<1)continue;
+            connectState.versions[key]=entry.version;
+            const pending=connectState.pending[key],sent=ops.find(op=>op.key===key);
+            if(pending){
+              if(connectEqual(pending.value,entry.value)){delete connectState.pending[key];delete connectState.conflicts[key];}
+              else if(initial&&pending.base===0&&!connectState.initialized&&key==='resume'){connectState.conflicts[key]=true;}
+              else if(data.conflicts.includes(key)||pending.base!==entry.version){
+                // If a newer local edit arrived during the successful request, rebase only that edit.
+                if(sent&&!data.conflicts.includes(key)&&connectEqual(sent.value,entry.value))pending.base=entry.version;
+                else connectState.conflicts[key]=true;
+              }
+            }
+            if(!connectState.pending[key]&&key!=='resume'){
+              const local=localSnapshot[key];
+              if(!connectEqual(local,entry.value)&&applyConnectEntry(key,entry.value)){connectState.base[key]=connectClone(entry.value);changed=true;}
+            }
+          }
+          if(initial){
+            const current=connectSnapshot();
+            for(const [key,value] of Object.entries(current))if(key.startsWith('pref:')&&!connectRemote[key]&&!connectState.pending[key])connectState.pending[key]={key,base:0,value:connectClone(value)};
+          }
+          connectState.initialized=true;saveSetting('woodstock-connect-local-queue',JSON.stringify(queue));persistConnect();
+          if(changed){syncSettings();renderTracks();}
+          updateConnectStatus('✓ Connect sincronizado'+(Object.keys(connectState.pending).some(k=>!connectState.conflicts[k])?' · guardando cambios pendientes':''));
+          if(Object.keys(connectState.pending).some(k=>!connectState.conflicts[k])){clearTimeout(connectTimer);connectTimer=setTimeout(()=>syncConnect(true),1200);}
+        }catch{updateConnectStatus('Connect pendiente · tus cambios locales se conservan.');}
+        finally{connectBusy=false;}
+      }
+      connectToggle.addEventListener('change',()=>{saveSetting('woodstock-connect-enabled',String(connectToggle.checked));if(connectToggle.checked){connectHasRemote=false;syncConnect(true);}else{clearTimeout(connectTimer);updateConnectStatus('Connect desactivado.');}});
+      document.querySelector('#connect-now').addEventListener('click',()=>syncConnect(true));
+      document.querySelector('#connect-local').addEventListener('click',()=>{
+        if(connectBusy)return;
+        for(const key of Object.keys(connectState.conflicts)){const op=connectState.pending[key];if(op)op.base=connectState.versions[key]||0;delete connectState.conflicts[key];}
+        persistConnect();syncConnect(true);
+      });
+      document.querySelector('#connect-remote').addEventListener('click',()=>{
+        if(connectBusy)return;
+        for(const key of Object.keys(connectState.conflicts)){
+          const entry=connectRemote[key];if(!entry||!applyConnectEntry(key,entry.value))continue;
+          delete connectState.pending[key];delete connectState.conflicts[key];if(key!=='resume')connectState.base[key]=connectClone(entry.value);
+        }
+        persistConnect();syncSettings();renderTracks();updateConnectStatus('Versión compartida aplicada.');
+      });
+      connectResume.addEventListener('click',async()=>{
+        const resume=connectRemote.resume?.value||connectState.lastResume,t=resume&&connectTrack(resume.id);
+        if(!t||!canPlayTrack(t)){showToast('La canción aún no está disponible.');return;}
+        const playing=await playTrack(tracks.indexOf(t));if(playing&&tracks[activeIndex]===t&&Number.isFinite(audio.duration))audio.currentTime=Math.min(resume.position,Math.max(0,audio.duration-.1));
+      });
+      setInterval(()=>{if(!document.hidden&&connectToggle.checked){connectCapture();syncConnect();}},15000);
+      window.addEventListener('pagehide',()=>connectCapture());
+      audio.addEventListener('pause',()=>{if(connectLocalReady)setTimeout(()=>{connectCapture();syncConnect(true);},250);});
+      window.addEventListener('online',()=>syncConnect(true));
       const cloudAuth = () => ({ 'X-Sonora-Library-Token': cloudToken });
       function cloudMessage(message) { cloudStatus.textContent = message; }
       async function cloudRequest(url, options = {}) {
@@ -5514,7 +5675,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           cloudBusy = false; cloudProvider.disabled=false;
           cloudConnect.disabled = !cloudReady;
         }
-        if(remoteList&&cloudToken===candidate){await recoverCloudTracks(remoteList);scheduleCloudSync(100);scheduleOfflineDownload(1000);}
+        if(remoteList&&cloudToken===candidate){await recoverCloudTracks(remoteList);connectHasRemote=false;syncConnect(true);scheduleCloudSync(100);scheduleOfflineDownload(1000);}
       }
       cloudProvider.addEventListener('change',()=>{
         if(cloudBusy)return;
@@ -5540,7 +5701,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       cloudForget.addEventListener('click', () => {
         fetch('/api/sonora/r2/stream/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});
         if(tracks[activeIndex]?.remoteOnly){audio.pause();audio.removeAttribute('src');audio.load();activeIndex=-1;renderTracks();}
-        cloudToken = '';accessPrompt.hidden=!cloudReady;resetAcousticLink();cloudUsage.hidden=true;memoryCloudConnected=false;memoryOther=emptyMusicMemory();clearTimeout(memorySyncTimer);renderMusicMemory();memorySyncMessage('Memoria local. Conecta la biblioteca para sincronizar.');
+        cloudToken = '';connectHasRemote=false;connectRemote={};updateConnectStatus('Connect desconectado.');accessPrompt.hidden=!cloudReady;resetAcousticLink();cloudUsage.hidden=true;memoryCloudConnected=false;memoryOther=emptyMusicMemory();clearTimeout(memorySyncTimer);renderMusicMemory();memorySyncMessage('Memoria local. Conecta la biblioteca para sincronizar.');
         cloudPassword.value = '';
         cloudRemember.checked = false;
         forgetStoredCloudPassword();
@@ -5750,7 +5911,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
       syncSettings();
       applyAuroraSetting();
-      restoreLibrary().then(()=>{showOfflineStatus();return initServerLibrary();}).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
+      restoreLibrary().then(()=>{try{const saved=JSON.parse(readSetting('woodstock-connect-local-queue')||'[]');if(Array.isArray(saved))queue=saved.filter(id=>tracks.some(t=>t.id===id)).slice(0,500);}catch{}connectLocalReady=true;renderQueue();showOfflineStatus();updateConnectStatus('Connect · conecta tu biblioteca privada.');return initServerLibrary();}).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
       if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
     })();
   </script>

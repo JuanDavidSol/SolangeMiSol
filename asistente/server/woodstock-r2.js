@@ -190,9 +190,79 @@ async function metadata(req,res,id,reply){
     return reply(res,200,{ok:true});
   });
 }
+// Private, versioned listening state. No credentials or audio are accepted.
+const CONNECT_KEY='private/connect-v1.json',CONNECT_LIMIT=900000;
+const connectHash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const connectIds=v=>Array.isArray(v)&&v.length<=500&&v.every(connectHash);
+function sanitizeConnectEntry(key,value){
+  if(typeof key!=='string')return undefined;
+  if(/^fav:[a-f0-9]{64}$/.test(key))return typeof value==='boolean'?value:undefined;
+  if(/^list:[a-zA-Z0-9_-]{1,100}$/.test(key)){
+    if(value===null)return null;
+    if(!value||typeof value.name!=='string'||!value.name.trim()||value.name.length>120||!connectIds(value.ids))return undefined;
+    return {name:value.name.trim(),ids:[...new Set(value.ids)]};
+  }
+  if(/^lyric:[a-f0-9]{64}$/.test(key)){
+    if(!value||typeof value.signature!=='string'||!/^[a-f0-9]{1,8}:\d{1,6}$/.test(value.signature)||!Number.isFinite(value.delay)||Math.abs(value.delay)>30)return undefined;
+    const times=value.times;
+    if(times!==null&&(!Array.isArray(times)||times.length>180||!times.length||!times.every((v,i)=>Number.isFinite(v)&&v>=0&&v<=3600&&(i===0||v>=times[i-1]))))return undefined;
+    return {signature:value.signature,delay:value.delay,times:times===null?null:times.slice()};
+  }
+  if(key==='queue')return connectIds(value)?value.slice():undefined;
+  if(key==='resume')return value&&connectHash(value.id)&&Number.isFinite(value.position)&&value.position>=0&&value.position<=3600?{id:value.id,position:Math.round(value.position*10)/10}:undefined;
+  if(key==='pref:shuffle'||key==='pref:silence')return typeof value==='boolean'?value:undefined;
+  if(key==='pref:repeat')return ['off','all','one'].includes(value)?value:undefined;
+  if(key==='pref:rate')return [.75,.9,1,1.1,1.25,1.5,2].includes(value)?value:undefined;
+  if(key==='pref:crossfade')return Number.isFinite(value)&&value>=0&&value<=12?value:undefined;
+  if(key==='pref:eq')return Array.isArray(value)&&value.length===5&&value.every(v=>Number.isFinite(v)&&v>=-12&&v<=12)?value.slice():undefined;
+  return undefined;
+}
+function mergeConnectEntries(entries,ops){
+  const next={...entries},conflicts=[];let changed=false;
+  for(const op of ops){
+    const value=sanitizeConnectEntry(op.key,op.value),old=next[op.key];
+    if(value===undefined||!Number.isSafeInteger(op.base)||op.base<0)throw Error('Invalid connect operation');
+    if(old&&JSON.stringify(old.value)===JSON.stringify(value))continue;
+    if((old?.version||0)!==op.base){conflicts.push(op.key);continue;}
+    next[op.key]={version:(old?.version||0)+1,value};changed=true;
+  }
+  return {entries:next,conflicts,changed};
+}
+async function readConnectState(){
+  try{
+    const r=await r2('GET',CONNECT_KEY);
+    if(Number(r.headers.get('content-length'))>CONNECT_LIMIT){await r.body?.cancel();throw Error('Connect state too large');}
+    const raw=await r.text();if(Buffer.byteLength(raw)>CONNECT_LIMIT)throw Error('Connect state too large');
+    const data=JSON.parse(raw),entries=data.entries;
+    if(!entries||typeof entries!=='object'||Array.isArray(entries)||Object.keys(entries).length>5000)throw Error('Invalid connect state');
+    for(const [key,item] of Object.entries(entries))if(!item||!Number.isSafeInteger(item.version)||item.version<1||sanitizeConnectEntry(key,item.value)===undefined)throw Error('Invalid connect state');
+    const etag=r.headers.get('etag');if(!etag)throw Error('Missing connect ETag');
+    return {entries,etag};
+  }catch(error){if(error.upstream===404)return {entries:{},etag:null};throw error;}
+}
+async function connectState(req,res,reply){
+  if(req.method==='GET'){const state=await readConnectState();return reply(res,200,{entries:state.entries,conflicts:[]});}
+  const chunks=[];let bytes=0;
+  for await(const chunk of req){bytes+=chunk.length;if(bytes>CONNECT_LIMIT)return reply(res,413,{error:'Estado demasiado grande.'});chunks.push(chunk);}
+  let ops;try{ops=JSON.parse(Buffer.concat(chunks).toString('utf8')).ops;}catch{}
+  if(!Array.isArray(ops)||!ops.length||ops.length>100||ops.some(op=>!op||sanitizeConnectEntry(op.key,op.value)===undefined||!Number.isSafeInteger(op.base)||op.base<0)||new Set(ops.map(op=>op.key)).size!==ops.length)return reply(res,400,{error:'Cambios de sincronización no válidos.'});
+  return serialize(async()=>{
+    const old=await readConnectState(),merged=mergeConnectEntries(old.entries,ops);
+    if(merged.changed){
+      const payload=Buffer.from(JSON.stringify({entries:merged.entries}));
+      if(payload.length>CONNECT_LIMIT||Object.keys(merged.entries).length>5000)return reply(res,507,{error:'Límite del estado compartido.'});
+      const all=await inventory();
+      if(!checkQuota(all.filter(o=>o.key!==CONNECT_KEY),payload.length))return reply(res,507,{error:'Límite de almacenamiento alcanzado.'});
+      try{const r=await r2('PUT',CONNECT_KEY,{},payload,{'content-type':'application/json',...(old.etag?{'if-match':old.etag}:{'if-none-match':'*'})});await r.body?.cancel();}
+      catch(error){if(error.upstream===412||error.upstream===409)return reply(res,409,{error:'Otro dispositivo actualizó el estado; reintenta.'});throw error;}
+    }
+    return reply(res,200,{entries:merged.entries,conflicts:merged.conflicts});
+  });
+}
 async function handle(req,res,url,reply){
   if(!enabled)return reply(res,503,{error:'El almacén Woodstock R2 aún no está configurado.'});
   try{
+    if(url.pathname==='/api/sonora/r2/connect'&&['GET','POST'].includes(req.method))return await connectState(req,res,reply);
     if(url.pathname==='/api/sonora/r2/usage'&&req.method==='GET'){
       const objects=await inventory();return reply(res,200,{bytes:objects.reduce((n,o)=>n+o.size,0),limit:quota,tracks:objects.map(objectTrack).filter(Boolean).length});
     }
@@ -249,4 +319,4 @@ async function writeAcoustidLink(record){
   });
 }
 
-module.exports={byteRange,readAcoustidLink,writeAcoustidLink,sealLink,openLink,enabled,quota,MAX_BYTES,handle,verify,health:()=>health,sign,parsePage,objectTrack,checkQuota,safeName,sanitizeMetadata};
+module.exports={sanitizeConnectEntry,mergeConnectEntries,byteRange,readAcoustidLink,writeAcoustidLink,sealLink,openLink,enabled,quota,MAX_BYTES,handle,verify,health:()=>health,sign,parsePage,objectTrack,checkQuota,safeName,sanitizeMetadata};
