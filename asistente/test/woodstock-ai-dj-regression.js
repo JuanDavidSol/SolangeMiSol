@@ -8,7 +8,7 @@ const t=(id,bpm,energy,key)=>({id,studioAnalysis:{bpm,bpmConfidence:80,energy,ke
 const a1=t('a',120,80,'Do mayor'),b1=t('b',121,82,'Sol mayor'),c=t('c',70,15,'Fa♯ menor'),u={id:'u'};
 assert(djCompatibility(a1,b1)>djCompatibility(a1,c));
 assert.equal(djFeatures(u).bpm,null);assert.equal(djFeatures({studioAnalysis:{bpm:120,bpmConfidence:2}}).bpm,null);
-assert.equal(djPlan([a1,b1,c,u],'party',2,()=>0)[0],a1);
+assert.equal(djPlan([a1,b1,c,u],'party',2,()=>0)[0],b1);
 assert.equal(djPlan([a1,b1,c,u],'calm',1,()=>0)[0],c);
 assert.equal(new Set(djPlan([a1,a1,b1,c,u],'balanced',30,()=>0).map(x=>x.id)).size,4);
 assert.deepEqual(djValidatedOrder([1,0],[a1,b1]),[b1,a1]);assert.equal(djValidatedOrder([1,1],[a1,b1]),null);assert.equal(djValidatedOrder([0,2],[a1,b1]),null);

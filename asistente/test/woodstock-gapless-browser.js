@@ -46,6 +46,15 @@ const server=http.createServer((req,res)=>{
  await page.locator('#toggle-play').click();await page.waitForFunction(()=>Number(document.querySelector('#gapless-position').value)>2.1);
  await page.locator('#studio-gapless').evaluate(e=>{e.checked=false;e.dispatchEvent(new Event('change',{bubbles:true}));});
  await page.locator('#previous').click();await page.waitForFunction(()=>document.querySelector('#gapless-transport').hidden&&!document.querySelector('#audio-player').paused);
+ await page.locator('#ai-dj-panel summary').click();
+ await page.locator('#ai-dj-limit').fill('2');
+ const now=await page.locator('#now-title').textContent();
+ await page.locator('#ai-dj-build').click();
+ await page.waitForFunction(()=>document.querySelectorAll('#ai-dj-output li').length===2);
+ assert.equal(await page.locator('#now-title').textContent(),now);
+ await page.locator('#ai-dj-save').click();
+ await page.waitForFunction(()=>JSON.parse(localStorage.getItem('sonora-playlists')||'[]').some(p=>p.name.startsWith('AI DJ ')&&p.ids.length===2));
+ assert.equal(await page.locator('#now-title').textContent(),now);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium real AudioContext: library import, exact scheduled boundary, auto-next, pause, seek, resume and native fallback passed');
  }finally{await browser?.close();server.close();}

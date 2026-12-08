@@ -2612,9 +2612,9 @@
       const djPanel=document.querySelector('#ai-dj-panel'),djMode=document.querySelector('#ai-dj-mode'),djLimit=document.querySelector('#ai-dj-limit'),djGemini=document.querySelector('#ai-dj-gemini'),djOutput=document.querySelector('#ai-dj-output');
       djGemini.checked=readSetting('woodstock-dj-gemini')==='true';
       djGemini.addEventListener('change',()=>saveSetting('woodstock-dj-gemini',String(djGemini.checked)));
-      function djAffinity(t){
+      function djAffinity(t,m){
         let score=t.favorite ? .4 : 0;
-        if(musicMemoryEnabled){const m=(typeof memoryOther!=='undefined'?combinedMusicMemory():musicMemory),row=m.tracks[memoryTrackKey(t)];if(row)score+=Math.min(.4,(row.finished||0)*.08)-Math.min(.6,(row.skipped||0)*.1);if(m.preferences.some(p=>t.artist&&normalizeVoiceText(p)===normalizeVoiceText('Me gusta el artista '+t.artist)))score+=.35;}
+        if(m){const row=m.tracks[memoryTrackKey(t)];if(row)score+=Math.min(.4,(row.finished||0)*.08)-Math.min(.6,(row.skipped||0)*.1);if(m.preferences.some(p=>t.artist&&normalizeVoiceText(p)===normalizeVoiceText('Me gusta el artista '+t.artist)))score+=.35;}
         return score;
       }
       function djRender(note=''){
@@ -2627,10 +2627,11 @@
       }
       async function djBuild(mode,limit){
         if(djBusy)return 'Ya estoy preparando una sesión DJ.';
-        let note='';djBusy=true;djPanel.open=true;document.querySelector('#ai-dj-build').disabled=true;
+        let note='';djBusy=true;djSession=[];djPanel.open=true;document.querySelector('#ai-dj-build').disabled=true;
         try{
           djOutput.textContent='Preparando una selección musical…';
-          const candidates=djPlan(tracks.filter(canPlayTrack),mode,limit,djAffinity);
+          const memory=musicMemoryEnabled?(typeof memoryOther!=='undefined'?combinedMusicMemory():musicMemory):null;
+          const candidates=djPlan(tracks.filter(canPlayTrack),mode,limit,t=>djAffinity(t,memory));
           let chosen=candidates;note='Selección local.';
           if(candidates.length>1&&djGemini.checked&&aiSettings().enabled){
             try{
@@ -2642,7 +2643,7 @@
           }
           djSession=chosen.filter(t=>tracks.includes(t)&&canPlayTrack(t));
           return djSession.length?note+' Preparé '+djSession.length+' canciones.':'No encontré canciones reproducibles para la sesión.';
-        }finally{djBusy=false;document.querySelector('#ai-dj-build').disabled=false;djRender(note);}
+        }catch{djSession=[];note='No se pudo preparar la sesión.';return note;}finally{djBusy=false;document.querySelector('#ai-dj-build').disabled=false;djRender(note);}
       }
       async function djAct(operation){
         if(djBusy)return 'La sesión todavía se está preparando.';
