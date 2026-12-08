@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.1.5 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.1.6 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -1745,6 +1745,29 @@
         const operation=/^(pon|reproduce|escucha)/.test(m[1])?'play':/^(muestra|dime)$/.test(m[1])?'info':favorite?(/^(quita|elimina)$/.test(m[1])?'unfavorite':'favorite'):null;
         return operation?{type:'selection-action',operation,position,limit:1}:null;
       }
+      function artistMatchesTrack(track,name,normalize){
+        const q=normalize(name),tag=normalize(track.artist||'');
+        if(!q)return false;
+        const contains=v=>(' '+normalize(v||'')+' ').includes(' '+q+' ');
+        if(tag&&!/^(?:unknown|unknown artist|desconocido|artista desconocido|various artists|varios artistas|sin artista|n a)$/.test(tag))return contains(tag);
+        return [track.file?.name,track.displayName,track.title].some(contains);
+      }
+      function parseArtistPlayback(message,normalize){
+        const t=normalize(message);
+        const m=t.match(/^(?:por favor )?(?:quiero (?:que )?)?(?:pon(?:me|gas)?|reproduce|reproducir|escucha|escuchar) (?:la |una |las |algunas )?(?:cancion(?:es)?|tema(?:s)?|musica|pista(?:s)?) de (.+?)(?: (?:de|entre|en) mis favorit[oa]s)?$/);
+        if(!m||/\b(?:y luego|y baja|y sube|y agrega|y marca|y reproduce|y pausa|y detente|despues)\b/.test(t))return null;
+        const favorites=/ (?:de|entre|en) mis favorit[oa]s$/.test(t);
+        return {type:'artist-playback',artist:m[1],favorites,multiple:/^(?:por favor )?(?:quiero (?:que )?)?(?:pon(?:me|gas)?|reproduce|reproducir|escucha|escuchar) (?:las |algunas )?(?:canciones|temas|musica|pistas) de /.test(t)};
+      }
+      function favoriteArtistReply(message,history,normalize){
+        const last=history?.at(-1),prior=history?.at(-2);
+        if(last?.role!=='model'||prior?.role!=='user'||normalize(last.parts?.[0]?.text)!=='que artista quieres guardar como favorito')return null;
+        const request=normalize(prior.parts?.[0]?.text);
+        if(!/\b(?:agrega|agregues|anade|anadas|guarda|guardes|marca|pon|pongas|incluye|quiero)\b/.test(request)||!/\bfavorit[oa]s?\b/.test(request)||/^(?:no|nunca|como|que|cual|por que)\b/.test(request))return null;
+        const name=String(message||'').trim(),t=normalize(name);
+        if(!t||name.length>100||/@|[?!]/.test(name)||/\b(?:no|cancela|cancelar|si|claro|correcto|gracias|otro|otra|pon|reproduce|quiero|que|como|cual|contrasena|clave|telefono|correo|dni)\b/.test(t))return null;
+        return {type:'favorite-artist',name};
+      }
       function queryMusicCollection(library,memory,lists,query,normalize,keyFor){
         const norm=value=>normalize(value||'');
         const text=norm(query.search),artist=norm(query.artist),genre=norm(query.genre),album=norm(query.album);
@@ -1763,7 +1786,7 @@
           if(query.source==='heard'&&!r.plays)return false;
           if(query.source==='unheard'&&r.plays)return false;
           if(query.source==='skipped'&&!r.skips)return false;
-          if(artist&&!norm(t.artist).includes(artist))return false;
+          if(artist&&!artistMatchesTrack(t,artist,normalize))return false;
           if(genre&&!norm(t.genre).includes(genre))return false;
           if(album&&!norm(t.album).includes(album))return false;
           if(text&&!norm([r.title,t.artist,t.album,t.genre,t.file?.name].filter(Boolean).join(' ')).includes(text))return false;
@@ -2031,7 +2054,7 @@
         return library.filter(t=>normalize(t.title||t.displayName?.replace(/\.[^.]+$/,'')||t.file?.name?.replace(/\.[^.]+$/,'')||'')===q&&(!a||normalize(t.artist||'')===a));
       }
       async function routeGeminiRequest(message){
-        const system=GENERAL_SYSTEM+'\nTú decides por el significado de la petición y la conversación anterior, no por palabras aisladas. Si es una conversación general, responde directamente. Si es una orden directa y única de reproducir, pausar, siguiente, anterior, volumen o avance/retroceso, usa la herramienta player_transport o player_number directamente. Para recomendaciones según gustos o hábitos, redescubrimiento o música nueva para la persona, usa player_personal_recommendation; no prometas detectar el ánimo o el ritmo sin datos. Si el usuario se refiere a una posición de los resultados mostrados anteriormente, usa player_selection_action con el número original; no confundas con el ranking de toda la memoria ni la cola. Para consultar o contar canciones reales, usa player_query_tracks con filtros y orden adecuados; permite combinar favoritos, historial, género, duración, artista y playlist. No uses esa herramienta para reproducir. Para reproducir, encolar o crear/llenar playlists por filtros, usa player_collection_action; si solo pide recomendaciones usa player_query_tracks. Conserva los criterios y cantidades pedidos; usa maxTotalSeconds para una duración máxima y no confundas el nombre de destino con el filtro de origen. Para reproducir la primera, segunda, tercera u otra canción más escuchada, usa player_memory_rank con su posición, no busques un título literal. Distingue artista favorito de canción favorita. Si menciona un artista como Lana Del Rey, usa player_favorite_artist con ese nombre, no una canción anterior. Si pregunta cuáles son sus favoritos, usa player_favorite_list, sin inventar datos. El nombre explícito del mensaje nuevo siempre prevalece sobre el contexto anterior. Si el usuario pide marcar o quitar como favorita una canción concreta, incluso mediante una referencia a un título del turno anterior, usa player_favorite_track directamente con el título y artista. No inventes el título ni actúes si solo pregunta si ya es favorita. Si hay varias acciones y todas están disponibles en las herramientas iniciales, emite las llamadas en el orden solicitado; de lo contrario llama route_player con intención control. Para peticiones ambiguas o que necesitan contexto, llama route_player con la intención adecuada. Incluye referencias como "otra", "esa", "más fuerte" si el contexto musical lo indica. Una pregunta sobre qué es un género musical es general; preguntar qué suena aquí es query. Nunca uses control para una negación, ejemplo hipotético o explicación de cómo funciona un botón. Para una solicitud real como "¿podrías bajar el volumen?" usa control. Si piden reproducir algo según sus gustos usa control; si solo piden sugerencias usa recommendation.';
+        const system=GENERAL_SYSTEM+'\nTú decides por el significado de la petición y la conversación anterior, no por palabras aisladas. Si es una conversación general, responde directamente. Si es una orden directa y única de reproducir, pausar, siguiente, anterior, volumen o avance/retroceso, usa la herramienta player_transport o player_number directamente. Para recomendaciones según gustos o hábitos, redescubrimiento o música nueva para la persona, usa player_personal_recommendation; no prometas detectar el ánimo o el ritmo sin datos. Si el usuario se refiere a una posición de los resultados mostrados anteriormente, usa player_selection_action con el número original; no confundas con el ranking de toda la memoria ni la cola. Para consultar o contar canciones reales, usa player_query_tracks con filtros y orden adecuados; permite combinar favoritos, historial, género, duración, artista y playlist. No uses esa herramienta para reproducir. Para reproducir, encolar o crear/llenar playlists por filtros, usa player_collection_action; si solo pide recomendaciones usa player_query_tracks. Conserva los criterios y cantidades pedidos; usa maxTotalSeconds para una duración máxima y no confundas el nombre de destino con el filtro de origen. Para reproducir la primera, segunda, tercera u otra canción más escuchada, usa player_memory_rank con su posición, no busques un título literal. Distingue artista favorito de canción favorita. Solo si solicita GUARDAR un artista como favorito usa player_favorite_artist. Si solicita reproducir canciones de un artista, usa player_collection_action con artist y source adecuados; no uses el nombre del artista como título ni conviertas una orden de reproducción en favorito. Si pregunta cuáles son sus favoritos, usa player_favorite_list, sin inventar datos. El nombre explícito del mensaje nuevo siempre prevalece sobre el contexto anterior. Si el usuario pide marcar o quitar como favorita una canción concreta, incluso mediante una referencia a un título del turno anterior, usa player_favorite_track directamente con el título y artista. No inventes el título ni actúes si solo pregunta si ya es favorita. Si hay varias acciones y todas están disponibles en las herramientas iniciales, emite las llamadas en el orden solicitado; de lo contrario llama route_player con intención control. Para peticiones ambiguas o que necesitan contexto, llama route_player con la intención adecuada. Incluye referencias como "otra", "esa", "más fuerte" si el contexto musical lo indica. Una pregunta sobre qué es un género musical es general; preguntar qué suena aquí es query. Nunca uses control para una negación, ejemplo hipotético o explicación de cómo funciona un botón. Para una solicitud real como "¿podrías bajar el volumen?" usa control. Si piden reproducir algo según sus gustos usa control; si solo piden sugerencias usa recommendation.';
         let route;
         try { route=decodeGeminiRoute(await callModel(system,message,3000,false,generalTurns,geminiRequestOptions(false,false).timeout,'route')); }
         catch(error){throw Object.assign(new Error(error?.message||'Gemini no está disponible.'),{routeUnavailable:true});}
@@ -2167,7 +2190,7 @@
           const confirmation=favoriteConfirmationAnswer(message,normalizeVoiceText);
           const prior=(!pending&&confirmation==='yes')?favoriteConfirmationFromHistory(message,generalTurns,normalizeVoiceText):null;
           const confirmed=pending&&pending.expires>=Date.now()&&confirmation==='yes'&&tracks.some(t=>t.id===pending.trackId)?pending.command:prior;
-          const favoriteIntent=confirmed||parsePreferenceEdit(message,normalizeVoiceText)||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
+          const favoriteIntent=confirmed||favoriteArtistReply(message,generalTurns,normalizeVoiceText)||parseArtistPlayback(message,normalizeVoiceText)||parsePreferenceEdit(message,normalizeVoiceText)||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
           if(pending&&pending.expires>=Date.now()&&confirmation==='no'){
             reply='De acuerdo, no cambié tus favoritas.';
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
@@ -3203,6 +3226,23 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return {track:tracks[best.index],index:best.index};
       }
       async function executeVoiceCommand(cmd) {
+        if(cmd.type==='artist-playback'){
+          const matches=tracks.map((track,index)=>({track,index})).filter(r=>artistMatchesTrack(r.track,cmd.artist,normalizeVoiceText));
+          const chosen=matches.filter(r=>!cmd.favorites||r.track.favorite);
+          if(!chosen.length){
+            if(matches.length&&cmd.favorites)return 'Encontré '+matches.length+' canciones de '+cmd.artist+', pero ninguna está marcada como favorita. Guardar al artista como favorito no marca sus canciones. Puedes pedir que reproduzca una sin ese filtro.';
+            return 'No encontré canciones de '+cmd.artist+' en la biblioteca cargada, ni en sus etiquetas de artista ni en los nombres de archivos sin artista identificado.';
+          }
+          if(!cmd.multiple&&chosen.length>1){
+            lastMusicSelection=musicSelectionSnapshot({rows:chosen.slice(0,30),start:0,total:chosen.length},{artist:cmd.artist,source:cmd.favorites?'favorites':'all'},Date.now());
+            voiceChoiceState.items=[];
+            return 'Encontré '+chosen.length+' canciones de '+cmd.artist+'. ¿Cuál quieres escuchar? '+chosen.slice(0,30).map((r,i)=>(i+1)+'. '+labelOf(r.track)).join('; ')+'. Dime «reproduce la segunda» o el número correspondiente.';
+          }
+          const first=chosen[0],started=(activeIndex===first.index&&!audio.paused)||await playTrack(first.index);
+          if(!started)return 'Encontré '+labelOf(first.track)+', pero no pude iniciar la reproducción. No cambié la cola.';
+          if(cmd.multiple){const next=chosen.slice(1,100).map(r=>r.track.id);queue=[...next,...queue.filter(id=>!next.includes(id)&&id!==first.track.id)];renderQueue();}
+          return 'Reproduciendo '+labelOf(first.track)+'.';
+        }
         if(cmd.type==='preference-list'||cmd.type==='preference-edit'){
           if(!musicMemoryEnabled)return 'La memoria musical está en pausa. Actívala para administrar tus gustos.';
           const local=musicMemory.preferences,remote=typeof memoryOther!=='undefined'?memoryOther.preferences:[];
