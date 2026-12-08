@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.5.5 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.5.6 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -2256,6 +2256,26 @@
         return await localPlayerFallback(message,'invalid');
       }
 
+      // Strict, single-action fast path: never use permissive fuzzy parsing here.
+      function instantPlayerCommand(message){
+        const t=normalizeControlIntent(message);
+        if(!t||/^(?:no|nunca|que|como|cual|por que|cuando|quien|dime|explica|puedo|se puede)\b/.test(t))return null;
+        if(/^(?:pausa|pausalo|para|detente|stop)(?: (?:la musica|el audio|la cancion|el tema|la reproduccion))?$/.test(t))return {type:'pause'};
+        if(/^(?:reanuda|continua|sigue|play|reproduce)(?: (?:la musica|el audio|la cancion|el tema|la reproduccion))?$/.test(t))return {type:'play'};
+        if(/^(?:(?:siguiente|proxima|proximo|next)(?: (?:cancion|tema|pista))?|(?:pasa|salta|cambia)(?: a)? (?:la |el )?(?:siguiente|proxima|proximo)(?: (?:cancion|tema|pista))?)$/.test(t))return {type:'next'};
+        if(/^(?:(?:anterior|previa|previo|atras)(?: (?:cancion|tema|pista))?|(?:vuelve|regresa|retrocede)(?: a)? (?:la |el )?(?:anterior|(?:cancion|tema|pista) anterior))$/.test(t))return {type:'previous'};
+        if(/^(?:silencia|mute|quita el sonido|pon en silencio)(?: (?:la musica|el audio))?$/.test(t))return {type:'mute'};
+        if(/^(?:desmutea|quita el silencio|activa el sonido|devuelve el sonido)$/.test(t))return {type:'unmute'};
+        let m=t.match(/^(?:(?:pon|ajusta|sube|baja|cambia) (?:el )?)?volumen(?: (?:al|a|en|de))? (\d{1,3})(?: (?:por ciento|porciento))?$/);
+        if(m&&+m[1]<=MAX_VOLUME*100)return {type:'volume-set',value:+m[1]/100};
+        m=t.match(/^(sube|baja|subele|bajale)(?: (?:un poco|un poquito|un poco mas))?(?: el)? (?:volumen|sonido|audio)(?: (?:un poco|un poquito|un poco mas))?$/);
+        if(m)return {type:'volume-step',value:m[1].startsWith('sub')?.1:-.1};
+        m=t.match(/^(adelanta|avanza|retrocede|rebobina) (\d{1,3}) (segundos?|minutos?)$/);
+        if(m)return {type:'seek-delta',value:+m[2]*(m[3].startsWith('min')?60:1)*(/retrocede|rebobina/.test(m[1])?-1:1)};
+        if(/^(?:reinicia (?:la cancion|el tema)|desde el principio|vuelve al inicio)$/.test(t))return {type:'seek-absolute',value:0};
+        if(/^(?:que (?:esta sonando|suena|cancion es)|como se llama esta cancion)$/.test(t))return {type:'now'};
+        return null;
+      }
       async function dispatchRequest(rawText, source = 'text') {
         const message = String(rawText || '').trim();
         if (!message || chatBusy) {
@@ -2269,15 +2289,20 @@
         try { maybePlayContextualChirp(message, source); } catch (error) { console.debug("Chirp opcional:",error?.message); }
         chatStatus.textContent = source === 'voice' ? 'Te escuché. Procesando…' : 'Procesando…';
         let reply = '';
+        const instant=instantPlayerCommand(message);
         try {
           const pending=pendingFavoriteConfirmation;
           pendingFavoriteConfirmation=null;
           const confirmation=favoriteConfirmationAnswer(message,normalizeVoiceText);
           const prior=(!pending&&confirmation==='yes')?favoriteConfirmationFromHistory(message,generalTurns,normalizeVoiceText):null;
           const confirmed=pending&&pending.expires>=Date.now()&&confirmation==='yes'&&tracks.some(t=>t.id===pending.trackId)?pending.command:prior;
-          const favoriteIntent=confirmed||favoriteArtistReply(message,generalTurns,normalizeVoiceText)||parseArtistPlayback(message,normalizeVoiceText)||parsePreferenceEdit(message,normalizeVoiceText)||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
-          const identificationIntent=parseIdentificationRequest(message,normalizeControlIntent);
-          if(identificationIntent){
+          const favoriteIntent=instant?null:confirmed||favoriteArtistReply(message,generalTurns,normalizeVoiceText)||parseArtistPlayback(message,normalizeVoiceText)||parsePreferenceEdit(message,normalizeVoiceText)||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
+          const identificationIntent=instant?null:parseIdentificationRequest(message,normalizeControlIntent);
+          if(instant){
+            reply=await executeVoiceCommand(instant);
+            generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:String(reply||'')}]});
+            if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
+          } else if(identificationIntent){
             reply=await executeIdentificationRequest(identificationIntent);
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:String(reply||'')}]});
             if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
@@ -2314,7 +2339,8 @@
           appendChat('WOODSTOCK', reply);
           voiceStatus.textContent = reply.length > 200 ? reply.slice(0,197) + '…' : reply;
           chatStatus.textContent = source === 'voice' ? 'Respuesta recibida por voz y escrita en el chat.' : 'Respuesta lista.';
-          speak(reply);
+          const quickSpeech=source==='voice'&&instant&&['next','previous','play'].includes(instant.type)&&/^Reproduciendo /.test(reply)?(instant.type==='next'?'Siguiente canción.':instant.type==='previous'?'Canción anterior.':'Reproduciendo.'):reply;
+          speak(quickSpeech);
         } catch (error) {
           reply = 'No pude completar la petición. ' + (error?.message || 'Revisa la conexión en Ajustes.');
           appendChat('WOODSTOCK', reply);
@@ -2322,7 +2348,7 @@
           speak(reply);
         } finally {
           chatBusy = false; chatSend.disabled = false;
-          if (listening && !ttsInProgress && !voiceTabPaused && !voicePageLeaving) { clearTimeout(restartTimer); restartTimer=setTimeout(beginRecognition,450); }
+          if (listening && !ttsInProgress && !voiceTabPaused && !voicePageLeaving) { clearTimeout(restartTimer); restartTimer=setTimeout(beginRecognition,250); }
           if (source === 'text') chatQuestion.focus();
         }
       }
@@ -4655,7 +4681,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             stopMicTracks(filteredMicStream); filteredMicStream = null;
             if (canListen()) {
               clearTimeout(restartTimer);
-              restartTimer = setTimeout(beginRecognition,450);
+              restartTimer = setTimeout(beginRecognition,250);
             }
           };
           if (filtered) session.start(filteredMicStream.getAudioTracks()[0]);
