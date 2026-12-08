@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.4.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.4.1 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -426,6 +426,7 @@
       </div>
     </section>
 
+    <div id="cloud-access-prompt" class="cloud-library" hidden><strong>Tu música en todos tus dispositivos</strong><p class="cloud-help">Conecta una vez con tu contraseña de biblioteca para recuperar automáticamente tus canciones privadas.</p><button type="button" id="cloud-access-open" class="primary">Conectar mi biblioteca</button></div>
     <details class="cloud-library" id="cloud-library" aria-labelledby="cloud-library-title">
       <summary class="cloud-head"><span id="cloud-library-title" class="cloud-toggle-title">☁ Biblioteca privada de Woodstock</span><span class="cloud-toggle-icon" aria-hidden="true">⌄</span></summary><div class="cloud-content"><p class="cloud-help">R2 · Hasta 9 GB de límite preventivo</p>
       <p class="cloud-help">Las canciones guardadas se recuperan automáticamente al conectar la biblioteca. Los archivos nuevos siguen siendo locales hasta que pulses «Subir música local». El almacén nuevo es independiente de la biblioteca anterior. Sube solo música propia o autorizada.</p>
@@ -4837,6 +4838,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
       }
       cloudRemember.checked = Boolean(storedCloudPassword());
+      const accessPrompt=document.querySelector('#cloud-access-prompt');
+      const accessPanel=document.querySelector('#cloud-library');
+      document.querySelector('#cloud-access-open').addEventListener('click',()=>{accessPanel.open=true;cloudRemember.checked=true;cloudPassword.focus();});
       let cloudReady = false;
       let cloudBusy = false;
       const cloudAuth = () => ({ 'X-Sonora-Library-Token': cloudToken });
@@ -4862,6 +4866,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           cloudProvider.options[1].disabled=config.provider==='none';
           cloudProvider.value=config.r2Enabled?'r2':'legacy';
           cloudReady=Boolean(config.enabled);
+          accessPrompt.hidden=!cloudReady||Boolean(storedCloudPassword());
           cloudMessage(cloudReady?(config.r2Enabled?'☁ Woodstock R2 configurado.':'☁ Biblioteca anterior configurada.')+' Introduce la contraseña para consultar la biblioteca.':'♫ Modo local. Almacenamiento privado pendiente de configurar.');
           cloudConnect.disabled = !cloudReady;
           // Solo autoconectar cuando esta persona eligió recordar la contraseña aquí.
@@ -4887,6 +4892,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const res = await cloudRequest(cloudTracks());
           const list = await res.json();
           remoteList=list;
+          accessPrompt.hidden=true;
           cloudUpload.disabled = false;
           cloudDownload.disabled = false;
           if (cloudRemember.checked) rememberCloudPassword(candidate);
@@ -4895,7 +4901,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             ' canciones compartidas.' + (cloudRemember.checked ? ' Contraseña recordada en este navegador.' : ''));
           memoryCloudConnected=true;memoryDirty=true;syncMusicMemory(true);await refreshCloudUsage();refreshAcousticLink();
         } catch (error) {
-          cloudToken = '';memoryCloudConnected=false;memoryOther=emptyMusicMemory();renderMusicMemory();
+          cloudToken = '';accessPrompt.hidden=false;memoryCloudConnected=false;memoryOther=emptyMusicMemory();renderMusicMemory();
           cloudUpload.disabled = true;
           cloudDownload.disabled = true;
           // A network failure must not erase the user's saved access. Forget only on explicit request.
@@ -4929,7 +4935,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
       });
       cloudForget.addEventListener('click', () => {
-        cloudToken = '';resetAcousticLink();cloudUsage.hidden=true;memoryCloudConnected=false;memoryOther=emptyMusicMemory();clearTimeout(memorySyncTimer);renderMusicMemory();memorySyncMessage('Memoria local. Conecta la biblioteca para sincronizar.');
+        cloudToken = '';accessPrompt.hidden=!cloudReady;resetAcousticLink();cloudUsage.hidden=true;memoryCloudConnected=false;memoryOther=emptyMusicMemory();clearTimeout(memorySyncTimer);renderMusicMemory();memorySyncMessage('Memoria local. Conecta la biblioteca para sincronizar.');
         cloudPassword.value = '';
         cloudRemember.checked = false;
         forgetStoredCloudPassword();
@@ -4977,7 +4983,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           remote = remote || await (await cloudRequest(cloudTracks())).json();
           const known = new Set(tracks.map(track => track.file.name + '|' + track.file.size));
           const knownIds = new Set(tracks.map(track=>track.cloudId).filter(Boolean));
+          const recoveryToken=cloudToken;
           for (const item of remote) {
+            if(cloudToken!==recoveryToken)break;
             if (knownIds.has(item.id)||known.has(item.name + '|' + item.size)) continue;
             cloudMessage('Descargando ' + item.name + '…');
             const res = await cloudRequest(cloudTracks()+'/' + encodeURIComponent(item.id) + '/audio');
@@ -4985,6 +4993,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             const file = new File([blob], item.name, { type: item.mime || 'audio/mpeg', lastModified: item.added || Date.now() });
             let metadata=null;
             if(cloudProvider.value==='r2')try{metadata=await (await cloudRequest(cloudTracks()+'/'+encodeURIComponent(item.id)+'/metadata')).json();}catch{}
+            if(cloudToken!==recoveryToken)break;
             addFiles([file],metadata,cloudProvider.value==='r2'?item.id:null);
             known.add(item.name + '|' + item.size);knownIds.add(item.id);
             imported++;
@@ -4994,6 +5003,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         finally { cloudBusy = false; cloudProvider.disabled=false; cloudUpload.disabled = false; cloudDownload.disabled = false; }
       }
       cloudDownload.addEventListener('click',()=>recoverCloudTracks());
+      window.addEventListener('online',()=>{if(cloudToken)recoverCloudTracks();else if(storedCloudPassword())initServerLibrary();});
       syncSettings();
       restoreLibrary().then(()=>initServerLibrary());
       if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
