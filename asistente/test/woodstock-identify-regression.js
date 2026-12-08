@@ -128,3 +128,15 @@ assert.equal(authorCtx.musicAuthorNames({musicMetadata:{credits:[{role:'composer
 assert.equal(authorCtx.musicAuthorNames({musicMetadata:{credits:[{role:'producer',name:'Other'}]}}),'');
 assert.equal(authorCtx.musicAuthorNames({musicMetadata:{composers:['Existing author']}}),'Existing author');
 console.log('Woodstock author display regression passed');
+
+const hintStart=script.indexOf('function parseWriterHints('),hintEnd=script.indexOf('function missingMusicFields(',hintStart);
+assert.ok(hintStart>=0&&hintEnd>hintStart);
+const hintCtx=vm.createContext({normalizeVoiceText:s=>String(s||'').toLowerCase().trim(),cleanIdentifyHint:s=>typeof s==='string'?s.trim():'',validCreditSource:s=>typeof s==='string'&&s.startsWith('https://musicbrainz.org/work/')});
+vm.runInContext(script.slice(hintStart,hintEnd),hintCtx);
+assert.equal(JSON.stringify(hintCtx.parseWriterHints('{"names":["A","a","B","C","D",42]}')),'["a","B","C"]');
+assert.equal(JSON.stringify(hintCtx.parseWriterHints('invalid')),'[]');
+assert.equal(JSON.stringify(hintCtx.parseWriterHints('{"name":"A"}')),'["A"]');
+const verifiedSource='https://musicbrainz.org/work/'+work;
+const merged=hintCtx.mergeVerifiedCredits([{role:'composer',name:'A'},{role:'lyricist',name:'B',source:verifiedSource}],[{role:'composer',name:'a',source:verifiedSource},{role:'producer',name:'C'}]);
+assert.equal(merged.length,3);assert.equal(merged[0].source,verifiedSource);assert.equal(merged[1].name,'B');
+console.log('Woodstock verified author merge and bounded hints passed');
