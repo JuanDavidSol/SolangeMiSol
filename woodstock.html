@@ -775,16 +775,16 @@
       // Gapless uses the AudioContext clock, not a timer, to join decoded local tracks.
       function createGapless(native,controls,options){
         const events=new EventTarget(), types=['play','playing','pause','ended','timeupdate','seeking','seeked','loadedmetadata','waiting','emptied','error','volumechange','ratechange'];
-        let current=null,pending=null,loading=null,starting=false,generation=0,ending=false,volumeNode=null,timer=null;
+        let current=null,pending=null,loading=null,failedNext=null,starting=false,generation=0,ending=false,volumeNode=null,timer=null;
         const emit=name=>events.dispatchEvent(new Event(name));
         const ctx=()=>options.context();
         const time=()=>ctx().currentTime;
-        const position=()=>current?Math.max(0,Math.min(current.buffer.duration,current.paused?current.offset:current.offset+time()-current.when)):native.currentTime;
+        const position=()=>current?Math.max(0,Math.min(current.buffer.duration,current.paused?current.offset:current.offset+Math.max(0,time()-current.when))):native.currentTime;
         const update=()=>{if(!current)return;controls.range.max=String(current.buffer.duration);controls.range.value=String(position());controls.label.textContent=options.format(position())+' / '+options.format(current.buffer.duration);};
         function show(on){native.style.display=on?'none':'';controls.row.hidden=!on;if(on)update();}
         function stop(node){if(node){node.onended=null;try{node.stop();}catch{}try{node.disconnect();}catch{}}}
         function clearPending(){if(pending)stop(pending.node);pending=null;loading=null;}
-        function reset(){generation++;starting=false;clearPending();if(current)stop(current.node);current=null;ending=false;clearInterval(timer);timer=null;show(false);}
+        function reset(){generation++;starting=false;failedNext=null;clearPending();if(current)stop(current.node);current=null;ending=false;clearInterval(timer);timer=null;show(false);}
         function connect(buffer,when,offset){
           const context=ctx();
           if(!volumeNode){volumeNode=context.createGain();volumeNode.connect(options.input());}
@@ -800,20 +800,20 @@
           if(!current||current.paused||ending)return;
           const next=options.next();
           if(!options.eligible(current.track)||!options.eligible(next)||next===current.track){clearPending();return;}
-          if(pending?.track===next||loading?.track===next)return;
+          if(pending?.track===next||loading?.track===next||failedNext?.track===next&&failedNext?.current===current)return;
           clearPending();
           const request={track:next,generation,current};loading=request;
           decode(next).then(buffer=>{
             if(loading!==request||generation!==request.generation||current!==request.current||current.paused||ending||options.next()!==next||!options.eligible(next))return;
             const when=current.when+current.buffer.duration-current.offset;
-            if(when<=time()+.04)return;
+            if(when<=time()+.04){failedNext=request;return;}
             pending={track:next,buffer,when,node:connect(buffer,when,0)};
-          }).catch(()=>{}).finally(()=>{if(loading===request)loading=null;});
+          }).catch(()=>{if(loading===request)failedNext=request;}).finally(()=>{if(loading===request)loading=null;});
         }
         function tick(){if(current&&!current.paused&&!ending){update();emit('timeupdate');refresh();}}
         function onEnd(item){
           if(current!==item||item.paused)return;
-          item.offset=item.buffer.duration;item.paused=true;item.node=null;ending=true;
+          item.offset=item.buffer.duration;item.paused=true;stop(item.node);item.node=null;ending=true;
           if(pending&&(pending.track!==options.next()||!options.eligible(pending.track)))clearPending();
           update();emit('timeupdate');emit('ended');
           // The existing nextTrack handler chooses the next track synchronously.
@@ -826,23 +826,23 @@
           emit('loadedmetadata');emit('play');emit('playing');tick();
         }
         function play(){
-          if(!current)return native.play();
+          if(!current)return starting?Promise.resolve():native.play();
           if(!current.paused)return Promise.resolve();
           if(current.offset>=current.buffer.duration)current.offset=0;
-          current.when=time()+.025;current.node=connect(current.buffer,current.when,current.offset);
+          failedNext=null;current.when=time()+.025;current.node=connect(current.buffer,current.when,current.offset);
           current.paused=false;const item=current;current.node.onended=()=>onEnd(item);emit('play');emit('playing');tick();return Promise.resolve();
         }
         function pause(){
-          if(!current){if(loading||starting){generation++;starting=false;loading=null;}native.pause();return;}
+          if(!current){if(loading||starting){generation++;starting=false;loading=null;native.pause();emit('pause');return;}native.pause();return;}
           if(current.paused){clearPending();return;}
           current.offset=position();current.paused=true;clearPending();stop(current.node);current.node=null;update();emit('pause');
         }
         function seek(value){
           if(!current){native.currentTime=value;return;}
           if(!Number.isFinite(value))return;
-          const item=current,wasPlaying=!item.paused;clearPending();stop(item.node);item.node=null;
+          const item=current,wasPlaying=!item.paused;failedNext=null;clearPending();stop(item.node);item.node=null;
           item.offset=Math.max(0,Math.min(item.buffer.duration,value));item.paused=true;
-          emit('seeking');if(wasPlaying&&item.offset<item.buffer.duration)play();
+          emit('seeking');if(wasPlaying){if(item.offset<item.buffer.duration)play();else{item.paused=false;onEnd(item);}}
           update();emit('timeupdate');emit('seeked');
         }
         function select(track){
@@ -851,33 +851,35 @@
         }
         async function start(track){
           if(current?.track===track&&!ending){await play();return true;}
+          if(starting)return false;
           if(!options.eligible(track)){reset();return null;}
           if(ending&&pending?.track===track){
             const next=pending;pending=null;loading=null;generation++;
             activate({track,buffer:next.buffer,when:next.when,offset:0,paused:false,node:next.node,url:options.url(track)});
             return true;
           }
-          reset();native.pause();const id=++generation;starting=true;
+          reset();const id=++generation;starting=true;native.pause();emit('play');
           try{
             if(ctx().state==='suspended')await ctx().resume();
             const buffer=await decode(track);
             if(id!==generation||options.active()!==track)return false;
             starting=false;if(!options.eligible(track))return null;
-            const when=time()+.035,node=connect(buffer,when,0);
-            activate({track,buffer,when,offset:0,paused:false,node,url:options.url(track)});
+            const url=options.url(track),when=time()+.035,node=connect(buffer,when,0);
+            activate({track,buffer,when,offset:0,paused:false,node,url});
             return true;
           }catch{if(id!==generation)return false;reset();options.status('Gapless no disponible para esta pista; reproducción normal.');return null;}
         }
         function fallbackRate(){
           if(!current)return;
           const src=current.url,offset=position(),playing=!current.paused;reset();
-          native.src=src;native.load();
           native.addEventListener('loadedmetadata',()=>{if(native.src===src){native.currentTime=Math.min(offset,native.duration||offset);if(playing)native.play().catch(()=>{});}},{once:true});
+          native.src=src;native.load();
         }
         const audio=new Proxy(native,{
           get(target,key){
             if(key==='addEventListener'||key==='removeEventListener')return events[key].bind(events);
             if(key==='play')return play;if(key==='pause')return pause;
+            if(key==='paused'&&starting)return false;
             if(key==='load')return ()=>{reset();native.load();};
             if(key==='removeAttribute')return name=>{if(name==='src')reset();native.removeAttribute(name);};
             if(current){
