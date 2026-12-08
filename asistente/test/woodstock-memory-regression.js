@@ -42,3 +42,15 @@ assert.equal(micCtx.micEpoch,2);
 assert.ok(script.includes('echoCancellation:true,noiseSuppression:true,autoGainControl:true'));
 assert.ok(script.includes('session.start(filteredMicStream.getAudioTracks()[0])'));
 console.log('Woodstock microphone lifecycle checks passed');
+
+const optsStart=script.indexOf('function geminiRequestOptions('),optsEnd=script.indexOf('async function askPlayerGemini(',optsStart);
+assert.ok(optsStart>=0&&optsEnd>optsStart);
+const optsCtx=vm.createContext({});
+vm.runInContext(script.slice(optsStart,optsEnd),optsCtx);
+assert.equal(optsCtx.geminiRequestOptions(false,false).timeout,60000);
+assert.equal(optsCtx.geminiRequestOptions(false,true).tools,false);
+assert.equal(optsCtx.geminiRequestOptions(true,true).tools,'required');
+assert.equal(optsCtx.geminiRequestOptions(true,false).tools,true);
+assert.equal(optsCtx.geminiRequestOptions(true,true).timeout,25000);
+assert.ok(script.includes('callModel(musical?system:GENERAL_SYSTEM,prompt,musical?1500:3000'));
+console.log('Woodstock Gemini request routing checks passed');
