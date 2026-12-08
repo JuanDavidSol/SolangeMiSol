@@ -510,7 +510,7 @@
       <div class="cloud-actions"><label><input type="checkbox" id="cloud-auto-upload" checked> Compartir automáticamente las canciones nuevas en R2 (solo música autorizada)</label></div>
       <div class="cloud-actions"><label><input type="checkbox" id="cloud-auto-offline" checked> Descargar automáticamente para escuchar sin Internet</label></div>
       <p id="cloud-offline-status" class="cloud-status" role="status" aria-live="polite">Las canciones locales estarán disponibles sin conexión.</p>
-      <div class="cloud-actions"><label><input type="checkbox" id="connect-enabled" checked> Sincronizar favoritos, playlists, cola y ajustes musicales</label><button type="button" id="connect-now">Sincronizar ahora</button><button type="button" id="connect-resume" hidden>Continuar última canción</button></div>
+      <div class="cloud-actions"><label><input type="checkbox" id="connect-enabled" checked> Sincronizar favoritos, playlists, cola, letras y ajustes musicales</label><button type="button" id="connect-now">Sincronizar ahora</button><button type="button" id="connect-resume" hidden>Continuar última canción</button></div>
       <p id="connect-status" class="cloud-status" role="status" aria-live="polite">Connect · conecta tu biblioteca privada.</p>
       <div class="cloud-actions" id="connect-conflicts" hidden><button type="button" id="connect-local">Conservar mis cambios locales</button><button type="button" id="connect-remote">Usar versión de la nube</button></div>
       <div class="cloud-actions"><button type="button" id="stability-check">Comprobar estado del reproductor</button></div>
@@ -5459,10 +5459,12 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       const connectClone=v=>JSON.parse(JSON.stringify(v));
       const sharedId=t=>t&&!t.cloudMissing&&/^[a-f0-9]{64}$/.test(t.cloudId||'')?t.cloudId:null;
       const connectTrack=id=>tracks.find(t=>sharedId(t)===id);
+      const connectLyricSignatures=new WeakMap();
+      function connectLyricSignature(t){const old=connectLyricSignatures.get(t);if(old?.text===t.lyrics)return old.signature;const signature=lyricSignature(t.lyrics);connectLyricSignatures.set(t,{text:t.lyrics,signature});return signature;}
       function persistConnect(){saveSetting(CONNECT_LOCAL,JSON.stringify(connectState));}
       function connectSnapshot(){
         const out={};
-        for(const t of tracks){const id=sharedId(t);if(id)out['fav:'+id]=Boolean(t.favorite);}
+        for(const t of tracks){const id=sharedId(t);if(!id)continue;out['fav:'+id]=Boolean(t.favorite);if(typeof t.lyrics==='string'&&t.lyrics.length){const signature=connectLyricSignature(t),a=t.lyricsAlignment;const times=a?.signature===signature&&Array.isArray(a.times)&&a.times.length>0&&a.times.length<=180?a.times.slice():null;out['lyric:'+id]={signature,delay:lyricsDelay(t),times};}}
         for(const p of playlists){
           if(!/^[a-zA-Z0-9_-]{1,100}$/.test(p.id)||!p.name?.trim()||p.name.length>120||!Array.isArray(p.ids)||p.ids.length>500)continue;
           const ids=p.ids.map(id=>sharedId(tracks.find(t=>t.id===id)));
@@ -5483,7 +5485,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         for(const [key,value] of Object.entries(current)){
           if(!Object.prototype.hasOwnProperty.call(base,key)){
             // Fresh device defaults must not replace cloud preferences or favorites.
-            if(key.startsWith('fav:')?value===true:key.startsWith('list:')||key==='resume'||key==='queue'&&value.length){
+            if(key.startsWith('fav:')?value===true:key.startsWith('lyric:')?Boolean(value.delay||value.times):key.startsWith('list:')||key==='resume'||key==='queue'&&value.length){
               if(!connectState.pending[key]&&!connectRemote[key])connectState.pending[key]={key,base:connectState.versions[key]||0,value:connectClone(value)};
             }
           }else if(!connectEqual(base[key],value)){
@@ -5511,6 +5513,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             if(p){p.name=value.name;p.ids=ids;}else playlists.push({id,name:value.name,ids});
           }
           savePlaylists();
+        }else if(key.startsWith('lyric:')){
+          const t=connectTrack(key.slice(6));if(!t||!t.lyrics||connectLyricSignature(t)!==value.signature)return false;
+          if(value.times&&parseLrc(t.lyrics).length!==value.times.length)return false;
+          t.lyricsDelay=value.delay;t.lyricsAlignment=value.times?{signature:value.signature,times:value.times.slice()}:null;writeRecord(recordFor(t));if(tracks[activeIndex]===t){extrasFor='';renderLyrics(t);}
         }else if(key==='queue'){
           const ids=value.map(hash=>connectTrack(hash)?.id);if(!ids.every(Boolean)||queue.some(id=>!sharedId(tracks.find(t=>t.id===id))))return false;
           queue=ids;
