@@ -102,17 +102,26 @@ const server=http.createServer((req,res)=>{
  await send('Prepara una sesión DJ de fiesta con dos canciones','Preparé 2 canciones');
  assert.equal(await page.locator('#ai-dj-output li').count(),2);
  assert(calls>=2);assert(plans>=3);assert(reviews>=1);
- await page.locator('#chat-question').fill('Reproduce la canción actual desde la mitad');
- // Begin playback on a real synthetic track via the existing DJ session.
- await page.locator('#ai-dj-play').click();
- await page.waitForFunction(()=>{const a=document.querySelector('audio');return a&&!a.paused&&Number.isFinite(a.duration)&&a.duration>0;});
+ // Native and Gapless have different transport implementations. Test both explicitly.
+ await send('Desactiva Gapless','Gapless desactivado');
+ await page.getByRole('button',{name:'Reproducir Intelligence-a.wav',exact:true}).click();
+ await page.waitForFunction(()=>{const a=document.querySelector('#audio-player');return !a.paused&&Number.isFinite(a.duration)&&a.duration>0;});
  await send('Reproduce la canción actual desde la mitad','Posición verificada');
- assert(await page.evaluate(()=>{const a=document.querySelector('audio');return a.currentTime>=a.duration*.45&&a.currentTime<a.duration;}));
+ assert(await page.evaluate(()=>{const a=document.querySelector('#audio-player');return a.currentTime>=a.duration*.45&&a.currentTime<a.duration;}));
  await send('Pausa; activa Smart Mix','Plan de 2 acciones verificado');
- assert(await page.evaluate(()=>document.querySelector('audio').paused));
+ assert(await page.evaluate(()=>document.querySelector('#audio-player').paused));
  assert.equal(await page.evaluate(()=>localStorage.getItem('woodstock-studio-smartmix')),'true');
  await send('Reproduce la canción actual desde la mitad; borra archivos','No ejecuté el plan');
- assert(await page.evaluate(()=>document.querySelector('audio').paused));
+ assert(await page.evaluate(()=>document.querySelector('#audio-player').paused));
+ await send('Activa Gapless','Gapless activado');
+ await page.getByRole('button',{name:'Reproducir Intelligence-b.wav',exact:true}).click();
+ await page.waitForFunction(()=>!document.querySelector('#gapless-transport').hidden);
+ await send('Reproduce la canción actual desde la mitad','Posición verificada');
+ assert(await page.evaluate(()=>{const p=document.querySelector('#gapless-position');return Number(p.value)>=Number(p.max)*.45&&Number(p.value)<Number(p.max);}));
+ await send('Pausa; desactiva Smart Mix','Plan de 2 acciones verificado');
+ const paused=await page.locator('#gapless-position').inputValue();
+ await page.waitForTimeout(350);
+ assert.equal(await page.locator('#gapless-position').inputValue(),paused);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
