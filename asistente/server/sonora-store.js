@@ -41,6 +41,20 @@ function authorized(req) {
   const received = crypto.createHash('sha256').update(value).digest();
   return crypto.timingSafeEqual(expected, received);
 }
+// Limited, signed session for native audio requests; never accepts a library password in a URL.
+const streamCookie='woodstock_stream';
+const streamPath='/api/sonora/r2/stream';
+function streamSignature(value){return crypto.createHmac('sha256',TOKEN).update('woodstock-stream-v1:'+value).digest('hex');}
+function streamSession(res,clear=false){
+  const value=String(Date.now()+3600000)+'.'+crypto.randomBytes(16).toString('hex');
+  res.setHeader('Set-Cookie',streamCookie+'='+(clear?'':value+'.'+streamSignature(value))+'; Path='+streamPath+'; HttpOnly; Secure; SameSite=Strict; Max-Age='+(clear?0:3600));
+}
+function streamAuthorized(req){
+  const cookie=String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith(streamCookie+'='));
+  const match=/^(\d{13})\.([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(cookie?.slice(streamCookie.length+1)||'');
+  if(!match||Number(match[1])<Date.now()||Number(match[1])>Date.now()+3600000)return false;
+  return crypto.timingSafeEqual(Buffer.from(match[3],'hex'),Buffer.from(streamSignature(match[1]+'.'+match[2]),'hex'));
+}
 function sameSite(req) {
   const origin = req.headers.origin;
   if (!origin) return true;
@@ -115,7 +129,7 @@ async function download(res, id) {
 module.exports = async function handleSonora(req,res,url) {
   const p=url.pathname;
   if(p==='/api/sonora/status' && req.method==='GET')
-    return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,r2Enabled:r2Store.enabled&&TOKEN.length>=16,r2Verified:r2Store.health().verified,acousticEnabled:acousticStore.enabled&&acousticStore.engineReady()&&TOKEN.length>=16,acousticLinkEnabled:acousticStore.enabled&&r2Store.enabled&&TOKEN.length>=16,memoryEnabled:await memoryStore.ready()});
+    return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,r2Enabled:r2Store.enabled&&TOKEN.length>=16,r2Verified:r2Store.health().verified,streamingEnabled:r2Store.enabled&&TOKEN.length>=16,acousticEnabled:acousticStore.enabled&&acousticStore.engineReady()&&TOKEN.length>=16,acousticLinkEnabled:acousticStore.enabled&&r2Store.enabled&&TOKEN.length>=16,memoryEnabled:await memoryStore.ready()});
   if(p.startsWith('/api/sonora/fingerprint-engine/'))return acousticStore.serveEngine(req,res,url,reply);
   if(p==='/api/sonora/enrich'&&req.method==='GET'){
     if(!sameSite(req)||req.headers['x-woodstock-identify']!=='1'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reply(res,403,{error:'Origen no permitido.'});
@@ -129,7 +143,16 @@ module.exports = async function handleSonora(req,res,url) {
   }
   if(!enabled) return reply(res,503,{error:'Biblioteca compartida no configurada. Conecta un repositorio privado GitHub o un disco persistente y define SONORA_LIBRARY_TOKEN.'});
   if(!sameSite(req)) return reply(res,403,{error:'Solicitud de origen no permitido.'});
+  if(p===streamPath+'/logout'&&req.method==='POST'){
+    streamSession(res,true);return reply(res,200,{ok:true});
+  }
+  if(/^\/api\/sonora\/r2\/stream\/[a-f0-9]{64}$/.test(p)&&['GET','HEAD'].includes(req.method)){
+    if(!streamAuthorized(req))return reply(res,401,{error:'Conecta tu biblioteca privada.'});
+    return r2Store.handle(req,res,url,reply);
+  }
   if(!authorized(req)) return reply(res,401,{error:'Contraseña de la biblioteca incorrecta.'});
+  if(p==='/api/sonora/r2/tracks'&&req.method==='GET'&&r2Store.enabled)streamSession(res);
+
   if(p==='/api/sonora/acoustic/link'){
     if(!security.limit('woodstock-acoustic-link:'+security.ip(req),req.method==='POST'?5:30,60000))return reply(res,429,{error:'Demasiadas consultas de vinculación.'});
     return acousticStore.handleLink(req,res,url,reply);

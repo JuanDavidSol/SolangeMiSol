@@ -20,6 +20,15 @@ assert.throws(()=>store.parsePage('<Error/>'));
 assert.equal(store.checkQuota([{size:7}],3,10),true);
 assert.equal(store.checkQuota([{size:7}],4,10),false);
 assert.equal(store.safeName('../song.mp3'),'song.mp3');
+assert.deepEqual(store.byteRange('bytes=0-3',10),{start:0,end:3});
+assert.deepEqual(store.byteRange('bytes=4-',10),{start:4,end:9});
+assert.deepEqual(store.byteRange('bytes=-3',10),{start:7,end:9});
+assert.deepEqual(store.byteRange('bytes=8-30',10),{start:8,end:9});
+assert.equal(store.byteRange('bytes=10-',10),false);
+assert.equal(store.byteRange('bytes=0-1,3-5',10),false);
+assert.equal(store.byteRange('bytes=-0',10),false);
+assert.equal(store.byteRange(undefined,10),null);
+
 const objects=new Map();
 let listCalls=0;
 global.fetch=async (uri,opts)=>{
@@ -34,7 +43,7 @@ global.fetch=async (uri,opts)=>{
   }
   if(opts.method==='PUT'){if(key.startsWith('audio/'))assert.equal(opts.headers['if-none-match'],'*');objects.set(key,Buffer.from(opts.body));return new Response(null,{status:200});}
   if(opts.method==='DELETE'){objects.delete(key);return new Response(null,{status:204});}
-  if(opts.method==='GET'&&objects.has(key)){const body=objects.get(key);return new Response(body,{headers:{'content-length':String(body.length)}});}
+  if(opts.method==='GET'&&objects.has(key)){const body=objects.get(key);if(opts.headers.range){const m=/^bytes=(\d+)-(\d+)$/.exec(opts.headers.range);assert.ok(m);const part=body.subarray(+m[1],+m[2]+1);return new Response(part,{status:206,headers:{'content-length':String(part.length),'content-range':'bytes '+m[1]+'-'+m[2]+'/'+body.length}});}return new Response(body,{headers:{'content-length':String(body.length)}});}
   return new Response(null,{status:404});
 };
 function req(method,body){const r=Readable.from(body?[body]:[]);r.method=method;r.headers={'content-length':String(body?.length||0)};return r;}
@@ -63,6 +72,15 @@ async function call(method,endpoint,body){const res={};await store.handle(req(me
   await store.handle(req('GET'),out,new URL('https://example.test/api/sonora/r2/tracks/'+upload.payload.track.id+'/audio'),reply);
   assert.equal(out.status,200);
   assert.deepEqual(Buffer.concat(chunks),audio);
+  const partial=[];
+  const streamOut=new Writable({write(chunk,encoding,cb){partial.push(chunk);cb();}});
+  streamOut.writeHead=(status,headers)=>{streamOut.status=status;streamOut.headers=headers;streamOut.headersSent=true;};
+  const streamReq=req('GET');streamReq.headers.range='bytes=2-5';
+  await store.handle(streamReq,streamOut,new URL('https://example.test/api/sonora/r2/stream/'+upload.payload.track.id),reply);
+  assert.equal(streamOut.status,206);
+  assert.equal(streamOut.headers['Content-Range'],'bytes 2-5/'+audio.length);
+  assert.deepEqual(Buffer.concat(partial),audio.subarray(2,6));
+
   assert.equal((await call('POST','tracks?name=bad.exe',audio)).code,415);
   const metadataPath='tracks/'+upload.payload.track.id+'/metadata';
   const metadata=await call('PUT',metadataPath,Buffer.from(JSON.stringify({title:'Song',artist:'Artist',lyrics:'My authorized lyrics',secret:'not saved'})));
