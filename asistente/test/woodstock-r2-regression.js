@@ -30,14 +30,15 @@ assert.equal(store.byteRange('bytes=-0',10),false);
 assert.equal(store.byteRange(undefined,10),null);
 
 const objects=new Map();
-let listCalls=0;
+let listCalls=0,lastPrefix='';
 global.fetch=async (uri,opts)=>{
   const u=new URL(uri),key=decodeURIComponent(u.pathname.replace(/^\/woodstock-music\/?/,'')); 
   assert.equal(u.hostname,cfg.account+'.r2.cloudflarestorage.com');
   assert.ok(opts.headers.authorization.includes('Credential=test-access/'));
   if(opts.method==='GET'&&!key){
     listCalls++;
-    const rows=[...objects].map(([key,body])=>({key,size:body.length}));
+    const prefix=u.searchParams.get('prefix')||'';lastPrefix=prefix;
+    const rows=[...objects].filter(([key])=>key.startsWith(prefix)).map(([key,body])=>({key,size:body.length}));
     if(rows.length>1&&!u.searchParams.has('continuation-token'))return new Response(xml(rows.slice(0,1),'next'));
     return new Response(xml(rows.length>1?rows.slice(1):rows,null));
   }
@@ -80,6 +81,7 @@ async function call(method,endpoint,body){const res={};await store.handle(req(me
   assert.equal(streamOut.status,206);
   assert.equal(streamOut.headers['Content-Range'],'bytes 2-5/'+audio.length);
   assert.deepEqual(Buffer.concat(partial),audio.subarray(2,6));
+  assert.equal(lastPrefix,'audio/'+upload.payload.track.id+'-');
 
   assert.equal((await call('POST','tracks?name=bad.exe',audio)).code,415);
   const metadataPath='tracks/'+upload.payload.track.id+'/metadata';
