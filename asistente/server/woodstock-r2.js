@@ -202,6 +202,12 @@ function sanitizeConnectEntry(key,value){
     if(!value||typeof value.name!=='string'||!value.name.trim()||value.name.length>120||!connectIds(value.ids))return undefined;
     return {name:value.name.trim(),ids:[...new Set(value.ids)]};
   }
+  if(/^lyric:[a-f0-9]{64}$/.test(key)){
+    if(!value||typeof value.signature!=='string'||!/^[a-f0-9]{1,8}:\d{1,6}$/.test(value.signature)||!Number.isFinite(value.delay)||Math.abs(value.delay)>30)return undefined;
+    const times=value.times;
+    if(times!==null&&(!Array.isArray(times)||times.length>180||!times.length||!times.every((v,i)=>Number.isFinite(v)&&v>=0&&v<=3600&&(i===0||v>=times[i-1]))))return undefined;
+    return {signature:value.signature,delay:value.delay,times:times===null?null:times.slice()};
+  }
   if(key==='queue')return connectIds(value)?value.slice():undefined;
   if(key==='resume')return value&&connectHash(value.id)&&Number.isFinite(value.position)&&value.position>=0&&value.position<=3600?{id:value.id,position:Math.round(value.position*10)/10}:undefined;
   if(key==='pref:shuffle'||key==='pref:silence')return typeof value==='boolean'?value:undefined;
