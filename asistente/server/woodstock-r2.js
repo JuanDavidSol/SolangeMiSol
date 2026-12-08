@@ -1,0 +1,127 @@
+'use strict';
+// Dedicated Woodstock bucket. No fallback to credentials of another service.
+const crypto=require('crypto');
+const path=require('path');
+const {Readable}=require('stream');
+const {pipeline}=require('stream/promises');
+const account=process.env.WOODSTOCK_R2_ACCOUNT_ID||'';
+const bucket=process.env.WOODSTOCK_R2_BUCKET||'';
+const access=process.env.WOODSTOCK_R2_ACCESS_KEY_ID||'';
+const secret=process.env.WOODSTOCK_R2_SECRET_ACCESS_KEY||'';
+const enabled=/^[a-f0-9]{32}$/i.test(account)&&bucket==='woodstock-music'&&Boolean(access&&secret);
+const MAX_BYTES=20*1024*1024;
+const MAX_TOTAL=9000000000;
+const configuredLimit=Number(process.env.WOODSTOCK_R2_MAX_BYTES||MAX_TOTAL);
+const quota=Number.isSafeInteger(configuredLimit)&&configuredLimit>0?Math.min(MAX_TOTAL,configuredLimit):0;
+const MIMES=Object.freeze({'.mp3':'audio/mpeg','.m4a':'audio/mp4','.wav':'audio/wav','.ogg':'audio/ogg','.flac':'audio/flac','.aac':'audio/aac','.opus':'audio/ogg'});
+const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
+const hmac=(k,v)=>crypto.createHmac('sha256',k).update(v).digest();
+const encode=v=>encodeURIComponent(v).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+function sign(config,method,key='',params={},payload=Buffer.alloc(0),extra={},now=new Date()){
+  const host=config.account+'.r2.cloudflarestorage.com';
+  const uri='/'+encode(config.bucket)+(key?'/'+key.split('/').map(encode).join('/'):'');
+  const query=Object.entries(params).map(([k,v])=>[encode(k),encode(v)]).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+'='+v).join('&');
+  const date=now.toISOString().replace(/[:-]|\.\d{3}/g,''),day=date.slice(0,8),digest=hash(payload);
+  const headers={...extra,host,'x-amz-content-sha256':digest,'x-amz-date':date};
+  const names=Object.keys(headers).sort(),signed=names.join(';');
+  const canonical=[method,uri,query,names.map(n=>n+':'+String(headers[n]).trim().replace(/\s+/g,' ')+'\n').join(''),signed,digest].join('\n');
+  const scope=day+'/auto/s3/aws4_request';
+  const signing=hmac(hmac(hmac(hmac('AWS4'+config.secret,day),'auto'),'s3'),'aws4_request');
+  const signature=hmac(signing,['AWS4-HMAC-SHA256',date,scope,hash(canonical)].join('\n')).toString('hex');
+  return {url:'https://'+host+uri+(query?'?'+query:''),headers:{...headers,authorization:'AWS4-HMAC-SHA256 Credential='+config.access+'/'+scope+', SignedHeaders='+signed+', Signature='+signature}};
+}
+async function r2(method,key='',params={},payload=Buffer.alloc(0),extra={}){
+  if(!enabled)throw Error('Configuración privada R2 incompleta.');
+  const signed=sign({account,bucket,access,secret},method,key,params,payload,extra);
+  const res=await fetch(signed.url,{method,headers:signed.headers,redirect:'error',signal:AbortSignal.timeout(45000),...(method==='PUT'?{body:payload}:{})});
+  if(!res.ok){await res.body?.cancel();throw Object.assign(Error('R2 rechazó la operación (HTTP '+res.status+').'),{upstream:res.status});}
+  return res;
+}
+function unxml(v){return v.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi,s=>{
+  const m={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"};if(m[s])return m[s];const n=s.startsWith('&#x')?parseInt(s.slice(3,-1),16):Number(s.slice(2,-1));return String.fromCodePoint(n);
+});}
+function xmlTag(xml,tag){const m=new RegExp('<'+tag+'>([\\s\\S]*?)</'+tag+'>').exec(xml);return m?unxml(m[1]):null;}
+function parsePage(xml){
+  if(!/<ListBucketResult(?:\s|>)/.test(xml))throw Error('Respuesta R2 inválida.');
+  const objects=[];
+  for(const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)){
+    const raw=xmlTag(m[1],'Key'),sizeText=xmlTag(m[1],'Size'),size=Number(sizeText);
+    if(raw===null||sizeText===null||!Number.isSafeInteger(size)||size<0)throw Error('Objeto R2 inválido.');
+    objects.push({key:decodeURIComponent(raw),size});
+  }
+  const truncated=xmlTag(xml,'IsTruncated');
+  if(!['true','false'].includes(truncated))throw Error('Paginación R2 inválida.');
+  const next=truncated==='true'?xmlTag(xml,'NextContinuationToken'):null;
+  if(truncated==='true'&&!next)throw Error('Falta token de paginación.');
+  return {objects,next};
+}
+async function inventory(){
+  const all=[];let next=null;
+  for(let i=0;i<100;i++){
+    const res=await r2('GET','',{'list-type':'2','encoding-type':'url','max-keys':'1000',...(next?{'continuation-token':next}:{})});
+    const page=parsePage(await res.text());all.push(...page.objects);
+    if(!page.next)return all;
+    if(page.next===next)throw Error('Paginación R2 repetida.');
+    next=page.next;
+  }
+  throw Error('Inventario R2 demasiado grande; no se puede comprobar la cuota.');
+}
+function safeName(v){return String(v||'').split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f<>:"|?*]/g,'').trim().slice(0,145);}
+function objectTrack(obj){
+  const m=/^audio\/([a-f0-9]{64})-([0-9]{13})-([A-Za-z0-9_-]+)$/.exec(obj.key);
+  if(!m)return null;
+  const name=Buffer.from(m[3],'base64url').toString('utf8'),mime=MIMES[path.extname(name).toLowerCase()];
+  if(!mime||safeName(name)!==name||obj.size<1||obj.size>MAX_BYTES)return null;
+  return {id:m[1],name,size:obj.size,mime,added:Number(m[2]),key:obj.key};
+}
+const visible=t=>({id:t.id,name:t.name,size:t.size,mime:t.mime,added:t.added});
+function checkQuota(objects,bytes,limit=quota){return Number.isSafeInteger(bytes)&&bytes>0&&objects.reduce((n,o)=>n+o.size,0)+bytes<=limit;}
+let serial=Promise.resolve();
+function serialize(work){const result=serial.then(work);serial=result.catch(()=>{});return result;}
+async function upload(req,res,url,reply){
+  const length=Number(req.headers['content-length']),name=safeName(url.searchParams.get('name')),mime=MIMES[path.extname(name).toLowerCase()];
+  if(!Number.isSafeInteger(length)||length<1||length>MAX_BYTES)return reply(res,413,{error:'Archivo vacío o mayor de 20 MB.'});
+  if(!mime)return reply(res,415,{error:'Formato de audio no admitido.'});
+  return serialize(async()=>{
+    const objects=await inventory();
+    if(!checkQuota(objects,length))return reply(res,507,{error:'La biblioteca alcanzaría su límite preventivo de almacenamiento.'});
+    let received=0;const chunks=[];
+    for await(const chunk of req){received+=chunk.length;if(received>length)return reply(res,400,{error:'Tamaño de carga incorrecto.'});chunks.push(chunk);}
+    if(received!==length)return reply(res,400,{error:'Carga incompleta.'});
+    const body=Buffer.concat(chunks,received),id=hash(body);
+    const existing=objects.map(objectTrack).filter(Boolean).find(t=>t.id===id);
+    if(existing)return reply(res,200,{ok:true,skipped:true,track:visible(existing)});
+    const added=Date.now(),key='audio/'+id+'-'+added+'-'+Buffer.from(name).toString('base64url');
+    const result=await r2('PUT',key,{},body,{'content-type':mime,'if-none-match':'*'});await result.body?.cancel();
+    return reply(res,201,{ok:true,track:{id,name,size:length,mime,added}});
+  });
+}
+async function download(res,id,reply){
+  const track=(await inventory()).map(objectTrack).filter(Boolean).find(t=>t.id===id);
+  if(!track)return reply(res,404,{error:'No encontré el audio en Woodstock R2.'});
+  const response=await r2('GET',track.key);
+  if(Number(response.headers.get('content-length'))!==track.size||!response.body){await response.body?.cancel();return reply(res,502,{error:'El tamaño del audio no coincide.'});}
+  res.writeHead(200,{'Content-Type':track.mime,'Content-Length':track.size,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
+  await pipeline(Readable.fromWeb(response.body),res);
+}
+async function handle(req,res,url,reply){
+  if(!enabled)return reply(res,503,{error:'El almacén Woodstock R2 aún no está configurado.'});
+  try{
+    if(url.pathname==='/api/sonora/r2/usage'&&req.method==='GET'){
+      const objects=await inventory();return reply(res,200,{bytes:objects.reduce((n,o)=>n+o.size,0),limit:quota,tracks:objects.map(objectTrack).filter(Boolean).length});
+    }
+    if(url.pathname==='/api/sonora/r2/tracks'&&req.method==='GET')return reply(res,200,(await inventory()).map(objectTrack).filter(Boolean).sort((a,b)=>a.added-b.added).map(visible));
+    if(url.pathname==='/api/sonora/r2/tracks'&&req.method==='POST')return await upload(req,res,url,reply);
+    const m=/^\/api\/sonora\/r2\/tracks\/([a-f0-9]{64})\/audio$/.exec(url.pathname);
+    if(m&&req.method==='GET')return await download(res,m[1],reply);
+    return false;
+  }catch(error){return reply(res,502,{error:error.upstream?'El almacén R2 rechazó la operación (HTTP '+error.upstream+'). Revisa los permisos.':'No se pudo completar la operación en Woodstock R2.'});}
+}
+let health={verified:false};
+async function verify(){
+  if(!enabled)return health;
+  try{await inventory();health={verified:true};console.info('[Woodstock R2] Inventario privado verificado.');}
+  catch(e){health={verified:false};console.warn('[Woodstock R2] No se pudo verificar el inventario'+(e.upstream?' (HTTP '+e.upstream+')':'')+'.');}
+  return health;
+}
+module.exports={enabled,quota,MAX_BYTES,handle,verify,health:()=>health,sign,parsePage,objectTrack,checkQuota,safeName};
