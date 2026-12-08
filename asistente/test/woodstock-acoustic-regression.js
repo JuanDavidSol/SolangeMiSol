@@ -62,5 +62,38 @@ assert.equal(acoustic.validFingerprint({fingerprint:'A'.repeat(30000),duration:1
   assert.equal(rejected.status,'provider-error');
   assert.equal(rejected.code,4);
   assert.equal(calls,2);
+  const crypto=require('node:crypto'),r2=require('../server/woodstock-r2');
+  const cipherKey=crypto.randomBytes(32),expiry=new Date(Date.now()+600000).toISOString();
+  const link=acoustic.parseLink({user:{apikey:'test-linked-key',link:{code:'ABCD-1234',url:'https://acoustid.org/link?code=ABCD-1234',expires:expiry}}});
+  assert.equal(link.key,'test-linked-key');
+  assert.equal(acoustic.safeLink(link).key,undefined);
+  assert.equal(acoustic.safeLink({...link,state:'approved'}).url,undefined);
+  assert.throws(()=>acoustic.parseLink({user:{apikey:'test-linked-key',link:{code:'ABCD-1234',url:'https://evil.example/link?code=ABCD-1234',expires:expiry}}}));
+  const sealed=r2.sealLink(link,cipherKey);
+  assert.equal(sealed.includes(Buffer.from(link.key)),false);
+  assert.deepEqual(r2.openLink(sealed,cipherKey),link);
+  const tampered=Buffer.from(sealed);tampered[tampered.length-1]^=1;
+  assert.throws(()=>r2.openLink(tampered,cipherKey));
+  let saved=null;
+  r2.enabled=true;r2.readAcoustidLink=async()=>saved;r2.writeAcoustidLink=async value=>{saved=value;};
+  // Clear the read cache via a separate module instance to emulate a server restart.
+  delete require.cache[require.resolve('../server/woodstock-acoustic')];
+  const linked=require('../server/woodstock-acoustic');
+  let approved=false;
+  global.fetch=async(url,opts)=>{
+    assert.equal(opts.headers['Acoustid-App-Key'],'test-app');
+    if(url.endsWith('/user/request_link'))return Response.json({status:'ok',user:{apikey:'test-linked-key',link:{code:'ABCD-1234',url:'https://acoustid.org/link?code=ABCD-1234',expires:expiry}}});
+    assert.equal(opts.headers['Acoustid-User-Key'],'test-linked-key');
+    if(url.endsWith('/user/link_status'))return Response.json({status:'ok',key:{state:approved?'approved':'pending'}});
+    return Response.json({status:'ok',...data});
+  };
+  const reply=(res,code,body)=>({code,body});
+  const pendingLink=await linked.handleLink({method:'POST'},null,null,reply);
+  assert.equal(pendingLink.body.state,'pending');assert.equal(pendingLink.body.key,undefined);
+  approved=true;
+  const confirmation=await linked.handleLink({method:'GET'},null,null,reply);
+  assert.equal(confirmation.body.state,'approved');assert.equal(saved.key,'test-linked-key');
+  assert.equal((await linked.lookup({fingerprint,duration:183})).status,'matched');
+  console.log('Woodstock linked credential encryption and authorization regression passed');
   console.log('Woodstock private AcoustID request contract passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
