@@ -147,7 +147,7 @@ async function lookup(data){
       try{selected.metadata=await enrich.enrichAcoustic(selected.metadata,data.duration);}catch{}
       selected.metadata.fingerprint=data.fingerprint;
     }
-    if(selected.status==='choices')selected.candidates=selected.candidates.map(candidate=>({...candidate,fingerprint:data.fingerprint}));
+    if(selected.status==='choices'){try{selected.candidates=await require('./woodstock-identify').compareAcousticCatalog(selected.candidates,data.duration);}catch{}selected.candidates=selected.candidates.map(candidate=>({...candidate,fingerprint:data.fingerprint}));}
     cacheResult(key,selected);return selected;
   }).catch(()=>({status:'unavailable',reason:'network'})).finally(()=>{pending--;lookupInflight.delete(key);});
   lookupInflight.set(key,task);chain=task.catch(()=>{});return task;
