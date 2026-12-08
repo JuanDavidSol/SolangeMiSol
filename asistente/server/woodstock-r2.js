@@ -55,10 +55,10 @@ function parsePage(xml){
   if(truncated==='true'&&!next)throw Error('Falta token de paginación.');
   return {objects,next};
 }
-async function inventory(){
+async function inventory(prefix=''){
   const all=[];let next=null;
   for(let i=0;i<100;i++){
-    const res=await r2('GET','',{'list-type':'2','encoding-type':'url','max-keys':'1000',...(next?{'continuation-token':next}:{})});
+    const res=await r2('GET','',{'list-type':'2','encoding-type':'url','max-keys':'1000',...(prefix?{prefix}:{}),...(next?{'continuation-token':next}:{})});
     const page=parsePage(await res.text());all.push(...page.objects);
     if(!page.next)return all;
     if(page.next===next)throw Error('Paginación R2 repetida.');
@@ -106,8 +106,13 @@ async function deleteTrack(req,res,id,reply){
     return reply(res,200,{ok:true,id,deleted:matches.length});
   });
 }
+async function findAudioTrack(id){
+  if(!/^[a-f0-9]{64}$/.test(id))return null;
+  const objects=await inventory('audio/'+id+'-');
+  return objects.map(objectTrack).filter(Boolean).find(t=>t.id===id)||null;
+}
 async function download(res,id,reply){
-  const track=(await inventory()).map(objectTrack).filter(Boolean).find(t=>t.id===id);
+  const track=await findAudioTrack(id);
   if(!track)return reply(res,404,{error:'No encontré el audio en Woodstock R2.'});
   const response=await r2('GET',track.key);
   if(Number(response.headers.get('content-length'))!==track.size||!response.body){await response.body?.cancel();return reply(res,502,{error:'El tamaño del audio no coincide.'});}
@@ -125,7 +130,7 @@ function byteRange(value,size){
   return {start,end};
 }
 async function streamAudio(req,res,id,reply){
-  const track=(await inventory()).map(objectTrack).filter(Boolean).find(t=>t.id===id);
+  const track=await findAudioTrack(id);
   if(!track)return reply(res,404,{error:'No encontré el audio.'});
   const range=byteRange(req.headers.range,track.size);
   const headers={'Content-Type':track.mime,'Accept-Ranges':'bytes','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 5.6.2 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.7.0 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -467,6 +467,8 @@
       <div class="cloud-actions"><label><input type="checkbox" id="cloud-auto-upload" checked> Compartir automáticamente las canciones nuevas en R2 (solo música autorizada)</label></div>
       <div class="cloud-actions"><label><input type="checkbox" id="cloud-auto-offline" checked> Descargar automáticamente para escuchar sin Internet</label></div>
       <p id="cloud-offline-status" class="cloud-status" role="status" aria-live="polite">Las canciones locales estarán disponibles sin conexión.</p>
+      <div class="cloud-actions"><button type="button" id="stability-check">Comprobar estado del reproductor</button></div>
+      <p id="stability-report" class="cloud-status" role="status" aria-live="polite" hidden></p>
       <div class="cloud-actions"><label><input type="checkbox" id="auto-identify" checked> Identificar canciones nuevas automáticamente en Internet</label><button type="button" id="identify-library">Identificar biblioteca existente</button></div>
       <div class="cloud-actions" id="acoustid-link-panel">
         <button type="button" id="acoustid-connect">Vincular cuenta de AcoustID</button>
@@ -1166,7 +1168,7 @@
         repeatButton.classList.toggle('mode-active', repeatMode !== 'off');
         repeatButton.setAttribute('aria-label', `Repetición ${repeatMode === 'off' ? 'desactivada' : repeatMode === 'all' ? 'toda la cola' : 'una pista'}`);
         if (track) {
-          document.querySelector('#playback-source').textContent=track.remoteOnly?'STREAMING R2 · INTERNET NECESARIO':'BIBLIOTECA LOCAL · SIN CONEXIÓN';
+          document.querySelector('#playback-source').textContent=track.cloudMissing?(track.remoteOnly?'AUDIO NO DISPONIBLE EN R2':'COPIA LOCAL PROTEGIDA'):(track.remoteOnly?'STREAMING R2 · INTERNET NECESARIO':'BIBLIOTECA LOCAL · SIN CONEXIÓN');
           if (track.cover && !track.coverUrl) track.coverUrl = URL.createObjectURL(track.cover);
           const disc = document.querySelector('#disc');
           disc.classList.toggle('has-cover', Boolean(track.coverUrl));
@@ -2753,7 +2755,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const grid=document.querySelector('#stats-grid'),sources=[...new Set((track.musicMetadata?.credits||[]).map(c=>c.source).filter(validCreditSource))];
         if(sources.length){const dt=document.createElement('dt');dt.textContent='Fuentes de créditos';const dd=document.createElement('dd');sources.forEach((url,i)=>{const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(url.includes('musicbrainz')?'MusicBrainz':'Wikidata')+' '+(i+1);dd.append(a,document.createTextNode(' '));});grid.append(dt,dd);}
       }
-      audio.addEventListener('loadedmetadata', () => { const t=tracks[activeIndex];if(t){if(Number.isFinite(audio.duration)&&audio.duration>0){t.duration=audio.duration;writeRecord(recordFor(t));}renderStats(t);scheduleRender();} });
+      audio.addEventListener('loadedmetadata', () => { const t=tracks[activeIndex];if(t){if(Number.isFinite(audio.duration)&&audio.duration>0&&(!Number.isFinite(t.duration)||Math.abs(t.duration-audio.duration)>.25)){t.duration=audio.duration;writeRecord(recordFor(t));scheduleRender();}renderStats(t);} });
 
       function updateTrackExtras(track) {
         const key = `${track.id}:${(track.lyrics || '').length}:${track.coverUrl || ''}:${track.musicMetadata?.recordingId||track.musicMetadata?.catalogId||''}`;
@@ -2805,7 +2807,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const item = document.createElement('button'); item.type = 'button'; item.textContent = text;
           item.addEventListener('click', () => { trackMenu.hidden = true; action(); }); trackMenu.append(item);
         };
-        if(track.remoteOnly)add('↓ Descargar para escuchar sin Internet',()=>downloadOfflineTrack(track));
+        if(track.remoteOnly&&!track.cloudMissing)add('↓ Descargar para escuchar sin Internet',()=>downloadOfflineTrack(track));
+        if(track.cloudMissing&&!track.remoteOnly)add('☁ Restaurar copia compartida desde este dispositivo',()=>restoreSharedCopy(track));
         add('▶ Reproducir a continuación', () => { queue.unshift(track.id); renderQueue(); showToast('Sonará a continuación.'); });
         add('＋ Añadir a la cola', () => { queue.push(track.id); renderQueue(); showToast('Añadida a la cola.'); });
         playlists.forEach(item => add(`♫ Añadir a «${item.name}»`, () => addToPlaylist(item, track)));
@@ -2854,7 +2857,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         list.replaceChildren();
         const visible = visibleTracks();
         document.querySelector('#library-count').textContent = `${tracks.length} ${tracks.length === 1 ? 'TEMA' : 'TEMAS'}`;
-        document.querySelector('#clear-library').disabled = tracks.length === 0;
+        document.querySelector('#clear-library').disabled = true;
+        document.querySelector('#clear-library').title='Vaciado masivo deshabilitado para proteger tus archivos';
         if (!visible.length) {
           const empty = document.createElement('div'); empty.className = 'empty-library';
           empty.textContent = currentPlaylist && tracks.length ? 'Esta playlist está vacía. Vuelve a “Toda la biblioteca” y usa ⋯ en una canción para añadirla.' : tracks.length ? 'No hay coincidencias en tu biblioteca.' : 'Elige archivos MP3, FLAC, WAV u otro audio. También puedes arrastrarlos aquí.';
@@ -2862,7 +2866,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
 
         for (const { track, index } of visible) {
-          const row = document.createElement('div');
+          const row = document.createElement('div');row.dataset.trackId=track.id;
           row.className = `track${index === activeIndex ? ' active' : ''}`;
           const play = document.createElement('button'); play.className = 'track-play'; play.type = 'button';
           play.textContent = index === activeIndex && !audio.paused ? 'Ⅱ' : '▶';
@@ -2874,7 +2878,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const info = document.createElement('div'); info.className = 'track-info';
           const displayName = labelOf(track);
           const name = document.createElement('div'); name.className = 'track-name'; name.textContent = displayName;
-          const meta = document.createElement('div'); meta.className = 'track-meta'; meta.textContent = [track.album,track.genre,track.remoteOnly?'☁ Streaming':'✓ Disponible offline'].filter(Boolean).join(' · ');
+          const meta = document.createElement('div'); meta.className = 'track-meta'; meta.textContent = [track.album,track.genre,track.cloudMissing?(track.remoteOnly?'Nube no disponible':'✓ Copia local protegida'):track.remoteOnly?'☁ Streaming':'✓ Disponible offline'].filter(Boolean).join(' · ');
           info.append(name, meta);
           if(track.musicMetadata?.acousticId||track.identifyDiagnostic){const status=document.createElement('div');status.className='track-meta';status.textContent=identificationLabel(track);info.append(status);}
           const duration = document.createElement('span'); duration.className = 'track-duration'; duration.textContent = durationText(track.duration);
@@ -2899,8 +2903,20 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         updatePlayer();
       }
 
+      // Transport events only change the previous and current rows, not the entire list.
+      function refreshTransportRows(){
+        const active=tracks[activeIndex];
+        for(const row of list.querySelectorAll('.track[data-track-id]')){
+          const selected=row.dataset.trackId===active?.id;
+          if(!selected&&!row.classList.contains('active'))continue;
+          row.classList.toggle('active',selected);
+          const button=row.querySelector('.track-play');
+          if(button){const playing=selected&&!audio.paused;button.textContent=playing?'Ⅱ':'▶';const t=selected?active:tracks.find(t=>t.id===row.dataset.trackId);button.setAttribute('aria-label',(playing?'Pausar ':'Reproducir ')+(t?.displayName||t?.file?.name||'canción'));}
+        }
+        updatePlayer();
+      }
       function recordFor(track) {
-        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, remoteOnly:Boolean(track.remoteOnly), remoteMetadataChecks:Number(track.remoteMetadataChecks||0), remoteMetadataChecked:Number(track.remoteMetadataChecked||0), duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
+        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, remoteOnly:Boolean(track.remoteOnly), cloudMissing:Boolean(track.cloudMissing), remoteMetadataChecks:Number(track.remoteMetadataChecks||0), remoteMetadataChecked:Number(track.remoteMetadataChecked||0), duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
       }
 
       async function restoreLibrary() {
@@ -2916,7 +2932,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             id: record.id || `${Date.now()}-${Math.random()}`,
             file,
             displayName: record.displayName || record.name || file.name,
-            url: remoteOnly?'/api/sonora/r2/stream/'+record.cloudId:URL.createObjectURL(file), remoteOnly, remoteMetadataChecks:Number(record.remoteMetadataChecks||0),remoteMetadataChecked:Number(record.remoteMetadataChecked||0),
+            url: remoteOnly?'/api/sonora/r2/stream/'+record.cloudId:URL.createObjectURL(file), remoteOnly, cloudMissing:Boolean(record.cloudMissing), remoteMetadataChecks:Number(record.remoteMetadataChecks||0),remoteMetadataChecked:Number(record.remoteMetadataChecked||0),
             duration: Number.isFinite(record.duration) ? record.duration : NaN,
             favorite: Boolean(record.favorite),
             added: record.added || Date.now(),
@@ -3185,7 +3201,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return {...track.musicMetadata,title:track.title,artist:track.artist,album:track.album,genre:track.genre,year:track.musicMetadata?.year||track.year,composers:track.musicMetadata?.composers?.length?track.musicMetadata.composers:track.composer?[track.composer]:undefined,lyrics:track.lyrics,duration:Number.isFinite(track.duration)?track.duration:undefined};
       }
       async function pushTrackMetadata(track){
-        if(!track.cloudId||!cloudToken)return;
+        if(!track.cloudId||track.cloudMissing||!cloudToken)return;
         const data=metadataForCloud(track);
         await cloudRequest('/api/sonora/r2/tracks/'+encodeURIComponent(track.cloudId)+'/metadata',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
       }
@@ -3522,9 +3538,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const ext=String(file?.name||'').split('.').pop().toLowerCase();
         return ({mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',aac:'audio/aac',opus:'audio/ogg'})[ext]||file?.type||'audio/mpeg';
       }
+      let lastPlaybackIssue='';
       function playbackError(error,track){
         if(error?.name==='AbortError')return;
         const code=audio.error?.code;
+        lastPlaybackIssue=(track?.remoteOnly?'Streaming':'Audio local')+' · '+(error?.name||'Error')+(code?' · código '+code:'');
         if(error?.name==='NotAllowedError'){showToast('El navegador necesita que pulses reproducir.');return;}
         if(track?.remoteOnly){showToast('No se pudo conectar al audio en R2. Descarga esta canción cuando tengas Internet.');return;}
         showToast(code===3||code===4?'No se pudo decodificar la copia local de esta canción.':'No se pudo reproducir el archivo local'+(code?' (error '+code+')':'')+'.');
@@ -3545,7 +3563,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           setupAudioGraph();
           const src=localTrackSource(track);
           if(audio.src!==new URL(src,location.href).href){audio.src=src;audio.load();}
-          await audio.play();return true;
+          await audio.play();if(tracks[activeIndex]===track)lastPlaybackIssue='';return true;
         }catch(error){
           if(tracks[activeIndex]!==track||error?.name==='AbortError')return false;
           if(retry&&!track.remoteOnly&&error?.name!=='NotAllowedError'){
@@ -3553,7 +3571,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
               const old=audio.src;
               audio.src=localTrackSource(track,true);audio.load();
               if(old.startsWith('blob:')&&old!==track.url)URL.revokeObjectURL(old);
-              await audio.play();return true;
+              await audio.play();if(tracks[activeIndex]===track)lastPlaybackIssue='';return true;
             }catch(second){if(tracks[activeIndex]===track)playbackError(second,track);return false;}
           }
           playbackError(error,track);return false;
@@ -3562,7 +3580,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function playTrack(index, remember = true) {
         const track = tracks[index];
         if (!track) return Promise.resolve(false);
-        if(track.remoteOnly&&(!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false)){showToast('Conecta la biblioteca para escuchar esta canción o utiliza una copia descargada.');return Promise.resolve(false);}
+        if(track.remoteOnly&&(track.cloudMissing||!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false)){showToast('Conecta la biblioteca para escuchar esta canción o utiliza una copia descargada.');return Promise.resolve(false);}
         if (remember && activeIndex !== index) {
           if (activeIndex >= 0) playHistory.push(activeIndex);
           forwardHistory = [];
@@ -3571,7 +3589,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(typeof musicMemoryEnabled!=="undefined")memoryCounted=false; activeIndex = index;
         if (shuffleOn) shufflePlayed.add(index);
         if(track.remoteOnly&&!track.cover&&!track.coverLoading){track.coverLoading=true;loadTrackCover(track).then(()=>{if(tracks.includes(track)&&track.cover){writeRecord(recordFor(track));scheduleRender();}}).finally(()=>{track.coverLoading=false;});}
-        const playing=startPlayback(track);renderTracks();return playing;
+        const playing=startPlayback(track);refreshTransportRows();renderQueue();return playing;
       }
 
       function confirmSongDelete(track,shared){
@@ -3588,7 +3606,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       async function removeTrack(index) {
         const track=tracks[index];if(!track)return;
         if(cloudBusy||cloudSyncRunning||track.offlineDownloading){showToast('La biblioteca se está sincronizando. Intenta eliminar de nuevo.');return;}
-        if(track.cloudId){
+        if(track.cloudId&&!track.cloudMissing){
           if(!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false){showToast('Conecta la biblioteca privada para eliminar esta canción de todos los dispositivos.');return;}
           if(!await confirmSongDelete(track,true))return;
           if(!tracks.includes(track)||cloudBusy||cloudSyncRunning||track.offlineDownloading||!cloudToken||cloudProvider.value!=='r2'){showToast('La biblioteca cambió. Intenta de nuevo.');return;}
@@ -3604,7 +3622,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           return;
         }
         if(!await confirmSongDelete(track,false))return;
-        if(!tracks.includes(track)||cloudBusy||cloudSyncRunning||track.cloudId){showToast('La biblioteca cambió. Intenta de nuevo.');return;}
+        if(!tracks.includes(track)||cloudBusy||cloudSyncRunning||track.offlineDownloading||(track.cloudId&&!track.cloudMissing)){showToast('La biblioteca cambió. Intenta de nuevo.');return;}
         removeLocalTrack(tracks.indexOf(track));
       }
       function removeLocalTrack(index) {
@@ -3624,7 +3642,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         renderTracks();
       }
 
-      function canPlayTrack(t){return Boolean(t&&(!t.remoteOnly||cloudToken&&cloudProvider.value==='r2'&&navigator.onLine!==false));}
+      function canPlayTrack(t){return Boolean(t&&(!t.remoteOnly||!t.cloudMissing&&cloudToken&&cloudProvider.value==='r2'&&navigator.onLine!==false));}
       function nextTrack(automatic = false) {
         if (!tracks.length) return false;
         if (automatic === true && repeatMode === 'one' && activeIndex >= 0) {
@@ -3658,7 +3676,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const order = visibleTracks().filter(item=>canPlayTrack(item.track)).map(item => item.index);
           const position = order.indexOf(activeIndex);
           if (position >= 0 && position < order.length - 1) nextIndex = order[position + 1];
-          else if ((position < 0 || repeatMode === 'all' || automatic !== true) && order.length > 1) nextIndex = order[0];
+          else if (position<0&&order.length) nextIndex=order[0];
+          else if ((repeatMode === 'all' || automatic !== true) && order.length > 1) nextIndex = order[0];
         }
         if (nextIndex >= 0) return advance(nextIndex);
         if (automatic === true) { audio.pause(); audio.currentTime = 0; }
@@ -3685,7 +3704,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       function togglePlay() {
-        if (activeIndex < 0 && tracks.length) { playTrack(visibleTracks()[0]?.index ?? 0); return; }
+        if (activeIndex < 0 && tracks.length) { const first=visibleTracks().find(item=>canPlayTrack(item.track));if(first)playTrack(first.index);else showToast('No hay canciones disponibles para reproducir.');return; }
         if (audio.paused) startPlayback(tracks[activeIndex]);
         else audio.pause();
       }
@@ -4939,11 +4958,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         renderTracks();
       });
       document.querySelector('#clear-library').addEventListener('click', () => {
-        if(cloudBusy||cloudSyncRunning){showToast('Espera a que termine la sincronización.');return;}
-        if (!window.confirm('¿Vaciar las copias locales? Las canciones compartidas seguirán en R2 y se recuperarán al sincronizar.')) return;
-        audio.pause(); audio.removeAttribute('src'); audio.load();
-        tracks.forEach(track => URL.revokeObjectURL(track.url));
-        clearSavedTracks(); tracks.length = 0; activeIndex = -1; playHistory = []; forwardHistory = []; shufflePlayed.clear(); queue = []; playlists.forEach(item => { item.ids = []; }); savePlaylists(); renderTracks();
+        if(cloudBusy||cloudSyncRunning||offlineRunning||tracks.some(t=>t.offlineDownloading)){showToast('Espera a que termine la sincronización.');return;}
+        const protectedCount=tracks.filter(t=>!t.cloudId||t.cloudMissing).length;
+        if(protectedCount){showToast('Hay '+protectedCount+' copias sin respaldo confirmado en R2. Elimínalas individualmente si realmente quieres borrarlas.');return;}
+        showToast('Por seguridad, el vaciado masivo está deshabilitado. Puedes eliminar canciones individualmente con confirmación.');
       });
       document.querySelector('#previous').addEventListener('click', async () => { const before=activeIndex; if (!await previousTrack() && activeIndex===before) showToast('No hay otra canción en la lista seleccionada.'); });
       document.querySelector('#next').addEventListener('click', async () => { const before=activeIndex; if (!await nextTrack() && activeIndex===before) showToast('No quedan otras canciones en la lista seleccionada.'); });
@@ -4969,9 +4987,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if (sleepAfterTrack) { sleepAfterTrack=false; syncSleepNote(); showToast('Temporizador: música detenida.'); return; }
         nextTrack(true);
       });
-      audio.addEventListener('play', () => { setupAudioGraph(); renderTracks(); });
+      audio.addEventListener('play', () => { setupAudioGraph(); refreshTransportRows(); });
       audio.addEventListener('playing',()=>recordMusicStart(tracks[activeIndex]));
-      audio.addEventListener('pause', renderTracks);
+      audio.addEventListener('pause', refreshTransportRows);
       document.addEventListener('keydown', event => {
         if (settingsDialog.open || event.target.closest('input, select, textarea, [contenteditable="true"]') || event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.key.toLowerCase() === 's') { event.preventDefault(); toggleListening(); return; }
@@ -5192,9 +5210,20 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       let offlineTimer=null,offlineRunning=false,offlineQuotaUntil=0;
       const offlineRetry=new Map();
       function showOfflineStatus(extra=''){
-        const ready=tracks.filter(t=>!t.remoteOnly).length,pending=tracks.length-ready;
-        cloudOfflineStatus.textContent=ready+' de '+tracks.length+' canciones disponibles sin Internet.'+(extra?' '+extra:pending&&cloudAutoOffline.checked?' Descarga automática pendiente.':'');
+        const ready=tracks.filter(t=>!t.remoteOnly&&t.file instanceof Blob&&t.file.size>0).length,pending=tracks.filter(t=>t.remoteOnly&&!t.cloudMissing).length,missing=tracks.filter(t=>t.cloudMissing).length;
+        cloudOfflineStatus.textContent=ready+' de '+tracks.length+' canciones disponibles sin Internet.'+(missing?' '+missing+' fichas o copias protegidas por ausencia en R2.':'')+(extra?' '+extra:pending&&cloudAutoOffline.checked?' Descarga automática pendiente.':'');
       }
+      document.querySelector('#stability-check').addEventListener('click',async()=>{
+        const report=document.querySelector('#stability-report');report.hidden=false;
+        const database=await databasePromise;
+        const local=tracks.filter(t=>!t.remoteOnly&&t.file instanceof Blob&&t.file.size>0).length;
+        const protectedCount=tracks.filter(t=>t.cloudMissing&&!t.remoteOnly).length;
+        const pending=tracks.filter(t=>t.remoteOnly&&!t.cloudMissing).length;
+        let shell=false;try{const cache=await caches.open('woodstock-shell-v2');shell=Boolean(await cache.match('/woodstock.html'));}catch{}
+        const lines=['Woodstock 5.7.0',navigator.onLine===false?'Sin Internet':'Conexión detectada',database?'Base local disponible':'Base local no disponible',local+' archivos locales con datos',pending+' pendientes de descarga',protectedCount+' copias locales protegidas',shell?'Interfaz guardada offline':'Interfaz offline sin verificar',lastPlaybackIssue?'Último error: '+lastPlaybackIssue:'Sin error de reproducción registrado'];
+        if(navigator.storage?.estimate)try{const {quota,usage}=await navigator.storage.estimate();if(Number.isFinite(quota)&&Number.isFinite(usage))lines.push(Math.max(0,Math.floor((quota-usage)/1048576))+' MB de espacio estimado');}catch{}
+        report.textContent=lines.join(' · ');
+      });
       function scheduleOfflineDownload(delay=1200){
         clearTimeout(offlineTimer);
         if(!cloudAutoOffline.checked){showOfflineStatus('Descarga automática desactivada.');return;}
@@ -5205,7 +5234,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(cloudBusy||cloudSyncRunning){scheduleOfflineDownload(2000);return;}
         if(navigator.connection?.saveData){showOfflineStatus('En pausa por ahorro de datos.');return;}
         if(Date.now()<offlineQuotaUntil){showOfflineStatus('En pausa por falta de espacio.');return;}
-        const pending=tracks.filter(t=>t.remoteOnly&&!t.offlineDownloading);
+        const pending=tracks.filter(t=>t.remoteOnly&&!t.cloudMissing&&!t.offlineDownloading);
         const eligible=pending.filter(t=>(offlineRetry.get(t.cloudId)||0)<=Date.now());
         const track=eligible.find(t=>t===tracks[activeIndex])||eligible[0];
         if(!track){showOfflineStatus(pending.length?'Reintentará las descargas pendientes.':'');return;}
@@ -5222,7 +5251,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const ok=await downloadOfflineTrack(track,true);
           if(ok)offlineRetry.delete(track.cloudId);else offlineRetry.set(track.cloudId,Date.now()+120000);
           showOfflineStatus(ok?'':'No se pudo guardar una canción; se reintentará.');
-        }finally{offlineRunning=false;if(tracks.some(t=>t.remoteOnly)&&Date.now()>=offlineQuotaUntil)scheduleOfflineDownload(1800);}
+        }finally{offlineRunning=false;if(tracks.some(t=>t.remoteOnly&&!t.cloudMissing)&&Date.now()>=offlineQuotaUntil)scheduleOfflineDownload(1800);}
       }
       cloudAutoOffline.addEventListener('change',()=>{saveSetting('woodstock-auto-offline',String(cloudAutoOffline.checked));offlineQuotaUntil=0;scheduleOfflineDownload(100);});
       navigator.connection?.addEventListener?.('change',()=>scheduleOfflineDownload(100));
@@ -5238,7 +5267,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function cloudMessage(message) { cloudStatus.textContent = message; }
       async function cloudRequest(url, options = {}) {
         const response = await fetch(url, {
-          cache: 'no-store', ...options,
+          cache: 'no-store', signal:AbortSignal.timeout(options.method==='POST'?90000:15000), ...options,
           headers: { ...cloudAuth(), ...(options.headers || {}) }
         });
         if (!response.ok) {
@@ -5356,7 +5385,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             if(file.size>20*1024*1024){skipped++;continue;}
             if(cloudProvider.value!=='r2'&&known.has(key)){skipped++;continue;}
             if(cloudProvider.value==='r2'&&track.cloudId){
-              if(!existing.some(item=>item.id===track.cloudId)){removeLocalTrack(tracks.indexOf(track));skipped++;continue;}
+              if(!existing.some(item=>item.id===track.cloudId)){await setCloudMissing(track,true);skipped++;continue;}
+              await setCloudMissing(track,false);
               await pushTrackMetadata(track);track.cloudPending=false;await writeRecord(recordFor(track));skipped++;continue;
             }
             cloudMessage('Subiendo ' + file.name + '… (' + (uploaded + skipped + 1) + ' de ' + tracks.length + ')');
@@ -5376,7 +5406,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       cloudUpload.addEventListener('click',()=>uploadCloudTracks());
       async function downloadOfflineTrack(track,quiet=false){
-        if(!track.remoteOnly||!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false||track.offlineDownloading||!tracks.includes(track))return false;
+        if(!track.remoteOnly||track.cloudMissing||!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false||track.offlineDownloading||!tracks.includes(track))return false;
         track.offlineDownloading=true;
         const token=cloudToken;
         try{
@@ -5401,9 +5431,36 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       async function downloadSharedOffline(){
         if(!cloudToken||cloudBusy||cloudSyncRunning||offlineRunning)return;
         cloudBusy=true;cloudDownload.disabled=true;cloudProvider.disabled=true;
-        try{let done=0;const selected=tracks.filter(t=>t.remoteOnly);for(const t of selected){if(!cloudToken)break;cloudMessage('Guardando offline '+(done+1)+' de '+selected.length+'…');if(await downloadOfflineTrack(t,true))done++;}
+        try{let done=0;const selected=tracks.filter(t=>t.remoteOnly&&!t.cloudMissing);for(const t of selected){if(!cloudToken)break;cloudMessage('Guardando offline '+(done+1)+' de '+selected.length+'…');if(await downloadOfflineTrack(t,true))done++;}
           cloudMessage('✓ '+done+' de '+selected.length+' canciones guardadas para uso offline.');
         }finally{cloudBusy=false;cloudDownload.disabled=!cloudToken;cloudProvider.disabled=false;}
+      }
+      // Absence from an inventory is not proof of an intentional deletion.
+      function validSharedTrack(item){
+        return Boolean(item&&/^[a-f0-9]{64}$/.test(item.id)&&typeof item.name==='string'&&item.name.length&&Number.isSafeInteger(item.size)&&item.size>0&&item.size<=20*1024*1024);
+      }
+      async function setCloudMissing(track,missing){
+        if(Boolean(track.cloudMissing)===missing)return;
+        track.cloudMissing=missing;
+        if(missing)track.cloudPending=false;
+        await writeRecord(recordFor(track));scheduleRender();
+      }
+      async function restoreSharedCopy(track){
+        if(!tracks.includes(track)||!track.cloudMissing||track.remoteOnly||!(track.file instanceof Blob)||!track.file.size)return;
+        if(!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false){showToast('Conecta R2 para restaurar la copia compartida.');return;}
+        if(cloudBusy||cloudSyncRunning||offlineRunning){showToast('La biblioteca se está sincronizando. Intenta de nuevo.');return;}
+        if(!confirm('¿Volver a subir esta copia local a tu biblioteca compartida?'))return;
+        cloudBusy=true;cloudProvider.disabled=true;cloudUpload.disabled=true;cloudDownload.disabled=true;
+        try{
+          const response=await cloudRequest(cloudTracks()+'?name='+encodeURIComponent(track.file.name),{method:'POST',headers:{'Content-Type':track.file.type||'application/octet-stream'},body:track.file,signal:AbortSignal.timeout(90000)});
+          const result=await response.json();
+          if(!validSharedTrack(result.track)||result.track.id!==track.cloudId)throw Error('La identidad de la copia no coincide.');
+          if(!tracks.includes(track))return;
+          track.cloudMissing=false;track.cloudPending=false;await writeRecord(recordFor(track));
+          try{await pushTrackMetadata(track);}catch{}
+          showToast('Copia compartida restaurada.');scheduleRender();
+        }catch(error){showToast('No se pudo restaurar la copia. Tu audio local sigue intacto.');}
+        finally{cloudBusy=false;cloudProvider.disabled=false;cloudUpload.disabled=!cloudToken;cloudDownload.disabled=!cloudToken;scheduleCloudSync(100);}
       }
       async function recoverCloudTracks(remote=null,quiet=false) {
         if (!cloudToken || cloudBusy) return;
@@ -5415,8 +5472,12 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           remote = remote || await (await cloudRequest(cloudTracks())).json();
           if(!Array.isArray(remote)||remote.some(item=>!item||typeof item.id!=='string'))throw Error('Inventario no válido.');
           if(cloudProvider.value==='r2'){
+            if(remote.some(item=>!validSharedTrack(item))||new Set(remote.map(item=>item.id)).size!==remote.length)throw Error('Inventario R2 incompleto o no válido. Se conservan todas las copias.');
             const remoteIds=new Set(remote.map(item=>item.id));
-            for(const t of [...tracks])if(t.cloudId&&!remoteIds.has(t.cloudId))removeLocalTrack(tracks.indexOf(t));
+            for(const t of tracks){
+              if(!t.cloudId)continue;
+              await setCloudMissing(t,!remoteIds.has(t.cloudId));
+            }
           }
           const known = new Set(tracks.map(track => track.file.name + '|' + track.file.size));
           const knownIds = new Set(tracks.map(track=>track.cloudId).filter(Boolean));
