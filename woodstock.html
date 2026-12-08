@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 4.9 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.0 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -741,9 +741,19 @@
         if(!musicMemoryEnabled||memoryCounted||!track)return;
         const key=memoryTrackKey(track),now=Date.now(),data=memoryTrackMetadata(track);
         const old=Object.hasOwn(musicMemory.tracks,key)?musicMemory.tracks[key]:null;
-        musicMemory.tracks[key]={...data,plays:(old?.plays||0)+1,finished:old?.finished||0,last:now};
+        musicMemory.tracks[key]={...data,plays:(old?.plays||0)+1,finished:old?.finished||0,skipped:old?.skipped||0,last:now};
         musicMemory.recent.unshift({...data,key,at:now});
         memoryCounted=true;saveMusicMemory();
+      }
+      // Only count an explicit early Next as a weak negative signal.
+      function recordEarlySkip(track){
+        if(!musicMemoryEnabled||!memoryCounted||!track||audio.paused||!Number.isFinite(audio.duration)||audio.duration<=0||audio.currentTime<2||audio.currentTime>Math.min(30,audio.duration*0.25))return;
+        const row=musicMemory.tracks[memoryTrackKey(track)];
+        if(row){row.skipped=(row.skipped||0)+1;saveMusicMemory();}
+      }
+      function musicAffinity(row){
+        const plays=Math.max(0,Number(row.plays)||0),finished=Math.min(plays,Math.max(0,Number(row.finished)||0)),skipped=Math.min(plays,Math.max(0,Number(row.skipped)||0));
+        return Math.log1p(plays)+2*finished/(plays+2)-Math.max(0,skipped-1)/(plays+2);
       }
       function recordMusicCompletion(track){
         if(!musicMemoryEnabled||!track||!memoryCounted)return;
@@ -759,7 +769,7 @@
           if(row.genre)genres.set(row.genre,(genres.get(row.genre)||0)+row.plays);
         }
         const rank=counts=>[...counts].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([name,plays])=>({name,plays}));
-        return {preferences:view.preferences.slice(0,12),mostPlayed:rows.slice(0,8).map(({title,artist,plays})=>({title,artist,plays})),recent:view.recent.slice(0,8).map(({title,artist})=>({title,artist})),artists:rank(artists),genres:rank(genres)};
+        return {preferences:view.preferences.slice(0,12),inferredAffinity:rows.filter(r=>r.plays>=2).sort((a,b)=>musicAffinity(b)-musicAffinity(a)).slice(0,8).map(r=>({title:r.title,artist:r.artist,plays:r.plays,finished:r.finished||0,earlySkips:r.skipped||0})),mostPlayed:rows.slice(0,8).map(({title,artist,plays})=>({title,artist,plays})),recent:view.recent.slice(0,8).map(({title,artist})=>({title,artist})),artists:rank(artists),genres:rank(genres)};
       }
       function musicMemoryForAI(){return musicMemoryEnabled&&musicMemoryShare?musicMemorySummary():undefined;}
       function parseMusicMemoryCommand(raw){
@@ -801,7 +811,7 @@
         if(cmd.type==='memory-recent')return summary.recent.length?'Escuchaste recientemente: '+summary.recent.map(memoryLabel).join('; ')+'.':'Todavía no hay reproducciones guardadas.';
         if(cmd.type==='memory-play'||cmd.type==='memory-last'){
           const view=typeof memoryOther!=='undefined'?combinedMusicMemory():musicMemory;
-          const rows=cmd.type==='memory-last'?view.recent:Object.entries(view.tracks).sort((a,b)=>b[1].plays-a[1].plays||b[1].last-a[1].last).map(([key,row])=>({...row,key}));
+          const rows=cmd.type==='memory-last'?view.recent:Object.entries(view.tracks).sort((a,b)=>musicAffinity(b[1])-musicAffinity(a[1])||b[1].last-a[1].last).map(([key,row])=>({...row,key}));
           const available=rows.map(row=>tracks.findIndex(t=>memoryTrackKey(t)===row.key)).filter(i=>i>=0);
           if(cmd.type==='memory-last'&&available.length)return await playTrack(available[0])?'Reproduciendo '+labelOf(tracks[activeIndex])+'.':'Seleccioné tu última canción, pero no pude reproducirla.';
           if(cmd.type==='memory-play'){
@@ -2204,16 +2214,18 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           audio.currentTime = 0;
           return audio.play().then(() => true).catch(() => false);
         }
+        const advance=index=>{if(automatic!==true&&index!==activeIndex)recordEarlySkip(tracks[activeIndex]);return playTrack(index);};
         while (queue.length) {
           const queuedId = queue.shift();
           const queued = tracks.findIndex(track => track.id === queuedId);
-          if (queued >= 0) { const playing=playTrack(queued); renderQueue(); return playing; }
+          if (queued >= 0) { const playing=advance(queued); renderQueue(); return playing; }
         }
         // After going back, Next retraces the actual playback order.
         while (forwardHistory.length) {
           const index = forwardHistory.pop();
           if (tracks[index] && index !== activeIndex) {
             if (activeIndex >= 0) playHistory.push(activeIndex);
+            if(automatic!==true)recordEarlySkip(tracks[activeIndex]);
             return playTrack(index, false);
           }
         }
@@ -2231,7 +2243,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           if (position >= 0 && position < order.length - 1) nextIndex = order[position + 1];
           else if ((position < 0 || repeatMode === 'all') && order.length) nextIndex = order[0];
         }
-        if (nextIndex >= 0) return playTrack(nextIndex);
+        if (nextIndex >= 0) return advance(nextIndex);
         if (automatic === true) { audio.pause(); audio.currentTime = 0; }
         return false;
       }
@@ -3401,7 +3413,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         for(const source of [musicMemory,memoryOther]){
           for(const [key,row] of Object.entries(source.tracks)){
             const old=result.tracks[key];
-            result.tracks[key]=old?{...(row.last>=old.last?row:old),plays:old.plays+row.plays,finished:(old.finished||0)+(row.finished||0),last:Math.max(old.last,row.last)}:row;
+            result.tracks[key]=old?{...(row.last>=old.last?row:old),plays:old.plays+row.plays,finished:(old.finished||0)+(row.finished||0),skipped:(old.skipped||0)+(row.skipped||0),last:Math.max(old.last,row.last)}:row;
           }
           result.recent.push(...source.recent);
           result.preferences.push(...source.preferences);
