@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.5.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.5.1 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -434,19 +434,6 @@
           </div>
           <details class="eq" id="lyrics-box" open hidden>
             <summary>Letra</summary>
-            <div id="lyrics-sync-controls" class="lyrics-sync-controls" hidden>
-              <span>Sincronización de letra</span>
-              <div class="lyrics-sync-buttons">
-                <button type="button" id="lyrics-earlier" title="Mostrar la letra medio segundo antes">−0,5 s</button>
-                <output id="lyrics-offset-value" aria-live="polite">0,0 s</output>
-                <button type="button" id="lyrics-later" title="Mostrar la letra medio segundo después">+0,5 s</button>
-                <button type="button" id="lyrics-reset" title="Restaurar los tiempos originales">Restablecer</button>
-              </div>
-              <label><input type="checkbox" id="lyrics-ai-auto"> Sincronizar automáticamente con Gemini (envía audio y letra a Google)</label>
-              <button type="button" id="lyrics-ai-run">Sincronizar esta canción con IA</button>
-              <small id="lyrics-ai-status" role="status"></small>
-              <small>Si la letra se adelanta a la voz, pulsa +0,5 s. El ajuste se guarda para esta canción.</small>
-            </div>
             <div class="lyrics-lines" id="lyrics-lines"></div>
           </details>
           <details class="eq" id="stats">
@@ -620,6 +607,19 @@
   <dialog id="settings" aria-labelledby="settings-title">
     <div class="settings-body">
       <h2 id="settings-title">Ajustes de Woodstock</h2>
+      <details class="settings-group"><summary>♪ Sincronización de letras</summary><div class="settings-group-body"><label class="switch"><input type="checkbox" id="lyrics-ai-auto" checked> Sincronización automática con Gemini</label><p class="settings-note">Si Gemini está activado, se envía el audio y la letra a Google para calcular los tiempos. Puede consumir cuota. Desactiva esta opción para impedir nuevos envíos automáticos. Usa únicamente material autorizado.</p>            <div id="lyrics-sync-controls" class="lyrics-sync-controls" hidden>
+              <span>Sincronización de letra</span>
+              <div class="lyrics-sync-buttons">
+                <button type="button" id="lyrics-earlier" title="Mostrar la letra medio segundo antes">−0,5 s</button>
+                <output id="lyrics-offset-value" aria-live="polite">0,0 s</output>
+                <button type="button" id="lyrics-later" title="Mostrar la letra medio segundo después">+0,5 s</button>
+                <button type="button" id="lyrics-reset" title="Restaurar los tiempos originales">Restablecer</button>
+              </div>
+              <button type="button" id="lyrics-ai-run">Sincronizar esta canción con IA</button>
+              <small id="lyrics-ai-status" role="status"></small>
+              <small>Si la letra se adelanta a la voz, pulsa +0,5 s. El ajuste se guarda para esta canción.</small>
+            </div>
+</div></details>
       <details class="settings-group" open>
         <summary>🔊 Voz y conversación</summary>
         <div class="settings-group-body">
@@ -632,7 +632,7 @@
         <label>Velocidad de la voz: <output id="voice-rate-value">1.5×</output><input id="set-voice-rate" type="range" min="0.75" max="1.75" value="1.5" step="0.05"></label>
         <button id="preview-woodstock-voice" type="button">▶ Probar voz tierna</button>
         <p class="settings-note">Voz suave y ligeramente aguda, a 1.5× como prueba. La calidad y las voces disponibles dependen del navegador; puedes ajustar la velocidad cuando quieras.</p>
-        <p class="settings-note">El micrófono se activa manualmente. Cuando esté encendido, habla con naturalidad, sin decir «Woodstock». No se envían los archivos de audio de tu biblioteca a Gemini. Si preguntas sobre el reproductor, Gemini puede recibir los metadatos musicales y su estado (pista, volumen, tiempo, modos) y solicitar controles permitidos.</p>
+        <p class="settings-note">El micrófono se activa manualmente. Cuando esté encendido, habla con naturalidad, sin decir «Woodstock». La conversación y los comandos no envían archivos de audio a Gemini. La sincronización automática de letras es una función independiente que sí puede enviar la canción y su letra a Google. Si preguntas sobre el reproductor, Gemini puede recibir los metadatos musicales y su estado (pista, volumen, tiempo, modos) y solicitar controles permitidos.</p>
               </div>
       </details>
       <details class="settings-group">
@@ -2519,7 +2519,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       const lyricOffsetOutput=document.querySelector('#lyrics-offset-value');
       function lyricsDelay(track){return Number.isFinite(track?.lyricsDelay)?Math.max(-30,Math.min(30,track.lyricsDelay)):0;}
       const lyricAIOption=document.querySelector('#lyrics-ai-auto'),lyricAIButton=document.querySelector('#lyrics-ai-run'),lyricAIStatus=document.querySelector('#lyrics-ai-status');
-      lyricAIOption.checked=readSetting('woodstock-lyrics-ai-auto')==='true';
+      lyricAIOption.checked=readSetting('woodstock-lyrics-ai-auto')!=='false';
       let lyricAIWorking=false,lyricAICooldown=0;
       const lyricAIAttempts=new WeakMap();
       function lyricSignature(text){let h=2166136261;for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619);return (h>>>0).toString(16)+':'+text.length;}
@@ -2576,7 +2576,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           track.lyricsAlignment={signature,times};track.lyricsDelay=0;await writeRecord(recordFor(track));
           if(tracks[activeIndex]===track){renderLyrics(track);lyricAIStatus.textContent='Sincronización IA aplicada. Puedes ajustar el resultado.';}
         }catch{lyricAICooldown=Date.now()+120000;if(tracks[activeIndex]===track)lyricAIStatus.textContent='No se pudo validar la sincronización IA. Se conservan los tiempos anteriores.';}
-        finally{lyricAIWorking=false;lyricAIButton.disabled=false;}
+        finally{lyricAIWorking=false;lyricAIButton.disabled=false;const current=tracks[activeIndex];if(current&&current!==track&&lyricAIOption.checked)alignLyricsWithAI(current);}
       }
       lyricAIOption.addEventListener('change',()=>{saveSetting('woodstock-lyrics-ai-auto',String(lyricAIOption.checked));if(lyricAIOption.checked)alignLyricsWithAI(tracks[activeIndex]);});
       lyricAIButton.addEventListener('click',()=>alignLyricsWithAI(tracks[activeIndex],true));
