@@ -61,7 +61,7 @@ assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'route_player',args:{intent
 assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'route_player',args:{intent:'query'}}]}).intent,'query');
 assert.throws(()=>optsCtx.decodeGeminiRoute({calls:[{name:'route_player',args:{intent:'delete'}}]}));
 assert.throws(()=>optsCtx.decodeGeminiRoute({calls:[{name:'route_player',args:{intent:'control',extra:true}}]}));
-assert.ok(script.includes("playerTools==='route'?[geminiRouteDeclaration()]:playerFunctionDeclarations()"));
+assert.ok(script.includes("playerTools==='route'?geminiInitialDeclarations():playerFunctionDeclarations()"));
 assert.ok(script.includes('reply=await routeGeminiRequest(message)'));
 console.log('Woodstock semantic routing contract checks passed');
 
@@ -80,3 +80,15 @@ assert.equal(Array.from(fallbackCtx.chooseGeminiFallbacks(models[0],models,new M
 assert.ok(script.includes('for(let attempt=0;attempt<3;attempt++)'));
 assert.ok(script.includes('availableGeminiFallbacks(key,preferred,controller.signal)'));
 console.log('Woodstock Gemini capacity failover checks passed');
+
+const quickCall={name:'player_number',args:{action:'volume-set',value:40}};
+assert.equal(optsCtx.decodeGeminiRoute({calls:[quickCall]}).intent,'quick');
+assert.equal(optsCtx.isQuickPlayerCall({name:'player_transport',args:{action:'next'}}),true);
+assert.equal(optsCtx.isQuickPlayerCall({name:'player_transport',args:{action:'memory-play'}}),false);
+assert.equal(optsCtx.isQuickPlayerCall({name:'player_number',args:{action:'sleep'}}),false);
+assert.throws(()=>optsCtx.decodeGeminiRoute({calls:[quickCall,quickCall]}));
+assert.equal(optsCtx.quickCommandMatches({type:'volume-set',value:.4},{type:'volume-set',value:.4}),true);
+assert.equal(optsCtx.quickCommandMatches({type:'volume-set',value:.4},{type:'volume-set',value:.5}),false);
+assert.equal(optsCtx.quickCommandMatches({type:'next'},null),false);
+assert.ok(script.includes("quickCommandMatches(command,fallbackPlayerCommand(message)))return await executeVoiceCommand(command)"));
+console.log('Woodstock quick command checks passed');
