@@ -129,3 +129,22 @@ assert.equal(favCtx.artistFavoritesFromPreferences(['Me gusta el artista Lana De
 assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_favorite_list',args:{scope:'all'}}]}).intent,'favorite-list');
 assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_favorite_artist',args:{name:'Lana Del Rey'}}]}).intent,'favorite-artist');
 console.log('Woodstock artist and track favorite intent checks passed');
+
+const confirmationStart=script.indexOf('function favoriteConfirmationAnswer('),confirmationEnd=script.indexOf('function favoriteMutationAllowed(',confirmationStart);
+assert.ok(confirmationStart>=0&&confirmationEnd>confirmationStart);
+vm.runInContext(script.slice(confirmationStart,confirmationEnd),favCtx);
+assert.equal(favCtx.favoriteConfirmationAnswer('sí sí',norm),'yes');
+assert.equal(favCtx.favoriteConfirmationAnswer('no gracias',norm),'no');
+assert.equal(favCtx.favoriteConfirmationAnswer('pon otra canción',norm),null);
+const confirmationHistory=[{role:'user',parts:[{text:'Agrega esa canción a mis favoritos'}]},{role:'model',parts:[{text:'¿Te refieres a "Say Yes To Heaven" de Lana Del Rey?'}]}];
+const confirmed=favCtx.favoriteConfirmationFromHistory('sí sí',confirmationHistory,norm);
+assert.equal(confirmed.title,'Say Yes To Heaven');
+assert.equal(confirmed.artist,'Lana Del Rey');
+assert.equal(confirmed.value,true);
+assert.equal(favCtx.favoriteConfirmationFromHistory('no',confirmationHistory,norm),null);
+assert.equal(favCtx.favoriteConfirmationFromHistory('sí', [{role:'user',parts:[{text:'¿Cuáles son mis favoritas?'}]},confirmationHistory[1]],norm),null);
+assert.equal(favCtx.explicitFavoriteIntent('Quiero que pongas a la canción Lana del Rey a mis favoritos',favTracks,[],norm).type,'favorite-clarify-artist');
+const uniqueSong=[favTracks[0]];
+assert.equal(favCtx.explicitFavoriteIntent('Quiero que pongas la canción Say Yes To Heaven a mis favoritos',uniqueSong,[],norm).type,'favorite-track');
+assert.ok(script.includes('pendingFavoriteConfirmation=null; chatFeed.replaceChildren()'));
+console.log('Woodstock favorite confirmation checks passed');
