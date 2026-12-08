@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 7.3.2 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 7.3.3 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -568,6 +568,11 @@
         <button id="chat-mic" type="button" aria-pressed="false" title="Hablar sin decir Woodstock">🎙 Hablar</button>
         <button id="chat-send" type="button">Enviar ↗</button>
       </div>
+      <div id="voice-review" hidden role="group" aria-label="Revisar transcripción de voz">
+        <p id="voice-review-note" class="settings-note" role="status" aria-live="polite"></p>
+        <div class="voice-hints" id="voice-review-options"></div>
+        <button type="button" id="voice-review-cancel">Descartar transcripción</button>
+      </div>
       <div class="voice-hints" aria-label="Prueba una orden">
         <span>Prueba:</span>
         <button type="button" data-voice-example="pausa">Pausa</button>
@@ -737,6 +742,10 @@
         <p class="settings-note">Ajusta cómo habla Woodstock. Las respuestas seguirán apareciendo por escrito.</p>
         <label class="switch"><input type="checkbox" id="set-mic-isolation" checked> Filtrar eco y sonido del ordenador (Chrome/Edge de escritorio)</label>
         <p class="settings-note">Utiliza el micrófono con cancelación de eco y reducción de ruido. No captura el audio del sistema directamente. Si usas altavoces, puede quedar algo de sonido ambiental; los auriculares ofrecen mayor aislamiento. En Windows selecciona un micrófono físico, no Mezcla estéreo.</p>
+        <label>Idioma del reconocimiento <select id="set-mic-language"><option value="es-PE">Español (Perú)</option><option value="es-MX">Español (México)</option><option value="es-ES">Español (España)</option><option value="es-US">Español (Estados Unidos)</option><option value="en-US">Inglés (Estados Unidos)</option></select></label>
+        <label>Revisión de voz <select id="set-mic-review"><option value="smart">Inteligente: revisar cuando haya dudas</option><option value="always">Siempre: confirmar antes de enviar</option></select></label>
+        <label class="switch"><input type="checkbox" id="set-mic-duck" checked> Atenuar la música mientras detecta que hablas</label>
+        <p class="settings-note">El reconocimiento pertenece al navegador. Si escucha palabras distintas, podrás elegir otra transcripción o corregir el texto antes de enviarlo. No se graba ni guarda audio adicional.</p>
         <label class="switch"><input type="checkbox" id="set-replies" checked> Leer respuestas en voz alta (además de mostrarlas por escrito)</label>
         <label class="switch"><input type="checkbox" id="set-chirp" checked> 🐥 Píos ocasionales en momentos alegres</label>
         <p class="settings-note">Woodstock pía de vez en cuando ante saludos o buenas noticias, no con cada mensaje. Lo puedes desactivar sin apagar su voz. Nunca suena al abrir la página.</p>
@@ -1032,6 +1041,16 @@
       let toastTimer;
       let recognition = null;
       let filteredMicStream = null, micEpoch = 0, micStarting = false;
+      let voiceReviewPending=false,voiceReviewResume=false,voiceSpeechDetected=false;
+      const voiceReviewBox=document.querySelector('#voice-review'),voiceReviewNote=document.querySelector('#voice-review-note'),voiceReviewOptions=document.querySelector('#voice-review-options');
+      const micLanguageSetting=document.querySelector('#set-mic-language'),micReviewSetting=document.querySelector('#set-mic-review'),micDuckSetting=document.querySelector('#set-mic-duck');
+      const micLocales=['es-PE','es-MX','es-ES','es-US','en-US'];
+      micLanguageSetting.value=micLocales.includes(readSetting('woodstock-mic-language'))?readSetting('woodstock-mic-language'):'es-PE';
+      micReviewSetting.value=readSetting('woodstock-mic-review')==='always'?'always':'smart';
+      micDuckSetting.checked=readSetting('woodstock-mic-duck')!=='false';
+      micLanguageSetting.addEventListener('change',()=>{saveSetting('woodstock-mic-language',micLanguageSetting.value);stopRecognition();clearTimeout(restartTimer);if(listening)beginRecognition();});
+      micReviewSetting.addEventListener('change',()=>saveSetting('woodstock-mic-review',micReviewSetting.value));
+      micDuckSetting.addEventListener('change',()=>{saveSetting('woodstock-mic-duck',String(micDuckSetting.checked));setVoiceDucking(voiceSpeechDetected);});
       let micIsolation = readSetting('woodstock-mic-isolation') !== 'false';
       const micIsolationSetting = document.querySelector('#set-mic-isolation');
       micIsolationSetting.checked = micIsolation;
@@ -1051,12 +1070,13 @@
       }
       function stopRecognition() {
         micEpoch++; micStarting = false;
+        if(typeof resetVoiceDucking==='function')resetVoiceDucking();
         const old = recognition; recognition = null;
         try { old?.abort(); } catch {}
         stopMicTracks(filteredMicStream); filteredMicStream = null;
       }
       function canListen() {
-        return listening && !chatBusy && !ttsInProgress && !voiceTabPaused && !voicePageLeaving && document.visibilityState !== 'hidden';
+        return listening && !voiceReviewPending && !chatBusy && !ttsInProgress && !voiceTabPaused && !voicePageLeaving && document.visibilityState !== 'hidden';
       }
 
       function readSetting(key) {
@@ -1433,7 +1453,7 @@
       const EQ_BANDS = [{ f: 60, type: 'lowshelf', label: '60' }, { f: 230, type: 'peaking', label: '230' }, { f: 910, type: 'peaking', label: '910' }, { f: 3600, type: 'peaking', label: '3.6k' }, { f: 14000, type: 'highshelf', label: '14k' }];
       const EQ_PRESETS = { flat: [0, 0, 0, 0, 0], rock: [5, 3, -2, 3, 5], pop: [-1, 3, 4, 2, -1], bass: [8, 5, 0, -1, -2], vocal: [-3, 0, 4, 4, 1], classical: [4, 2, -2, 2, 4] };
       const EQ_NAMES = { flat: 'Plano', rock: 'Rock', pop: 'Pop', bass: 'Bajos', vocal: 'Voces', classical: 'Clásica' };
-      let audioContext = null, eqFilters = [], fadeGain = null, analyser = null, boostGain = null, djEqAnalyser = null;
+      let audioContext = null, eqFilters = [], fadeGain = null, analyser = null, boostGain = null, djEqAnalyser = null, voiceDuckGain=null;
       let studioNorm=null,studioWidthDry=null,studioWidthWet=null,studioWidthSide=null,studioLimiter=null,studioPeak=null,studioTail=null,studioTransition=false,studioTailCache=null,studioDecodeBusy=false,studioPrepared=null,studioPrepareTimer=null,studioWorker=null,studioAnalysisBusy=false;
       const studioFlags={};for(const key of ['normalize','adaptive','space','protect','overlap','preload','analysis','gapless','smartmix'])studioFlags[key]=readSetting('woodstock-studio-'+key)===null?['protect','preload','analysis'].includes(key):readSetting('woodstock-studio-'+key)==='true';
       let fading = false, fadeInNext = false, silentMs = 0, extrasFor = '', lyricsRenderedFor = '', lyricLines = [], lastActiveLyric = -1, lyricsTarget = null;
@@ -1490,7 +1510,8 @@
           studioLimiter=audioContext.createDynamicsCompressor();
           studioLimiter.threshold.value=-2;studioLimiter.knee.value=0;studioLimiter.ratio.value=20;studioLimiter.attack.value=.001;studioLimiter.release.value=.08;
           [source,...eqFilters,studioNorm,widthInput].reduce((from,to)=>from.connect(to));
-          [widthOutput,fadeGain,boostGain,peakCompressor,studioLimiter,audioContext.destination].reduce((from,to)=>from.connect(to));
+          voiceDuckGain=audioContext.createGain();voiceDuckGain.gain.value=voiceSpeechDetected&&micDuckSetting.checked?.35:1;
+          [widthOutput,fadeGain,boostGain,peakCompressor,studioLimiter,voiceDuckGain,audioContext.destination].reduce((from,to)=>from.connect(to));
           applyStudioSound(tracks[activeIndex]);
           document.querySelector('#volume').max = String(MAX_VOLUME);
           if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
@@ -1504,7 +1525,7 @@
             eqFilters[eqFilters.length - 1].connect(djEqAnalyser);
           } catch { djEqAnalyser = null; }
           setInterval(watchSilence, 250);
-        } catch { if(graphSource&&audioContext){try{graphSource.disconnect();graphSource.connect(audioContext.destination);studioStatus('Efectos no compatibles; salida de audio directa.');}catch{}}else audioContext=null;eqFilters = []; fadeGain = null; analyser = null; boostGain = null; djEqAnalyser = null;studioNorm=null;studioWidthWet=null;studioLimiter=null;studioPeak=null;document.querySelector('#volume').max = '1'; }
+        } catch { if(graphSource&&audioContext){try{graphSource.disconnect();graphSource.connect(audioContext.destination);studioStatus('Efectos no compatibles; salida de audio directa.');}catch{}}else audioContext=null;eqFilters = []; fadeGain = null; analyser = null; boostGain = null; djEqAnalyser = null;voiceDuckGain=null;studioNorm=null;studioWidthWet=null;studioLimiter=null;studioPeak=null;document.querySelector('#volume').max = '1'; }
       }
 
       // Visualizador DJ: espectro y forma de onda de la canción, sin acceder al micrófono.
@@ -3465,8 +3486,10 @@
       function sendChat() {
         const message = chatQuestion.value.trim();
         if (!message || chatBusy) return;
+        const reviewed=voiceReviewPending;
+        if(reviewed)finishVoiceReview(false);
         chatQuestion.value = '';
-        return dispatchRequest(message, 'text');
+        return dispatchRequest(message, reviewed?'voice':'text');
       }
       chatSend.addEventListener('click', sendChat);
       chatQuestion.addEventListener('keydown', event => {
@@ -3484,6 +3507,7 @@
       document.querySelector('#chat-clear').addEventListener('click', () => {
         generalTurns.length = 0; pendingFavoriteConfirmation=null; lastMusicSelection=null; chatFeed.replaceChildren();
         conversationAnchor=null; conversationDraft=null; conversationRecording=false;
+        if(voiceReviewPending){voiceReviewResume=false;finishVoiceReview(true);setListening(false);}
         appendChat('WOODSTOCK', 'Conversación limpiada. ¿En qué te ayudo?');
         chatStatus.textContent = 'Historial de esta pestaña borrado. Tu memoria musical se conserva.';
       });
@@ -6189,6 +6213,69 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
       }
 
+      // Confidence is optional in Web Speech implementations. Do not mistake a missing/zero
+      // confidence for proof of a bad utterance, nor silently replace a conflicting command.
+      function voiceTranscriptDecision(alternatives,normalize,classify,mode='smart'){
+        const candidates=[],seen=new Set();
+        for(const a of Array.from(alternatives||[]).slice(0,5)){
+          const text=String(a?.transcript||'').trim().slice(0,3500),key=normalize(text);
+          if(!key||seen.has(key))continue;
+          seen.add(key);
+          const c=Number(a?.confidence),confidence=Number.isFinite(c)&&c>0&&c<=1?c:null;
+          let semantic=null;try{semantic=classify(text)||null;}catch{}
+          candidates.push({text,key,confidence,semantic});
+        }
+        if(!candidates.length)return {action:'ignore',candidates:[]};
+        const top=candidates[0],others=candidates.slice(1);
+        const close=a=>top.confidence===null||a.confidence===null||top.confidence-a.confidence<=.22;
+        const conflict=others.some(a=>close(a)&&a.semantic!==top.semantic&&(a.semantic||top.semantic));
+        const lexicalUncertainty=others.some(a=>close(a)&&a.key!==top.key&&(!top.semantic&&!a.semantic));
+        const needsReview=mode==='always'||top.confidence!==null&&top.confidence<.62||conflict||lexicalUncertainty&&top.confidence!==null&&top.confidence<.8;
+        return {action:needsReview?'review':'send',text:top.text,candidates,reason:mode==='always'?'Revisión activada.':conflict?'Detecté interpretaciones distintas.':needsReview?'No estoy seguro de haber escuchado bien.':''};
+      }
+      function classifyVoiceTranscript(message){
+        const t=normalizeControlIntent(message);
+        // Only closed, local commands receive a semantic identity. Never guess a title.
+        const ordinal=contextualOrdinalIntent(message,normalizeControlIntent);
+        const contextual=contextualIntent(message,normalizeControlIntent,voiceNumbers);
+        const direct=instantPlayerCommand(message)||preciseFadeIntent(message,normalizeControlIntent,voiceNumbers)||intelligenceIntent(message,normalizeControlIntent,voiceNumbers)||universalTransportIntent(message,normalizeControlIntent,voiceNumbers);
+        if(/^(?:no|nunca)\b/.test(t)&&contextual?.kind!=='correction')return 'negative:'+t;
+        if(ordinal)return JSON.stringify(ordinal);
+        if(contextual)return JSON.stringify(contextual);
+        if(direct)return JSON.stringify(direct);
+        const question=conversationalTrackQuestion(message,normalizeControlIntent);
+        return question?'question:'+question:null;
+      }
+      function setVoiceDucking(on){
+        voiceSpeechDetected=!!on;
+        if(!voiceDuckGain||!audioContext)return;
+        try{
+          const now=audioContext.currentTime;
+          voiceDuckGain.gain.cancelScheduledValues(now);
+          voiceDuckGain.gain.setTargetAtTime(on&&micDuckSetting.checked?.35:1,now,.045);
+        }catch{}
+      }
+      function resetVoiceDucking(){setVoiceDucking(false);}
+      function finishVoiceReview(discard){
+        if(!voiceReviewPending)return;
+        const resume=voiceReviewResume;
+        voiceReviewPending=false;voiceReviewResume=false;voiceReviewBox.hidden=true;voiceReviewOptions.replaceChildren();
+        if(discard){chatQuestion.value='';voiceStatus.textContent='Transcripción descartada. No ejecuté ninguna orden.';}
+        if(resume&&!voiceTabPaused&&!voicePageLeaving){setListening(true);if(discard)beginRecognition();}
+      }
+      function presentVoiceReview(decision){
+        voiceReviewResume=listening;voiceReviewPending=true;
+        stopRecognition();clearTimeout(restartTimer);
+        voiceReviewBox.hidden=false;
+        voiceReviewNote.textContent=decision.reason+' Revisa el texto y pulsa Enviar; también puedes elegir una alternativa.';
+        voiceReviewOptions.replaceChildren();
+        for(const a of decision.candidates){
+          const button=document.createElement('button');button.type='button';button.textContent=a.text;button.addEventListener('click',()=>{chatQuestion.value=a.text;chatQuestion.focus();});voiceReviewOptions.append(button);
+        }
+        chatQuestion.value=decision.text;voiceStatus.textContent='Micrófono en pausa: confirma o corrige la transcripción.';
+        chatQuestion.focus();
+      }
+      document.querySelector('#voice-review-cancel').addEventListener('click',()=>finishVoiceReview(true));
       async function handleVoiceCommand(transcript) {
         await dispatchRequest(transcript, 'voice');
       }
@@ -6199,7 +6286,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         voiceButton.textContent = on ? (voiceTabPaused ? '⏸ Pausado (S)' : '🎙 Escuchando (S)') : '🎙 Hablar (S)';
         chatMic.setAttribute('aria-pressed',String(on));
         chatMic.textContent = on ? (voiceTabPaused ? '⏸ Pausado' : '⏹ Detener micro') : '🎙 Hablar';
-        if (!on) { clearTimeout(restartTimer); stopRecognition(); }
+        if (!on) { if(voiceReviewPending)voiceReviewResume=false;clearTimeout(restartTimer); stopRecognition(); }
       }
 
       async function beginRecognition() {
@@ -6219,7 +6306,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           if (epoch !== micEpoch || !canListen()) return;
           const session = new SpeechRecognition();
           recognition = session;
-          session.lang = 'es-PE'; session.continuous = true; session.interimResults = false; session.maxAlternatives = 3;
+          session.lang = micLanguageSetting.value || 'es-PE'; session.continuous = true; session.interimResults = true; session.maxAlternatives = 5;
+          session.onspeechstart=()=>{if(recognition===session&&canListen())setVoiceDucking(true);};
+          session.onspeechend=()=>{if(recognition===session)resetVoiceDucking();};
           session.onstart = () => {
             if (recognition !== session) return;
             const echo = filteredMicStream?.getAudioTracks()[0]?.getSettings?.().echoCancellation;
@@ -6228,13 +6317,19 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           session.onresult = event => {
             if (recognition !== session || !canListen() || window.speechSynthesis?.speaking) return;
             for (let i=event.resultIndex; i<event.results.length; i++) {
-              if (!event.results[i].isFinal) continue;
-              const best = String(event.results[i][0]?.transcript||'').trim();
-              const key = normalizeVoiceText(best), now = Date.now();
-              if (!key || (key === lastVoice.key && now-lastVoice.time<900)) continue;
-              lastVoice = { key, time: now };
+              if (!event.results[i].isFinal) {
+                const preview=String(event.results[i][0]?.transcript||'').trim();
+                if(preview)voiceStatus.textContent='Escuchando: '+preview.slice(0,180);
+                continue;
+              }
+              const decision=voiceTranscriptDecision(event.results[i],normalizeVoiceText,classifyVoiceTranscript,micReviewSetting.value);
+              if(decision.action==='ignore')continue;
+              const key=normalizeVoiceText(decision.text),now=Date.now();
+              if(!key||key===lastVoice.key&&now-lastVoice.time<900)continue;
+              lastVoice={key,time:now};
+              if(decision.action==='review'){presentVoiceReview(decision);break;}
               stopRecognition();
-              handleVoiceCommand(best);
+              handleVoiceCommand(decision.text);
               break;
             }
           };
@@ -6251,6 +6346,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           session.onend = () => {
             if (recognition !== session) return;
             recognition = null;
+            resetVoiceDucking();
             stopMicTracks(filteredMicStream); filteredMicStream = null;
             if (canListen()) {
               clearTimeout(restartTimer);
@@ -6275,6 +6371,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           showToast('Prueba el comando de voz en Chrome o Edge.');
           return;
         }
+        if (voiceReviewPending){voiceReviewResume=false;finishVoiceReview(true);setListening(false);return;}
         if (listening) {
           setListening(false);
           voiceStatus.textContent = 'Voz desactivada. Pulsa S para activarla de nuevo.';

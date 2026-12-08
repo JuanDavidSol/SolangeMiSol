@@ -192,6 +192,43 @@ const server=http.createServer((req,res)=>{
  await send('repite la tercera','No tengo esa posición');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
  assert.equal(calls,ordinalCalls);
+ // Browser-level microphone event simulation: review, correct, discard and direct dispatch.
+ await page.evaluate(()=>{
+   window.__voiceSession=null;
+   window.SpeechRecognition=class{
+     start(){window.__voiceSession=this;this.onstart?.();}
+     abort(){}
+   };
+ });
+ await page.locator('#set-mic-isolation').evaluate(e=>{e.checked=false;e.dispatchEvent(new Event('change'));});
+ await page.locator('#set-mic-review').evaluate(e=>{e.value='smart';e.dispatchEvent(new Event('change'));});
+ await page.locator('#chat-mic').click();
+ await page.waitForFunction(()=>!!window.__voiceSession);
+ const heard=async (alternatives,final=true)=>page.evaluate(({alternatives,final})=>{
+   const result=alternatives.map(([transcript,confidence])=>({transcript,confidence}));
+   result.isFinal=final;
+   window.__voiceSession.onresult({resultIndex:0,results:[result]});
+ },{alternatives,final});
+ const beforeReview=await page.locator('#volume').inputValue();
+ await heard([['baja el volumen',.77],['sube el volumen',.75]],false);
+ assert.equal(await page.locator('#volume').inputValue(),beforeReview);
+ await heard([['baja el volumen',.77],['sube el volumen',.75]]);
+ await page.waitForFunction(()=>!document.querySelector('#voice-review').hidden);
+ assert.equal(await page.locator('#volume').inputValue(),beforeReview);
+ assert.equal(await page.locator('#chat-question').inputValue(),'baja el volumen');
+ await page.locator('#voice-review-options button').nth(1).click();
+ assert.equal(await page.locator('#chat-question').inputValue(),'sube el volumen');
+ await page.locator('#voice-review-cancel').click();
+ assert.equal(await page.locator('#volume').inputValue(),beforeReview);
+ await page.waitForFunction(()=>!!window.__voiceSession);
+ await heard([['configura el fundido a 2 segundos',.4]]);
+ await page.waitForFunction(()=>!document.querySelector('#voice-review').hidden);
+ await page.locator('#chat-question').fill('Configura el fundido a 3 segundos');
+ await page.locator('#chat-send').click();
+ await page.waitForFunction(()=>document.querySelector('#set-crossfade').value==='3');
+ await page.waitForFunction(()=>!document.querySelector('#chat-send').disabled);
+ await page.locator('#chat-mic').click();
+ assert.equal(await page.locator('#voice-review').evaluate(e=>e.hidden),true);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
