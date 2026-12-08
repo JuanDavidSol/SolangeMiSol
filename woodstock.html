@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.4.3 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.4.4 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -360,6 +360,18 @@
     .cloud-remember button{border:1px solid #e6bcc9;border-radius:10px;padding:6px 10px;background:#fff;color:#a33753;cursor:pointer;font-size:12px}
     .cloud-remember p{flex-basis:100%;margin:0;font-size:11px;color:#827387}
     @media(max-width:700px){.topbar{flex-wrap:wrap}.topbar .top-links{order:3;width:100%}.topbar .settings-button{margin-left:auto}.player{padding:22px}.library{padding:12px}}
+    #delete-dialog{box-sizing:border-box;width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:0;border:1px solid #e6c5cf;border-radius:24px;background:#fffaf8;color:#49333e;box-shadow:0 24px 80px #32152555;text-align:left}
+    #delete-dialog::backdrop{background:#24172488;backdrop-filter:blur(5px)}
+    #delete-dialog form{padding:26px;display:grid;gap:15px}
+    #delete-dialog .delete-symbol{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;background:#fbe5e8;color:#b53e58}
+    #delete-dialog h2{margin:0;font:600 25px/1.15 'Fraunces',Georgia,serif}
+    #delete-dialog p{margin:0;color:#806b76;font-size:13px;line-height:1.6}
+    #delete-dialog .delete-song{padding:13px 15px;border-radius:13px;background:#f8e9ed;overflow-wrap:anywhere;font-weight:700;font-size:14px}
+    #delete-dialog .delete-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:5px}
+    #delete-dialog button{min-height:46px;border-radius:13px;font:600 13px 'DM Sans',sans-serif;cursor:pointer;border:1px solid #e4cbd3;background:transparent;color:inherit}
+    #delete-dialog button[value="delete"]{background:#b43e58;color:white;border-color:#b43e58}
+    #delete-dialog button:focus-visible{outline:3px solid #d894a6;outline-offset:3px}
+    @media(prefers-color-scheme:dark){#delete-dialog{background:#28212a;color:#f9e9ee;border-color:#65505c}#delete-dialog p{color:#cbb8c3}#delete-dialog .delete-song{background:#3e2b37}#delete-dialog .delete-symbol{background:#4e293a;color:#f3a3b5}}
   </style>
 <link rel="stylesheet" href="/solange-theme.css?v=2">
 <script src="/solange-theme.js?v=1" data-page="music"></script>
@@ -558,6 +570,15 @@
     <p class="notice">La música que añades normalmente se guarda en este navegador. Solo se envía al almacenamiento compartido si pulsas «Subir música local» después de conectar la biblioteca. El reconocimiento de voz puede utilizar el servicio de tu navegador. Comparte únicamente audio propio o con permiso.</p>
     <footer class="footer">WOODSTOCK / MI BIBLIOTECA</footer>
   </main>
+  <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <form method="dialog">
+      <div class="delete-symbol" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></div>
+      <h2 id="delete-title">¿Eliminar esta canción?</h2>
+      <div class="delete-song" id="delete-song"></div>
+      <p id="delete-description"></p>
+      <div class="delete-actions"><button value="cancel" autofocus>Cancelar</button><button value="delete">Sí, eliminar</button></div>
+    </form>
+  </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <div class="settings-body">
       <h2 id="settings-title">Ajustes de Woodstock</h2>
@@ -3272,12 +3293,24 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         });
       }
 
+      function confirmSongDelete(track,shared){
+        const dialog=document.querySelector('#delete-dialog');
+        if(dialog.open)return Promise.resolve(false);
+        document.querySelector('#delete-song').textContent=labelOf(track);
+        document.querySelector('#delete-description').textContent=shared?'Se quitará de tu biblioteca compartida y de todos los dispositivos conectados. No podrás deshacer esta acción.':'Se quitará de este dispositivo. No se eliminarán otras canciones.';
+        dialog.returnValue='cancel';
+        return new Promise(resolve=>{
+          dialog.addEventListener('close',()=>resolve(dialog.returnValue==='delete'),{once:true});
+          dialog.showModal();
+        });
+      }
       async function removeTrack(index) {
         const track=tracks[index];if(!track)return;
         if(cloudBusy||cloudSyncRunning){showToast('La biblioteca se está sincronizando. Intenta eliminar de nuevo.');return;}
         if(track.cloudId){
           if(!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false){showToast('Conecta la biblioteca privada para eliminar esta canción de todos los dispositivos.');return;}
-          if(!window.confirm('¿Eliminar «'+labelOf(track)+'» de la biblioteca compartida y de todos los dispositivos? Esta acción no se puede deshacer.'))return;
+          if(!await confirmSongDelete(track,true))return;
+          if(!tracks.includes(track)||cloudBusy||cloudSyncRunning||!cloudToken||cloudProvider.value!=='r2'){showToast('La biblioteca cambió. Intenta de nuevo.');return;}
           cloudBusy=true;cloudProvider.disabled=true;cloudUpload.disabled=true;cloudDownload.disabled=true;
           try{
             const response=await cloudRequest('/api/sonora/r2/tracks/'+encodeURIComponent(track.cloudId),{method:'DELETE',headers:{'X-Woodstock-Confirm-Delete':'1'}});
@@ -3289,7 +3322,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           finally{cloudBusy=false;cloudProvider.disabled=false;cloudUpload.disabled=!cloudToken;cloudDownload.disabled=!cloudToken;scheduleCloudSync(100);}
           return;
         }
-        if(!window.confirm('¿Eliminar «'+labelOf(track)+'» de este dispositivo?'))return;
+        if(!await confirmSongDelete(track,false))return;
+        if(!tracks.includes(track)||cloudBusy||cloudSyncRunning||track.cloudId){showToast('La biblioteca cambió. Intenta de nuevo.');return;}
         removeLocalTrack(tracks.indexOf(track));
       }
       function removeLocalTrack(index) {
