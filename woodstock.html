@@ -1685,13 +1685,14 @@
       }
       function favoriteRequestTarget(message,normalize){
         const text=String(message||'').trim().replace(/[.!?]+$/,'');
-        const match=text.match(/^(?:por favor[,\s]+)?(?:agrega|añade|anade|marca|guarda|pon|incluye)\s+(?:a\s+)?(.+?)\s+(?:a|en|como|entre)\s+(?:mis\s+|mi\s+|los\s+|las\s+)?favorit[oa]s?$/i);
+        const match=text.match(/^(?:por favor[,\s]+)?(?:(?:quiero|necesito|me gustar[ií]a)\s+que\s+)?(?:agrega|agregues|añade|añadas|anade|anadas|marca|marques|guarda|guardes|pon|pongas|incluye|incluyas)\s+(?:a\s+)?(.+?)\s+(?:a|en|como|entre)\s+(?:mis\s+|mi\s+|los\s+|las\s+)?favorit[oa]s?$/i);
         if(!match)return null;
         const name=match[1].trim();
         const explicitArtist=/^(?:el|la)?\s*(?:artista|cantante|grupo|banda)\s+/i.test(name);
-        const target=name.replace(/^(?:el|la)?\s*(?:artista|cantante|grupo|banda)\s+/i,'').trim();
+        const explicitTrack=/^(?:el|la)?\s*(?:canci[oó]n|tema|pista)\s+/i.test(name);
+        const target=name.replace(/^(?:el|la)?\s*(?:artista|cantante|grupo|banda|canci[oó]n|tema|pista)\s+/i,'').trim();
         if(!target||/^(?:esa|ese|esta|este|la actual|el actual|la cancion|el tema|la pista)$/.test(normalize(target)))return null;
-        return {target,explicitArtist};
+        return {target,explicitArtist,explicitTrack};
       }
       function favoriteQueryScope(message,normalize){
         const t=normalize(message);
@@ -1712,6 +1713,12 @@
         const known=library.find(t=>normalize(t.artist||'')===q);
         const saved=artistFavoritesFromPreferences(preferences).find(n=>normalize(n)===q);
         const title=library.some(t=>normalize(t.title||'')===q);
+        if(request.explicitTrack){
+          const matches=exactFavoriteCandidates(library,request.target,'',normalize);
+          if(matches.length===1)return {type:'favorite-track',title:matches[0].title||request.target,artist:matches[0].artist||'',value:true};
+          if(known&&!matches.length)return {type:'favorite-clarify-artist',name:known.artist};
+          return null;
+        }
         if(request.explicitArtist||((known||saved)&&!title))return {type:'favorite-artist',name:known?.artist||saved||request.target};
         return null;
       }
@@ -1724,7 +1731,7 @@
       }
       function favoriteActionFromText(message,normalize){
         const t=normalize(message);
-        if(/^(?:no|nunca)\b/.test(t)||!/\bfavorit[oa]s?\b/.test(t))return null;
+        if(/^(?:no|nunca|como|que|cual|por que|puedo|se puede)\b/.test(t)||!/\bfavorit[oa]s?\b/.test(t))return null;
         if(/\b(?:quita|quitar|quitame|elimina|eliminar|retira|retirar|saca|sacar|borra|borrar)\b/.test(t))return false;
         if(/\b(?:marca|marcar|marques|marcala|marcalo|agrega|agregar|agregues|anade|anadir|anadas|guarda|guardar|guardes|pon|poner|pongas|incluye|incluir)\b/.test(t))return true;
         return null;
@@ -2900,6 +2907,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return {track:tracks[best.index],index:best.index};
       }
       async function executeVoiceCommand(cmd) {
+        if(cmd.type==='favorite-clarify-artist'){
+          const songs=tracks.filter(t=>normalizeVoiceText(t.artist)===normalizeVoiceText(cmd.name));
+          const names=[...new Set(songs.map(t=>t.title||labelOf(t)))].slice(0,8);
+          return 'Encontré a '+cmd.name+' como artista, no como título de canción. ¿Qué canción quieres marcar? '+(names.length?'En tu biblioteca tienes: '+names.join('; ')+'.':'');
+        }
         if(cmd.type==='favorite-list'){
           const songs=tracks.filter(t=>t.favorite);
           const prefs=typeof memoryOther!=='undefined'?combinedMusicMemory().preferences:musicMemory.preferences;
