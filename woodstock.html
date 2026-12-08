@@ -1285,9 +1285,10 @@
         if (audioContext) { if (audioContext.state === 'suspended') audioContext.resume().catch(() => {}); return; }
         const Context = window.AudioContext || window.webkitAudioContext;
         if (!Context) return;
+        let graphSource=null;
         try {
           audioContext = new Context();
-          const source = audioContext.createMediaElementSource(audio);
+          graphSource = audioContext.createMediaElementSource(audio);const source=graphSource;
           eqFilters = EQ_BANDS.map((band, index) => {
             const filter = audioContext.createBiquadFilter();
             filter.type = band.type; filter.frequency.value = band.f; filter.Q.value = 1; filter.gain.value = eqGains[index];
@@ -1305,6 +1306,7 @@
           studioNorm=audioContext.createGain();studioPeak=peakCompressor;
           // Stereo width is a parallel side-only signal; mono remains mono.
           const widthInput=audioContext.createGain(),widthOutput=audioContext.createGain();
+          widthInput.channelCount=2;widthInput.channelCountMode='explicit';widthInput.channelInterpretation='speakers';
           studioWidthDry=audioContext.createGain();studioWidthWet=audioContext.createGain();
           const splitter=audioContext.createChannelSplitter(2),merger=audioContext.createChannelMerger(2);
           const side=audioContext.createGain(),negative=audioContext.createGain(),invert=audioContext.createGain();
@@ -1330,7 +1332,7 @@
             eqFilters[eqFilters.length - 1].connect(djEqAnalyser);
           } catch { djEqAnalyser = null; }
           setInterval(watchSilence, 250);
-        } catch { audioContext = null; eqFilters = []; fadeGain = null; analyser = null; boostGain = null; djEqAnalyser = null; document.querySelector('#volume').max = '1'; }
+        } catch { if(graphSource&&audioContext){try{graphSource.disconnect();graphSource.connect(audioContext.destination);studioStatus('Efectos no compatibles; salida de audio directa.');}catch{}}else audioContext=null;eqFilters = []; fadeGain = null; analyser = null; boostGain = null; djEqAnalyser = null;studioNorm=null;studioWidthWet=null;studioLimiter=null;studioPeak=null;document.querySelector('#volume').max = '1'; }
       }
 
       // Visualizador DJ: espectro y forma de onda de la canción, sin acceder al micrófono.
@@ -2615,7 +2617,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const average=a=>a.reduce((sum,v)=>sum+v,0)/Math.max(1,a.length);
         const gated=windows.filter(p=>lufs(p)>=lufs(average(windows))-10);
         const loudness=gated.length?lufs(average(gated)):null;
-        const frame=1024,hop=512,env=[],chroma=new Float64Array(12),bandPower=new Float64Array(5);
+        const env=[],chroma=new Float64Array(12),bandPower=new Float64Array(5);
         // FFT over a bounded sample; onset envelope uses 10 ms energy differences.
         const count=Math.min(n,Math.floor(sr*120));let prev=0;
         for(let i=0;i+480<count;i+=480){
@@ -2687,7 +2689,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return Math.pow(10,Math.min(6,Math.max(-18,-16-a.lufs),-2-a.peakDb)/20);
       }
       function applyStudioSound(track){
-        if(!audioContext||!studioNorm)return;
+        if(!audioContext||!studioNorm||!studioWidthWet||!studioLimiter)return;
         const now=audioContext.currentTime,a=track?.studioAnalysis;
         const adjust=studioFlags.adaptive&&Array.isArray(a?.eq)?a.eq:[0,0,0,0,0];
         eqFilters.forEach((filter,i)=>filter.gain.setTargetAtTime(Math.max(-12,Math.min(12,(eqGains[i]||0)+(adjust[i]||0))),now,.08));
@@ -2711,7 +2713,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return order[pos+1]?.track||(repeatMode==='all'&&order.length>1?order[0].track:null);
       }
       function tryStudioOverlap(){
-        if(studioTransition||studioTail||!audioContext||!fadeGain||audio.paused||audio.seeking||audio.readyState<3||audio.playbackRate!==1||audio.muted||sleepAfterTrack||sleepUntil||repeatMode==='one'||crossfadeSeconds<=0)return false;
+        if(fading||studioTransition||studioTail||!audioContext||!fadeGain||audio.paused||audio.seeking||audio.readyState<3||audio.playbackRate!==1||audio.muted||sleepAfterTrack||sleepUntil||repeatMode==='one'||crossfadeSeconds<=0)return false;
         const t=tracks[activeIndex],next=peekStudioNext(),cache=studioTailCache,remaining=audio.duration-audio.currentTime;
         if(!t||!next||next.remoteOnly||t.remoteOnly||!cache||cache.track!==t||remaining<.35||remaining>crossfadeSeconds||audio.duration<crossfadeSeconds*2||Math.abs(cache.duration-audio.duration)>.15)return false;
         const offset=audio.currentTime-cache.start;if(offset<0||offset>=cache.buffer.duration)return false;
@@ -2745,7 +2747,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       function prepareStudioNext(){
         if(!studioFlags.preload){if(studioPrepared){studioPrepared.audio.removeAttribute('src');studioPrepared.audio.load();studioPrepared=null;}return;}
-        const t=peekStudioNext();if(!t||t.remoteOnly||studioPrepared?.track===t)return;
+        const t=peekStudioNext();if(!t||t.remoteOnly){if(studioPrepared){studioPrepared.audio.removeAttribute('src');studioPrepared.audio.load();studioPrepared=null;}return;}if(studioPrepared?.track===t)return;
         if(studioPrepared){studioPrepared.audio.removeAttribute('src');studioPrepared.audio.load();}
         const probe=new Audio();probe.preload='auto';probe.src=localTrackSource(t);studioPrepared={track:t,audio:probe};
       }
@@ -2754,7 +2756,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           if(tracks[activeIndex]!==track)return;
           if(studioTailCache?.track!==track)studioTailCache=null;
           prepareStudioNext();await prepareStudioTail(track);
-          if(studioFlags.analysis&&tracks[activeIndex]===track)analyzeStudioTrack(track);
+          if((studioFlags.analysis||studioFlags.normalize||studioFlags.adaptive)&&tracks[activeIndex]===track)analyzeStudioTrack(track);
         },1000);
       }
       for(const key of Object.keys(studioFlags)){
