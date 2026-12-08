@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.0.7 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.0.8 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -1715,6 +1715,32 @@
         if(request.explicitArtist||((known||saved)&&!title))return {type:'favorite-artist',name:known?.artist||saved||request.target};
         return null;
       }
+      let pendingFavoriteConfirmation=null;
+      function favoriteConfirmationAnswer(message,normalize){
+        const t=normalize(message);
+        if(/^(?:si|si si|si claro|claro|correcto|exacto|confirmo|de acuerdo|adelante|hazlo|si hazlo|si por favor|esa|esa misma|ese mismo)$/.test(t))return 'yes';
+        if(/^(?:no|no no|no gracias|cancela|cancelar|mejor no|no lo hagas)$/.test(t))return 'no';
+        return null;
+      }
+      function favoriteActionFromText(message,normalize){
+        const t=normalize(message);
+        if(/^(?:no|nunca)\b/.test(t)||!/\bfavorit[oa]s?\b/.test(t))return null;
+        if(/\b(?:quita|quitar|quitame|elimina|eliminar|retira|retirar|saca|sacar|borra|borrar)\b/.test(t))return false;
+        if(/\b(?:marca|marcar|marques|marcala|marcalo|agrega|agregar|agregues|anade|anadir|anadas|guarda|guardar|guardes|pon|poner|pongas|incluye|incluir)\b/.test(t))return true;
+        return null;
+      }
+      function favoriteConfirmationFromHistory(message,history,normalize){
+        if(favoriteConfirmationAnswer(message,normalize)!=='yes')return null;
+        const last=history?.at(-1),prior=history?.at(-2);
+        if(last?.role!=='model'||prior?.role!=='user')return null;
+        const question=String(last.parts?.[0]?.text||'');
+        if(!question.includes('?')||!/\b(?:te refieres|quieres|confirmas)\b/.test(normalize(question)))return null;
+        const enabled=favoriteActionFromText(prior.parts?.[0]?.text||'',normalize);
+        if(enabled===null)return null;
+        const match=question.match(/["“«]([^"”»]+)["”»](?:\s+de\s+([^?.,;]+))?/);
+        if(!match)return null;
+        return {type:'favorite-track',title:match[1].trim(),artist:(match[2]||'').trim(),value:enabled};
+      }
       function favoriteMutationAllowed(message,history){
         const t=normalizeVoiceText(message);
         if(/^(?:no|nunca)\b/.test(t)||/^(?:como|que|cual|por que|esta|es|tengo|puedo|sabes)\b/.test(t))return false;
@@ -1750,6 +1776,17 @@
           const target=favoriteRequestTarget(message,normalizeVoiceText);
           if(target&&command&&!normalizeVoiceText(target.target).includes(normalizeVoiceText(command.title)))return '¿Quieres guardar a '+target.target+' como artista favorito o marcar una canción concreta?';
           if(command&&favoriteMutationAllowed(message,generalTurns))return await executeVoiceCommand(command);
+          if(command&&favoriteConfirmationAnswer(message,normalizeVoiceText)==='yes'){
+            const prior=favoriteConfirmationFromHistory(message,generalTurns,normalizeVoiceText);
+            if(prior&&normalizeVoiceText(prior.title)===normalizeVoiceText(command.title)&&prior.value===command.value&&(!prior.artist||normalizeVoiceText(prior.artist)===normalizeVoiceText(command.artist)))return await executeVoiceCommand(command);
+          }
+          if(command&&!playerRequestPolicy(message).negative){
+            const matches=exactFavoriteCandidates(tracks,command.title,command.artist,normalizeVoiceText);
+            if(matches.length===1){
+              pendingFavoriteConfirmation={command,trackId:matches[0].id,expires:Date.now()+120000};
+              return '¿Confirmas que quieres '+(command.value?'añadir a':'quitar de')+' favoritas «'+labelOf(matches[0])+'»?';
+            }
+          }
           return await askPlayerGemini(message,true,'query');
         }
         if(route.intent==='quick'){
@@ -1821,8 +1858,17 @@
         chatStatus.textContent = source === 'voice' ? 'Te escuché. Procesando…' : 'Procesando…';
         let reply = '';
         try {
-          const favoriteIntent=explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
-          if(favoriteIntent){
+          const pending=pendingFavoriteConfirmation;
+          pendingFavoriteConfirmation=null;
+          const confirmation=favoriteConfirmationAnswer(message,normalizeVoiceText);
+          const prior=(!pending&&confirmation==='yes')?favoriteConfirmationFromHistory(message,generalTurns,normalizeVoiceText):null;
+          const confirmed=pending&&pending.expires>=Date.now()&&confirmation==='yes'&&tracks.some(t=>t.id===pending.trackId)?pending.command:prior;
+          const favoriteIntent=confirmed||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
+          if(pending&&pending.expires>=Date.now()&&confirmation==='no'){
+            reply='De acuerdo, no cambié tus favoritas.';
+            generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
+            if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
+          } else if(favoriteIntent){
             reply=await executeVoiceCommand(favoriteIntent);
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:String(reply||'')}]});
             if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
@@ -1883,7 +1929,7 @@
       document.querySelectorAll('[data-voice-example]').forEach(button => button.addEventListener('click', () => dispatchRequest(button.dataset.voiceExample)));
       document.querySelector('#chat-settings').addEventListener('click', () => { syncSettings(); settingsDialog.showModal(); });
       document.querySelector('#chat-clear').addEventListener('click', () => {
-        generalTurns.length = 0; chatFeed.replaceChildren();
+        generalTurns.length = 0; pendingFavoriteConfirmation=null; chatFeed.replaceChildren();
         appendChat('WOODSTOCK', 'Conversación limpiada. ¿En qué te ayudo?');
         chatStatus.textContent = 'Historial de esta pestaña borrado. Tu memoria musical se conserva.';
       });
