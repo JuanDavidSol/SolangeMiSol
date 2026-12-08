@@ -163,7 +163,7 @@ async function directWorkCredits(q,ids,hint=''){
   if(!safeIds.length)return null;
   // Search by recording identifiers, never by performer in the work's writer field.
   const rid='('+safeIds.map(id=>'rid:'+id).join(' OR ')+')';
-  const search=await json('https://musicbrainz.org/ws/2/work/?'+new URLSearchParams({query:rid+(hint?' AND artist:'+quote(hint):''),fmt:'json',limit:'30'}),true);
+  const search=await json('https://musicbrainz.org/ws/2/work/?'+new URLSearchParams({query:rid,fmt:'json',limit:'30'}),true);
   const candidates=(search?.works||[]).filter(w=>uuid(w.id)&&creditTitle(w.title)===creditTitle(title));
   if(candidates.length!==1)return null;
   const work=await json('https://musicbrainz.org/ws/2/work/'+candidates[0].id+'?inc=artist-rels+recording-rels&fmt=json',true);
@@ -171,7 +171,7 @@ async function directWorkCredits(q,ids,hint=''){
   const linked=(work.relations||[]).filter(x=>x.type==='performance'&&safeIds.includes(x.recording?.id));
   if(!linked.length)return null;
   const credits=structuredCredits(work.relations,'https://musicbrainz.org/work/'+work.id,['writer','composer','lyricist']);
-  return credits.length?credits:null;
+  return credits.length&&(!hint||credits.some(x=>norm(x.name)===norm(hint)))?credits:null;
 }
 async function wikidataCredits(q){
   // Exact title and performer labels; no inferred or model-generated credits.
