@@ -73,6 +73,17 @@ async function identify(input){
         metadata.composers=[...new Set((work?.relations||[]).filter(x=>['composer','writer','lyricist'].includes(x.type)&&x.artist?.name).map(x=>clean(x.artist.name)))].slice(0,20);
       }
     }catch{}
+    // Require an exact signature and matching duration; never return a different recording.
+    if(q.duration&&metadata.title&&metadata.artist){
+      try{
+        const lyrics=await json('https://lrclib.net/api/get?'+new URLSearchParams({track_name:metadata.title,artist_name:metadata.artist,...(metadata.album?{album_name:metadata.album}:{}),duration:String(Math.round(q.duration))}));
+        if(lyrics&&norm(lyrics.trackName)===norm(metadata.title)&&norm(lyrics.artistName)===norm(metadata.artist)&&Math.abs(Number(lyrics.duration)-q.duration)<=2){
+          metadata.lyricsId=Number.isSafeInteger(lyrics.id)?lyrics.id:null;
+          metadata.instrumental=lyrics.instrumental===true;
+          metadata.lyricsAvailable=Boolean(lyrics.syncedLyrics||lyrics.plainLyrics);
+        }
+      }catch{}
+    }
     return {status:'matched',metadata};
   })().then(value=>{if(cache.size>=500)cache.delete(cache.keys().next().value);cache.set(key,{value,until:Date.now()+86400000});return value;}).finally(()=>inflight.delete(key));
   inflight.set(key,promise);return promise;
