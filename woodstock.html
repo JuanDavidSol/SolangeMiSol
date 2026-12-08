@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.0.1 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -538,6 +538,8 @@
         <summary>🔊 Voz y conversación</summary>
         <div class="settings-group-body">
         <p class="settings-note">Ajusta cómo habla Woodstock. Las respuestas seguirán apareciendo por escrito.</p>
+        <label class="switch"><input type="checkbox" id="set-mic-isolation" checked> Filtrar eco y sonido del ordenador (Chrome/Edge de escritorio)</label>
+        <p class="settings-note">Utiliza el micrófono con cancelación de eco y reducción de ruido. No captura el audio del sistema directamente. Si usas altavoces, puede quedar algo de sonido ambiental; los auriculares ofrecen mayor aislamiento. En Windows selecciona un micrófono físico, no Mezcla estéreo.</p>
         <label class="switch"><input type="checkbox" id="set-replies" checked> Leer respuestas en voz alta (además de mostrarlas por escrito)</label>
         <label class="switch"><input type="checkbox" id="set-chirp" checked> 🐥 Píos ocasionales en momentos alegres</label>
         <p class="settings-note">Woodstock pía de vez en cuando ante saludos o buenas noticias, no con cada mensaje. Lo puedes desactivar sin apagar su voz. Nunca suena al abrir la página.</p>
@@ -692,6 +694,33 @@
       let forwardHistory = [];
       let toastTimer;
       let recognition = null;
+      let filteredMicStream = null, micEpoch = 0, micStarting = false;
+      let micIsolation = readSetting('woodstock-mic-isolation') !== 'false';
+      const micIsolationSetting = document.querySelector('#set-mic-isolation');
+      micIsolationSetting.checked = micIsolation;
+      micIsolationSetting.addEventListener('change', () => {
+        micIsolation = micIsolationSetting.checked;
+        saveSetting('woodstock-mic-isolation', String(micIsolation));
+        stopRecognition();
+        clearTimeout(restartTimer);
+        if (listening) beginRecognition();
+      });
+      function supportsFilteredMic(ua) {
+        const browser = String(ua).match(/(?:Chrome|Edg)\/(\d+)/);
+        return Boolean(browser && Number(browser[1]) >= 135 && !/Android|Mobile|iPhone|iPad|iPod|EdgiOS|CriOS/i.test(ua));
+      }
+      function stopMicTracks(stream) {
+        if (stream) for (const track of stream.getTracks()) track.stop();
+      }
+      function stopRecognition() {
+        micEpoch++; micStarting = false;
+        const old = recognition; recognition = null;
+        try { old?.abort(); } catch {}
+        stopMicTracks(filteredMicStream); filteredMicStream = null;
+      }
+      function canListen() {
+        return listening && !chatBusy && !ttsInProgress && !voiceTabPaused && !voicePageLeaving && document.visibilityState !== 'hidden';
+      }
 
       function readSetting(key) {
         try { return localStorage.getItem(key); } catch { return null; }
@@ -1620,6 +1649,7 @@
           return;
         }
         chatBusy = true; chatSend.disabled = true;
+        if (listening) stopRecognition();
         appendChat('TÚ', message);
         // Una reacción espontánea solo cuando encaja con el contexto.
         try { maybePlayContextualChirp(message, source); } catch (error) { console.debug("Chirp opcional:",error?.message); }
@@ -3022,7 +3052,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         stopWoodstockSpeech();
         ttsInProgress = true;
         clearTimeout(restartTimer);
-        try { if (listening) recognition?.abort(); } catch {}
+        if (listening) stopRecognition();
         // Separar frases extensas para evitar cortes de voz en Chrome/Edge.
         const chunks = [];
         let remaining = plain;
@@ -3054,7 +3084,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if (voiceTabPaused || voicePageLeaving) return;
         voiceTabPaused = true;
         clearTimeout(restartTimer);
-        try { if (listening) recognition?.abort(); } catch {}
+        if (listening) stopRecognition();
         if (speechState) {
           speechState.paused = true;
           try {
@@ -3116,52 +3146,73 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         voiceButton.textContent = on ? (voiceTabPaused ? '⏸ Pausado (S)' : '🎙 Escuchando (S)') : '🎙 Hablar (S)';
         chatMic.setAttribute('aria-pressed',String(on));
         chatMic.textContent = on ? (voiceTabPaused ? '⏸ Pausado' : '⏹ Detener micro') : '🎙 Hablar';
-        if (!on) { clearTimeout(restartTimer); try { recognition?.abort(); } catch {} }
+        if (!on) { clearTimeout(restartTimer); stopRecognition(); }
       }
 
-      function beginRecognition() {
-        if (!listening || chatBusy || ttsInProgress || voiceTabPaused || voicePageLeaving || document.visibilityState === 'hidden') return;
+      async function beginRecognition() {
+        if (!canListen() || recognition || micStarting) return;
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const epoch = ++micEpoch;
+        micStarting = true;
         try {
-          if (!recognition) {
-            recognition = new SpeechRecognition();
-            recognition.lang = 'es-PE'; recognition.continuous = true; recognition.interimResults = false; recognition.maxAlternatives = 3;
-            recognition.onresult = event => {
-              if (!listening || chatBusy || voiceTabPaused || voicePageLeaving || ttsInProgress || window.speechSynthesis?.speaking) return;
-              for (let i=event.resultIndex; i<event.results.length; i++) {
-                if (!event.results[i].isFinal) continue;
-                const heard = Array.from(event.results[i]).map(x=>String(x.transcript||'').trim()).filter(Boolean);
-                if (!heard.length) continue;
-                const best = heard[0]; // La primera alternativa es la de mayor confianza.
-                const key = normalizeVoiceText(best), now = Date.now();
-                if (!key || (key === lastVoice.key && now-lastVoice.time<900)) continue;
-                lastVoice = { key, time: now };
-                try { recognition.abort(); } catch {}
-                handleVoiceCommand(best);
-                break; // Una frase completa por respuesta.
-              }
-            };
-            recognition.onerror = event => {
-              const fatal = {
-                'not-allowed': 'Permite el acceso al micrófono para usar la voz.',
-                'service-not-allowed': 'El navegador no permite el reconocimiento de voz.',
-                'audio-capture': 'No encontré un micrófono disponible.',
-                network: 'El reconocimiento en línea no responde. Usa Chrome o Edge con internet.',
-              }[event.error];
-              if (fatal) { voiceStatus.textContent = fatal; setListening(false); }
-            };
-            recognition.onend = () => {
-              if (listening && !chatBusy && !ttsInProgress && !voiceTabPaused && !voicePageLeaving)
-                restartTimer = setTimeout(() => {
-                  if (listening && !ttsInProgress && !voiceTabPaused && !voicePageLeaving) beginRecognition();
-                }, 450);
-            };
+          const filtered = micIsolation && supportsFilteredMic(navigator.userAgent) && !!navigator.mediaDevices?.getUserMedia;
+          if (filtered) {
+            const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1},video:false});
+            if (epoch !== micEpoch || !canListen()) { stopMicTracks(stream); return; }
+            filteredMicStream = stream;
+            const track = stream.getAudioTracks()[0];
+            if (!track || /stereo mix|mezcla est[eé]reo|what u hear|loopback|wave out mix/i.test(track.label || '')) throw new Error('loopback-input');
           }
-          recognition.start();
+          if (epoch !== micEpoch || !canListen()) return;
+          const session = new SpeechRecognition();
+          recognition = session;
+          session.lang = 'es-PE'; session.continuous = true; session.interimResults = false; session.maxAlternatives = 3;
+          session.onstart = () => {
+            if (recognition !== session) return;
+            const echo = filteredMicStream?.getAudioTracks()[0]?.getSettings?.().echoCancellation;
+            voiceStatus.textContent = filtered ? (echo === false ? '🎙 Escuchando. Este micrófono no confirma cancelación de eco; usa auriculares.' : '🎙 Escuchando con filtro de eco y ruido solicitado.') : '🎙 Escuchando con el micrófono del navegador.';
+          };
+          session.onresult = event => {
+            if (recognition !== session || !canListen() || window.speechSynthesis?.speaking) return;
+            for (let i=event.resultIndex; i<event.results.length; i++) {
+              if (!event.results[i].isFinal) continue;
+              const best = String(event.results[i][0]?.transcript||'').trim();
+              const key = normalizeVoiceText(best), now = Date.now();
+              if (!key || (key === lastVoice.key && now-lastVoice.time<900)) continue;
+              lastVoice = { key, time: now };
+              stopRecognition();
+              handleVoiceCommand(best);
+              break;
+            }
+          };
+          session.onerror = event => {
+            if (recognition !== session) return;
+            const fatal = {
+              'not-allowed': 'Permite el acceso al micrófono para usar la voz.',
+              'service-not-allowed': 'El navegador no permite el reconocimiento de voz.',
+              'audio-capture': 'No encontré un micrófono disponible.',
+              network: 'El reconocimiento en línea no responde. Usa Chrome o Edge con internet.',
+            }[event.error];
+            if (fatal) { voiceStatus.textContent = fatal; setListening(false); }
+          };
+          session.onend = () => {
+            if (recognition !== session) return;
+            recognition = null;
+            stopMicTracks(filteredMicStream); filteredMicStream = null;
+            if (canListen()) {
+              clearTimeout(restartTimer);
+              restartTimer = setTimeout(beginRecognition,450);
+            }
+          };
+          if (filtered) session.start(filteredMicStream.getAudioTracks()[0]);
+          else session.start();
         } catch (error) {
-          if (error?.name === 'InvalidStateError') return;
-          voiceStatus.textContent = 'No pude iniciar el micrófono. Revisa los permisos del navegador.';
+          if (epoch !== micEpoch) return;
+          stopRecognition();
+          voiceStatus.textContent = error?.message === 'loopback-input' ? 'Selecciona un micrófono físico en Windows, no Mezcla estéreo.' : 'No pude iniciar el micrófono. Revisa permisos y dispositivo de entrada en Windows o desactiva el filtro en Ajustes.';
           setListening(false);
+        } finally {
+          if (epoch === micEpoch) micStarting = false;
         }
       }
 
