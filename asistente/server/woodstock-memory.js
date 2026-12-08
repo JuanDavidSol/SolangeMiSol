@@ -14,7 +14,7 @@ function sanitize(input){
   const tracks={};
   for(const [key,r] of Object.entries(input?.tracks||{}).slice(0,350)){
     if(!key.startsWith('file:')||key.length>220||!r||typeof r!=='object')continue;
-    tracks[key]={...meta(r),plays:count(r.plays),finished:count(r.finished),last:date(r.last)};
+    tracks[key]={...meta(r),plays:count(r.plays),finished:count(r.finished),skipped:count(r.skipped),last:date(r.last)};
   }
   const recent=(Array.isArray(input?.recent)?input.recent:[]).slice(0,60).filter(r=>r&&typeof r==='object'&&typeof r.key==='string'&&r.key.startsWith('file:')&&r.key.length<=220).map(r=>({...meta(r),key:r.key,at:date(r.at)}));
   const preferences=(Array.isArray(input?.preferences)?input.preferences:[]).filter(p=>typeof p==='string').slice(0,24).map(p=>clean(p,140)).filter(Boolean);
@@ -26,7 +26,7 @@ function combine(rows){
     const data=sanitize(row.payload?.memory);
     for(const [key,r] of Object.entries(data.tracks)){
       const old=out.tracks[key];
-      out.tracks[key]=old?{...(r.last>=old.last?r:old),plays:count(old.plays+r.plays),finished:count(old.finished+r.finished),last:Math.max(old.last,r.last)}:r;
+      out.tracks[key]=old?{...(r.last>=old.last?r:old),plays:count(old.plays+r.plays),finished:count(old.finished+r.finished),skipped:count(old.skipped+r.skipped),last:Math.max(old.last,r.last)}:r;
     }
     out.recent.push(...data.recent);
     out.preferences.push(...data.preferences);
