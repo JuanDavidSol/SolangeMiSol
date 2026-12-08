@@ -2694,7 +2694,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const adjust=studioFlags.adaptive&&Array.isArray(a?.eq)?a.eq:[0,0,0,0,0];
         eqFilters.forEach((filter,i)=>filter.gain.setTargetAtTime(Math.max(-12,Math.min(12,(eqGains[i]||0)+(adjust[i]||0))),now,.08));
         studioNorm.gain.setTargetAtTime(studioGain(track),now,.15);
-        studioWidthWet.gain.setTargetAtTime(studioFlags.space?.22:0,now,.1);
+        studioWidthWet.gain.setTargetAtTime(studioFlags.space ? .22 : 0,now,.1);
         const guarded=studioFlags.protect;
         studioLimiter.threshold.setTargetAtTime(guarded?-2:0,now,.05);
         studioLimiter.ratio.setTargetAtTime(guarded?20:1,now,.05);
@@ -2725,7 +2725,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           source.buffer=cache.buffer;volume.gain.value=Math.min(1,playerVolume);gain.gain.value=studioGain(t);
           const fade=audioContext.createGain();fade.gain.setValueAtTime(1,now);fade.gain.linearRampToValueAtTime(0,now+seconds);
           [source,...tailEq,volume,gain,fade,boostGain].reduce((a,b)=>a.connect(b));
-          studioTail={source,volume,nodes:[source,...tailEq,volume,gain,fade]};source.onended=()=>{if(studioTail?.source===source)stopStudioTail();};
+          studioTail={source,volume,seconds,nodes:[source,...tailEq,volume,gain,fade]};source.onended=()=>{if(studioTail?.source===source)stopStudioTail();};
           source.start(now,offset,seconds);
           studioTransition=true;fadeInNext=true;recordMusicCompletion(t);memoryCounted=false;
           const result=nextTrack(true);
@@ -2738,7 +2738,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         studioDecodeBusy=true;
         try{
           const decoded=await audioContext.decodeAudioData(await track.file.arrayBuffer());
-          if(tracks[activeIndex]!==track||!studioFlags.overlap)return;
+          if(tracks[activeIndex]!==track||!studioFlags.overlap||decoded.numberOfChannels>2||decoded.duration>360)return;
           const length=Math.min(decoded.length,Math.ceil(14*decoded.sampleRate)),start=decoded.length-length;
           const tail=audioContext.createBuffer(Math.min(2,decoded.numberOfChannels),length,decoded.sampleRate);
           for(let c=0;c<tail.numberOfChannels;c++)tail.copyToChannel(decoded.getChannelData(c).subarray(start),c);
@@ -2772,7 +2772,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if (!fadeGain) return;
         const now = audioContext.currentTime;
         fadeGain.gain.cancelScheduledValues(now);
-        if (fadeInNext && crossfadeSeconds > 0) { fadeGain.gain.setValueAtTime(0.0001, now); fadeGain.gain.linearRampToValueAtTime(1, now + Math.min(crossfadeSeconds, 6)); }
+        if (fadeInNext && crossfadeSeconds > 0) { fadeGain.gain.setValueAtTime(0.0001, now); fadeGain.gain.linearRampToValueAtTime(1, now + (studioTransition&&studioTail?studioTail.seconds:Math.min(crossfadeSeconds, 6))); }
         else fadeGain.gain.setValueAtTime(1, now);
         fadeInNext = false; fading = false; silentMs = 0;
       }
