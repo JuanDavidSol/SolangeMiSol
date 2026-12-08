@@ -117,6 +117,7 @@ function sanitizeMetadata(data){
   if(result.releaseId)result.coverReference='https://coverartarchive.org/release/'+result.releaseId+'/front-250';
   const artwork=require('./woodstock-identify').validArtwork(data.catalogArtwork);if(artwork)result.catalogArtwork=artwork;
   if(Array.isArray(data.composers))result.composers=data.composers.slice(0,20).map(x=>clean(x,180)).filter(Boolean);
+  if(Array.isArray(data.credits))result.credits=data.credits.slice(0,30).filter(x=>x&&['writer','composer','lyricist','producer'].includes(x.role)&&typeof x.source==='string'&&/^https:\/\/(?:musicbrainz\.org\/(?:work|recording)\/[a-f0-9-]{36}|www\.wikidata\.org\/wiki\/Q\d+)$/.test(x.source)&&clean(x.name,180)).map(x=>({role:x.role,name:clean(x.name,180),source:x.source}));
   if(Number.isSafeInteger(data.lyricsId)&&data.lyricsId>0)result.lyricsId=data.lyricsId;
   if(typeof data.lyricsAvailable==='boolean')result.lyricsAvailable=data.lyricsAvailable;
   if(typeof data.instrumental==='boolean')result.instrumental=data.instrumental;

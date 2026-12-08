@@ -57,6 +57,10 @@ async function run(server){
       const result=await enriched.json();
       say('Ficha musical',enriched.ok&&result.status==='enriched'?'OK campos '+Object.keys(result.metadata).filter(k=>!['title','artist'].includes(k)).join(','):'NO CONFIRMADO '+String(result.status||enriched.status).replace(/[^a-z0-9-]/g,''));
     }
+    const example=await call('enrich?'+new URLSearchParams({title:'Young and Beautiful',artist:'Lana Del Rey',duration:'238'}),{headers:{'x-woodstock-identify':'1'}});
+    const exampleData=await example.json();
+    const writers=exampleData.metadata?.credits?.filter(c=>['writer','composer','lyricist'].includes(c.role)).map(c=>c.name.toLowerCase())||[];
+    say('Créditos ejemplo público',writers.some(n=>n.includes('rick nowels'))&&writers.some(n=>n.includes('lana del rey')||n.includes('elizabeth grant'))?'OK autores Lana Del Rey y Rick Nowels':'NO CONFIRMADO '+writers.length+' créditos de autoría');
     const usage=await call('r2/usage',{headers:{'x-sonora-library-token':token}});
     await usage.body?.cancel();say('R2 lectura privada',usage.ok?'OK':'ERROR HTTP '+usage.status);
   }catch{say('Diagnóstico','ERROR de conexión o motor');}
