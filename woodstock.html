@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.3.7 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.3.8 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -187,11 +187,11 @@
     #close-settings { justify-self: end; border-color: var(--lime); background: var(--lime); color: #172019; font-weight: 700; }
     #close-settings:hover { background: #d4e878; color: #172019; }
     .eq[hidden] { display: none; }
-    .lyrics-lines { position: relative; max-height: 176px; margin-top: 8px; padding: 4px 0; overflow-y: auto; }
-    .lyrics-lines p { margin: 0; padding: 4px 0; color: #859186; font: 600 17px/1.35 'Fraunces', Georgia, serif; transform-origin: left; transition: color .25s, transform .25s; }
+    .lyrics-lines { position: relative; min-width: 0; max-width: 100%; max-height: clamp(176px, 30vh, 280px); margin-top: 8px; padding: 4px 8px 4px 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; overscroll-behavior-y: contain; }
+    .lyrics-lines p { margin: 0; padding: 4px 0; color: #859186; font: 600 17px/1.35 'Fraunces', Georgia, serif; overflow-wrap: anywhere; white-space: normal; transition: color .25s, opacity .25s; }
     .lyrics-lines p.synced { cursor: pointer; }
     .lyrics-lines p.plain { color: var(--ink); font-size: 15px; }
-    .lyrics-lines p.active { color: var(--ink); transform: scale(1.04); }
+    .lyrics-lines p.active { color: var(--ink); font-weight: 700; }
     .stats-grid { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 8px 0 0; }
     .stats-grid dt { color: var(--muted); }
     .stats-grid dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
