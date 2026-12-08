@@ -78,7 +78,7 @@ const server=http.createServer((req,res)=>{
  await send('Configura el fundido a 6 segundos','Verifiqué 1 ajuste');
  await send('Configura el fundido a 15 segundos','No cambié el fundido');
  assert.equal(await page.locator('#set-crossfade').inputValue(),'6');
- await send('Volumen al 60 por ciento','Volumen al 60 por ciento');
+ await send('Ajusta el volumen al 60 por ciento','Volumen al 60 por ciento');
  const callsBeforeRelative=calls;
  await send('quiero que la música suene un poquito más suave','Volumen al 50 por ciento');
  assert.equal(Number(await page.locator('#volume').inputValue()),.5);
@@ -87,6 +87,9 @@ const server=http.createServer((req,res)=>{
  await send('Quiero que la música suene un poco más fuerte','Volumen al 50 por ciento');
  assert.equal(Number(await page.locator('#volume').inputValue()),.5);
  assert.equal(calls,callsBeforeRelative);
+ await send('Baja el volumen en un punto porcentual','Volumen al 49 por ciento');
+ assert.equal(Math.round(Number(await page.locator('#volume').inputValue())*100),49);
+ await send('Sube el volumen en un punto porcentual','Volumen al 50 por ciento');
  await send('Quiero un fundido de seis segundos, normalización de volumen y Smart Mix activado.','Verifiqué 3 ajustes');
  assert.equal(await page.locator('#set-crossfade').inputValue(),'6');
  assert.equal(Number(await page.locator('#volume').inputValue()),.5);

@@ -12,6 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: node --version
+      - run: node asistente/test/woodstock-cognitive-regression.js
+      - run: node asistente/test/woodstock-cognitive-matrix.js
       - run: node asistente/test/woodstock-memory-regression.js
       - run: node asistente/test/woodstock-r2-regression.js
       - run: node asistente/test/woodstock-identify-regression.js
@@ -26,4 +28,4 @@ jobs:
       - run: WOODSTOCK_PLAYWRIGHT=/tmp/woodstock-browser/node_modules/playwright-core node asistente/test/woodstock-smart-mix-browser.js
       - run: node asistente/test/woodstock-intelligence-regression.js
       - run: WOODSTOCK_PLAYWRIGHT=/tmp/woodstock-browser/node_modules/playwright-core node asistente/test/woodstock-intelligence-browser.js
-      - run: node asistente/test/woodstock-cognitive-regression.js
+
