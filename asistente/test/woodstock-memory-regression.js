@@ -47,11 +47,11 @@ const optsStart=script.indexOf('function geminiRequestOptions('),optsEnd=script.
 assert.ok(optsStart>=0&&optsEnd>optsStart);
 const optsCtx=vm.createContext({});
 vm.runInContext(script.slice(optsStart,optsEnd),optsCtx);
-assert.equal(optsCtx.geminiRequestOptions(false,false).timeout,25000);
+assert.equal(optsCtx.geminiRequestOptions(false,false).timeout,12000);
 assert.equal(optsCtx.geminiRequestOptions(false,true).tools,false);
 assert.equal(optsCtx.geminiRequestOptions(true,true).tools,true);
 assert.equal(optsCtx.geminiRequestOptions(true,false).tools,true);
-assert.equal(optsCtx.geminiRequestOptions(true,true).timeout,15000);
+assert.equal(optsCtx.geminiRequestOptions(true,true).timeout,8000);
 assert.ok(script.includes('callModel(musical?system:GENERAL_SYSTEM,prompt,musical?1500:3000'));
 console.log('Woodstock Gemini request routing checks passed');
 
