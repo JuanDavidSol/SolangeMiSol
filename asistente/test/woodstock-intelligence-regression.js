@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
 const code=slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=');
-const {intelligenceIntent:intent,intelligenceAllowed:allow,decodePlayerCall:decode,playerFunctionDeclarations:decl}=new Function(code+';return {intelligenceIntent,intelligenceAllowed,decodePlayerCall,playerFunctionDeclarations};')();
+const {intelligenceIntent:intent,intelligenceAllowed:allow,decodePlayerCall:decode,playerFunctionDeclarations:decl,preciseFadeIntent:fade,preciseAudioSequence:seq,numericAudioAllowed:guard}=new Function(code+';return {intelligenceIntent,intelligenceAllowed,decodePlayerCall,playerFunctionDeclarations,preciseFadeIntent,preciseAudioSequence,numericAudioAllowed};')();
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\s]/g,' ').trim().replace(/\s+/g,' ');
 const num=s=>s.replace(/\bcinco\b/g,'5');
 const on=decode({name:'player_studio_switch',args:{feature:'gapless',enabled:true}});
@@ -25,5 +25,19 @@ assert(!allow('Prepara una sesión DJ de fiesta con cinco canciones',{...dj,oper
 assert.deepEqual(intent('Analiza tres pistas pendientes',norm),{type:'intelligence-analyze',scope:'batch'});
 assert.deepEqual(intent('Estado de Studio',norm),{type:'intelligence-query',scope:'studio'});
 assert.equal(new Set(decl().map(x=>x.name)).size,decl().length);
+const request='Activa la normalización; activa Smart Mix; configura el fundido a 6 segundos.';
+const expected=[{type:'intelligence-switch',feature:'normalize',enabled:true},{type:'intelligence-switch',feature:'smartmix',enabled:true},{type:'crossfade',value:6}];
+assert.deepEqual(seq(request,norm),{type:'sequence',value:expected});
+assert(guard(request,expected,norm));
+assert(!guard(request,[...expected.slice(0,2),{type:'volume-set',value:.06}],norm));
+assert(!guard(request,expected.slice(0,2),norm));
+assert(!guard(request,[...expected.slice(0,2),{type:'crossfade',value:4}],norm));
+assert.deepEqual(fade('configura el fundido a seis segundos',norm,s=>s.replace('seis','6')),{type:'crossfade',value:6});
+assert.deepEqual(fade('configura el fundido a 15 segundos',norm),{type:'crossfade-invalid'});
+assert.deepEqual(seq('Activa Smart Mix; configura el fundido a 15 segundos',norm),{type:'audio-sequence-invalid'});
+assert.equal(fade('qué es un fundido de 6 segundos',norm),null);
+assert(!guard('Activa la normalización de volumen; configura el fundido a 6 segundos',[{type:'volume-set',value:.06}],norm));
+const volumeIntent=s=>norm(s)==='volumen al 40 por ciento'?{type:'volume-set',value:.4}:null;
+assert(guard('Configura el fundido a 6 segundos; volumen al 40 por ciento',[{type:'crossfade',value:6},{type:'volume-set',value:.4}],norm,s=>s,volumeIntent));
 for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(script[1].trim())new Function(script[1]);
 console.log('Intelligence tools: validated actions, user authorization, DJ count, queries, local analysis and script syntax passed');
