@@ -119,3 +119,12 @@ assert.equal(ctx.parseIdentificationRequest('Muestra el diagnóstico musical',no
  assert.equal(await ctx.adviseIdentification(track,original,{status:'unconfirmed'}),original);
  console.log('Woodstock Gemini identification: private inputs, catalog verification, candidate bounds and commands passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+const authorStart=script.indexOf('function musicAuthorNames('),authorEnd=script.indexOf('function validCreditSource(',authorStart);
+assert.ok(authorStart>=0&&authorEnd>authorStart);
+const authorCtx=vm.createContext({});
+vm.runInContext(script.slice(authorStart,authorEnd),authorCtx);
+assert.equal(authorCtx.musicAuthorNames({musicMetadata:{credits:[{role:'composer',name:'Lana Del Rey'},{role:'lyricist',name:'Rick Nowels'},{role:'lyricist',name:'Lana Del Rey'},{role:'producer',name:'Other'}]}}),'Lana Del Rey, Rick Nowels');
+assert.equal(authorCtx.musicAuthorNames({musicMetadata:{credits:[{role:'producer',name:'Other'}]}}),'');
+assert.equal(authorCtx.musicAuthorNames({musicMetadata:{composers:['Existing author']}}),'Existing author');
+console.log('Woodstock author display regression passed');

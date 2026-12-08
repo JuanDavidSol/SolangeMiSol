@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.3.5 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.3.6 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -2521,6 +2521,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       function creditNames(track,role){return [...new Set((track.musicMetadata?.credits||[]).filter(c=>c.role===role).map(c=>c.name))].join(', ');}
+      function musicAuthorNames(track){
+        const m=track.musicMetadata||{},names=(m.credits||[]).filter(c=>['writer','composer','lyricist'].includes(c.role)).map(c=>c.name);
+        if(!names.length)names.push(...(m.composers||[]),track.composer);
+        return [...new Map(names.filter(n=>typeof n==='string'&&n.trim()).map(n=>[n.trim().toLowerCase(),n.trim()])).values()].join(', ');
+      }
       function validCreditSource(value){return typeof value==='string'&&/^https:\/\/(?:musicbrainz\.org\/(?:work|recording)\/[a-f0-9-]{36}|www\.wikidata\.org\/wiki\/Q\d+)$/.test(value);}
       function renderStats(track) {
         const duration = Number.isFinite(track.duration) ? track.duration : audio.duration;
@@ -2533,7 +2538,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           ['Duración', durationText(duration)],
           ['Salida', audioContext ? `${audioContext.sampleRate} Hz` : '—'],
           ['Etiquetas', isIdentified(track)?(track.musicMetadata.source||'Catálogo')+' · identificado':track.title?'Etiquetas disponibles':'Sin etiquetas'],
-          ['Autores', creditNames(track,'writer')||(!track.musicMetadata?.credits?.length?track.musicMetadata?.composers?.join(', ')||track.composer:'')||'No disponible'],
+          ['Autores de la canción', musicAuthorNames(track)||'No disponible'],
           ['Compositores',creditNames(track,'composer')||'No disponible'],
           ['Letristas',creditNames(track,'lyricist')||'No disponible'],
           ['Productores',creditNames(track,'producer')||'No disponible'],
@@ -2974,7 +2979,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       function missingMusicFields(track){
         const m=track.musicMetadata||{};
-        return [!track.album&&!m.album?'álbum pendiente':'',!m.composers?.length&&!track.composer?'autores pendientes':!m.credits?.length?'fuentes de créditos pendientes':'',!m.year&&!track.year?'año pendiente':'',!track.cover?'portada pendiente':'',!track.lyrics&&!m.instrumental?(m.lyricsAvailable?'letra localizada, sin cargar':'letra pendiente'):''].filter(Boolean);
+        return [!track.album&&!m.album?'álbum pendiente':'',!musicAuthorNames(track)?'autores pendientes':!m.credits?.some(c=>['writer','composer','lyricist'].includes(c.role)&&validCreditSource(c.source))?'fuentes de créditos pendientes':'',!m.year&&!track.year?'año pendiente':'',!track.cover?'portada pendiente':'',!track.lyrics&&!m.instrumental?(m.lyricsAvailable?'letra localizada, sin cargar':'letra pendiente'):''].filter(Boolean);
       }
       async function completeMusicFields(track){
         if(!tracks.includes(track)||!isIdentified(track))return;
