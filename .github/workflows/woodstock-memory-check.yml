@@ -19,3 +19,5 @@ jobs:
       - run: node asistente/test/woodstock-acoustic-regression.js
       - run: node asistente/test/woodstock-studio-regression.js
       - run: node asistente/test/woodstock-gapless-regression.js
+      - run: npm install --prefix /tmp/woodstock-browser --no-audit --no-fund playwright-core@1.51.1
+      - run: WOODSTOCK_PLAYWRIGHT=/tmp/woodstock-browser/node_modules/playwright-core node asistente/test/woodstock-gapless-browser.js
