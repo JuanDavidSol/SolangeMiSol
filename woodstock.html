@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 7.3.3 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 7.3.4 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -1041,7 +1041,7 @@
       let toastTimer;
       let recognition = null;
       let filteredMicStream = null, micEpoch = 0, micStarting = false;
-      let voiceReviewPending=false,voiceReviewResume=false,voiceSpeechDetected=false;
+      let voiceReviewPending=false,voiceReviewResume=false,voiceSpeechDetected=false,voiceHintsUnavailable=false;
       const voiceReviewBox=document.querySelector('#voice-review'),voiceReviewNote=document.querySelector('#voice-review-note'),voiceReviewOptions=document.querySelector('#voice-review-options');
       const micLanguageSetting=document.querySelector('#set-mic-language'),micReviewSetting=document.querySelector('#set-mic-review'),micDuckSetting=document.querySelector('#set-mic-duck');
       const micLocales=['es-PE','es-MX','es-ES','es-US','en-US'];
@@ -3384,6 +3384,7 @@
           const confirmed=pending&&pending.expires>=Date.now()&&confirmation==='yes'&&tracks.some(t=>t.id===pending.trackId)?pending.command:prior;
           const favoriteIntent=instant?null:confirmed||favoriteArtistReply(message,generalTurns,normalizeVoiceText)||parseArtistPlayback(message,normalizeVoiceText)||parsePreferenceEdit(message,normalizeVoiceText)||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
           const identificationIntent=instant?null:parseIdentificationRequest(message,normalizeControlIntent);
+          const exactVoiceTrack=source==='voice'&&!instant?voiceExactTrackIntent(message,tracks,normalizeVoiceText,normalizeControlIntent):null;
           const historyQuestion=conversationalHistoryQuestion(message,normalizeControlIntent,voiceNumbers);
           const ordinal=contextualOrdinalIntent(message,normalizeControlIntent);
           const trackQuestion=conversationalTrackQuestion(message,normalizeControlIntent);
@@ -3434,6 +3435,13 @@
             if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
           } else if(pending&&pending.expires>=Date.now()&&confirmation==='no'){
             reply='De acuerdo, no cambié tus favoritas.';
+            generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
+            if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
+          } else if(exactVoiceTrack&&!favoriteIntent){
+            voiceChoiceState.items=[];
+            const index=tracks.findIndex(t=>t.id===exactVoiceTrack.id);
+            if(index<0||!canPlayTrack(tracks[index])||!await playTrack(index)||tracks[activeIndex]?.id!==exactVoiceTrack.id||audio.paused)reply='No pude reproducir la canción reconocida.';
+            else{conversationMark({kind:'track',trackId:exactVoiceTrack.id});reply='Reproduciendo '+labelOf(tracks[index])+'.';}
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
             if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
           } else if(favoriteIntent){
@@ -6215,6 +6223,35 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
 
       // Confidence is optional in Web Speech implementations. Do not mistake a missing/zero
       // confidence for proof of a bad utterance, nor silently replace a conflicting command.
+      // A voice-only exact catalog match tolerates accents, punctuation and split/joined words.
+      // No edit-distance guessing, no inferred artist, no execution from an ambiguous title.
+      function voiceExactTrackIntent(message,library,normalize,normalizeCommand){
+        const raw=String(message||'');
+        if(/[;!?]/.test(raw.replace(/^[¿¡]|[?!]$/g,''))||/\b(?:no|nunca|sin|excepto|y luego|despues|borra|elimina|quita|marca|favorita|cola|lista|volumen|fundido|segundos|minutos|por ciento)\b/.test(normalize(raw)))return null;
+        const m=normalizeCommand(raw).match(/^(?:te quiero )?(?:pon(?:me)?|reproduce|reproducir|escucha|escuchar|coloca(?:me)?|colocar|quiero escuchar|quiero oir|oir) (.+)$/);
+        if(!m)return null;
+        const target=m[1];
+        if(target.length<3||target.length>180||/^(?:la |el )?(?:primera?|segunda?|tercera?|anterior|siguiente|actual|misma|musica|cancion|tema|pista|esa|esta|algo|mis favoritas)$/.test(target))return null;
+        const compact=s=>normalize(s).replace(/\s/g,'');
+        const key=compact(target),matches=[];
+        for(const track of library){
+          if(!track?.id)continue;
+          const title=normalize(track.title||track.displayName||track.file?.name||''),artist=normalize(track.artist||'');
+          if(!title)continue;
+          const keys=[compact(title)];
+          if(artist)keys.push(compact(title+' de '+artist),compact(title+' por '+artist),compact(artist+' '+title),compact(title+' '+artist));
+          if(keys.includes(key))matches.push(track.id);
+        }
+        return matches.length===1?{type:'voice-exact-track',id:matches[0]}:null;
+      }
+      function applyVoicePhraseHints(session,Phrase){
+        // Static vocabulary only: never export a user's catalog or history to the recognizer.
+        if(typeof Phrase!=='function'||!('phrases' in session))return false;
+        try{
+          session.phrases=['Woodstock','Smart Mix','Gapless','fundido','normalización','ecualizador','reprodúcela','colócala','canción anterior','la primera','la segunda','puntos porcentuales'].map(p=>new Phrase(p,1.6));
+          return true;
+        }catch{return false;}
+      }
       function voiceTranscriptDecision(alternatives,normalize,classify,mode='smart'){
         const candidates=[],seen=new Set();
         for(const a of Array.from(alternatives||[]).slice(0,5)){
@@ -6230,7 +6267,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const close=a=>top.confidence===null||a.confidence===null||top.confidence-a.confidence<=.22;
         const conflict=others.some(a=>close(a)&&a.semantic!==top.semantic&&(a.semantic||top.semantic));
         const lexicalUncertainty=others.some(a=>close(a)&&a.key!==top.key&&(!top.semantic&&!a.semantic));
-        const needsReview=mode==='always'||top.confidence!==null&&top.confidence<.62||conflict||lexicalUncertainty&&top.confidence!==null&&top.confidence<.8;
+        const agreement=!!top.semantic&&others.some(a=>a.semantic===top.semantic&&a.confidence!==null&&a.confidence>=.62);
+        const needsReview=mode==='always'||top.confidence!==null&&top.confidence<.62&&!agreement||conflict||lexicalUncertainty&&top.confidence!==null&&top.confidence<.8;
         return {action:needsReview?'review':'send',text:top.text,candidates,reason:mode==='always'?'Revisión activada.':conflict?'Detecté interpretaciones distintas.':needsReview?'No estoy seguro de haber escuchado bien.':''};
       }
       function classifyVoiceTranscript(message){
@@ -6244,7 +6282,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(contextual)return JSON.stringify(contextual);
         if(direct)return JSON.stringify(direct);
         const question=conversationalTrackQuestion(message,normalizeControlIntent);
-        return question?'question:'+question:null;
+        if(question)return 'question:'+question;
+        const exact=voiceExactTrackIntent(message,tracks,normalizeVoiceText,normalizeControlIntent);
+        return exact?JSON.stringify(exact):null;
       }
       function setVoiceDucking(on){
         voiceSpeechDetected=!!on;
@@ -6307,6 +6347,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const session = new SpeechRecognition();
           recognition = session;
           session.lang = micLanguageSetting.value || 'es-PE'; session.continuous = true; session.interimResults = true; session.maxAlternatives = 5;
+          const hints=!voiceHintsUnavailable&&session.lang.startsWith('es')&&applyVoicePhraseHints(session,window.SpeechRecognitionPhrase);
           session.onspeechstart=()=>{if(recognition===session&&canListen())setVoiceDucking(true);};
           session.onspeechend=()=>{if(recognition===session)resetVoiceDucking();};
           session.onstart = () => {
@@ -6335,6 +6376,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           };
           session.onerror = event => {
             if (recognition !== session) return;
+            if(hints&&event.error==='phrases-not-supported'){voiceHintsUnavailable=true;stopRecognition();clearTimeout(restartTimer);if(canListen())restartTimer=setTimeout(beginRecognition,250);return;}
             const fatal = {
               'not-allowed': 'Permite el acceso al micrófono para usar la voz.',
               'service-not-allowed': 'El navegador no permite el reconocimiento de voz.',
