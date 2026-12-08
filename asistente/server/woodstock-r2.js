@@ -110,7 +110,9 @@ function sanitizeMetadata(data){
   const result={};
   for(const key of ['title','artist','album','genre','year','source'])if(data[key])result[key]=clean(data[key],180);
   const validId=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
-  for(const key of ['recordingId','releaseId'])if(validId(data[key]))result[key]=data[key];
+  for(const key of ['recordingId','releaseId','acousticId'])if(validId(data[key]))result[key]=data[key];
+  if(Number.isFinite(data.acousticScore)&&data.acousticScore>=0&&data.acousticScore<=1)result.acousticScore=data.acousticScore;
+  if(typeof data.fingerprint==='string'&&/^[A-Za-z0-9_+/=-]{16,24000}$/.test(data.fingerprint))result.fingerprint=data.fingerprint;
   if(typeof data.catalogId==='string'&&/^\d{1,20}$/.test(data.catalogId))result.catalogId=data.catalogId;
   if(result.releaseId)result.coverReference='https://coverartarchive.org/release/'+result.releaseId+'/front-250';
   if(Array.isArray(data.composers))result.composers=data.composers.slice(0,20).map(x=>clean(x,180)).filter(Boolean);
