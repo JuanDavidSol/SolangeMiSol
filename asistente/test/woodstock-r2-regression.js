@@ -32,7 +32,7 @@ global.fetch=async (uri,opts)=>{
     if(rows.length>1&&!u.searchParams.has('continuation-token'))return new Response(xml(rows.slice(0,1),'next'));
     return new Response(xml(rows.length>1?rows.slice(1):rows,null));
   }
-  if(opts.method==='PUT'){assert.equal(opts.headers['if-none-match'],'*');objects.set(key,Buffer.from(opts.body));return new Response(null,{status:200});}
+  if(opts.method==='PUT'){if(key.startsWith('audio/'))assert.equal(opts.headers['if-none-match'],'*');objects.set(key,Buffer.from(opts.body));return new Response(null,{status:200});}
   if(opts.method==='GET'&&objects.has(key)){const body=objects.get(key);return new Response(body,{headers:{'content-length':String(body.length)}});}
   return new Response(null,{status:404});
 };
@@ -63,5 +63,13 @@ async function call(method,endpoint,body){const res={};await store.handle(req(me
   assert.equal(out.status,200);
   assert.deepEqual(Buffer.concat(chunks),audio);
   assert.equal((await call('POST','tracks?name=bad.exe',audio)).code,415);
+  const metadataPath='tracks/'+upload.payload.track.id+'/metadata';
+  const metadata=await call('PUT',metadataPath,Buffer.from(JSON.stringify({title:'Song',artist:'Artist',lyrics:'My authorized lyrics',secret:'not saved'})));
+  assert.equal(metadata.code,200);
+  const retrieved=await call('GET',metadataPath);
+  assert.equal(retrieved.payload.title,'Song');
+  assert.equal(retrieved.payload.secret,undefined);
+  assert.equal(retrieved.payload.lyrics,'My authorized lyrics');
+  assert.equal((await call('PUT','tracks/'+'0'.repeat(64)+'/metadata',Buffer.from('{}'))).code,404);
   console.log('Woodstock R2 private adapter checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
