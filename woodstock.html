@@ -2958,7 +2958,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(value===null||!/^\d+$/.test(value.trim()))return;
         const chosen=candidates[Number(value)-1];
         if(!chosen||!tracks.includes(track))return;
+        // Explicit confirmation may correct incorrect filename tags; a Gemini suggestion alone never does.
         applyMusicMetadata(track,chosen);
+        for(const k of ['title','artist'])if(typeof chosen[k]==='string'&&chosen[k])track[k]=chosen[k];
         track.identifyCandidates=null;track.identifyAdvice=null;
         updateIdentifyDiagnostic(track,{state:'matched',reason:chosen.acousticId?'matched':'',code:0,sync:track.cloudId?'pending':''});
         await loadTrackCover(track);
