@@ -32,6 +32,7 @@ const server=http.createServer((req,res)=>{
     assert(offered.some(d=>d.name==='player_studio_query'));
     let parts=[{functionCall:{name:'player_studio_query',args:{scope:'studio'}}}];
     if(prompt.includes(';'))parts=[{functionCall:{name:'player_studio_switch',args:{feature:'normalize',enabled:true}}},{functionCall:{name:'player_studio_switch',args:{feature:'gapless',enabled:true}}}];
+    if(prompt.includes('me gustaría un fundido'))parts=[{functionCall:{name:'player_studio_switch',args:{feature:'normalize',enabled:true}}},{functionCall:{name:'player_number',args:{action:'volume-set',value:6}}}];
     if(prompt.includes('qué es'))parts=[{functionCall:{name:'player_studio_switch',args:{feature:'smartmix',enabled:true}}}];
     return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({candidates:[{content:{role:'model',parts},finishReason:'STOP'}]})});
   }
@@ -57,6 +58,17 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.evaluate(()=>localStorage.getItem('woodstock-studio-gapless')),'true');
  await send('Dime qué es el Smart Mix','¿Quieres que ejecute');
  assert.equal(await page.evaluate(()=>localStorage.getItem('woodstock-studio-smartmix')),'false');
+ const originalVolume=await page.locator('#volume').inputValue();
+ await send('Activa la normalización; activa Smart Mix; configura el fundido a 6 segundos.','Fundido entre canciones de 6 segundos.');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('sonora-crossfade')),'6');
+ assert.equal(await page.locator('#volume').inputValue(),originalVolume);
+ assert.equal(await page.locator('#set-crossfade').inputValue(),'6');
+ await send('Activa normalización; me gustaría un fundido de 6 segundos','No cambié los ajustes: el fundido');
+ assert.equal(await page.locator('#volume').inputValue(),originalVolume);
+ await send('Configura el fundido a 15 segundos','No cambié el fundido');
+ assert.equal(await page.locator('#set-crossfade').inputValue(),'6');
+ await send('Desactiva Smart Mix','Smart Mix desactivado');
+ await send('Configura el fundido a 0 segundos','Fundido desactivado');
  await page.locator('#file-picker').setInputFiles([{name:'Intelligence-a.wav',mimeType:'audio/wav',buffer:wav(5,440)},{name:'Intelligence-b.wav',mimeType:'audio/wav',buffer:wav(6,550)}]);
  await page.waitForFunction(()=>[...document.querySelectorAll('.track-duration')].length===2&&document.querySelector('#studio-coverage').textContent.includes('2 archivos locales'));
  await send('Analiza tres pistas pendientes','2 de 2 pistas del lote completadas');
