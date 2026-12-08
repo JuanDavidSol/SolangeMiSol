@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.0.4 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.0.5 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -1327,7 +1327,7 @@
             `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
             { method: 'POST', signal: controller.signal,
               headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-              body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig, ...(playerTools ? {tools:[{functionDeclarations:playerTools==='route'?[geminiRouteDeclaration()]:playerFunctionDeclarations()}],toolConfig:{functionCallingConfig:{mode:playerTools==='required'?'ANY':'AUTO'}}} : {}) }),
+              body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig, ...(playerTools ? {tools:[{functionDeclarations:playerTools==='route'?geminiInitialDeclarations():playerFunctionDeclarations()}],toolConfig:{functionCallingConfig:{mode:playerTools==='required'?'ANY':'AUTO'}}} : {}) }),
             }
           );
           if (!response.ok) {
@@ -1650,18 +1650,42 @@
       function geminiRouteDeclaration(){
         return {name:'route_player',description:'Solicita el contexto y las herramientas reales del reproductor solamente cuando la persona quiere consultar, recomendar, recordar o cambiar música de su biblioteca. No usar para conversaciones generales, cuentos, explicaciones musicales generales ni temas que no necesitan el reproductor.',parameters:{type:'OBJECT',properties:{intent:{type:'STRING',enum:['query','control','recommendation','memory'],description:'Intención real de la petición'}},required:['intent']}};
       }
+      function geminiInitialDeclarations(){
+        const simple=['play','pause','next','previous'];
+        const numeric=['volume-set','volume-step','seek-delta','seek-absolute'];
+        const quick=playerFunctionDeclarations().filter(t=>['player_transport','player_number'].includes(t.name)).map(t=>{
+          t.parameters.properties.action.enum=t.name==='player_transport'?simple:numeric;
+          t.description='Ejecuta una sola orden musical directa e inequívoca, sin necesitar contexto de la biblioteca. Para cualquier otra petición usa route_player o responde directamente.';
+          return t;
+        });
+        return [geminiRouteDeclaration(),...quick];
+      }
+      function isQuickPlayerCall(call){
+        const allowed={player_transport:['play','pause','next','previous'],player_number:['volume-set','volume-step','seek-delta','seek-absolute']};
+        return Object.hasOwn(allowed,call?.name)&&allowed[call.name].includes(call?.args?.action);
+      }
+      function quickCommandMatches(command,local){
+        return Boolean(command&&local&&command.type===local.type&&command.value===local.value);
+      }
       function decodeGeminiRoute(result){
         const calls=result?.calls||[];
         if(calls.length===1&&calls[0].name==='route_player'&&Object.keys(calls[0].args||{}).length===1&&['query','control','recommendation','memory'].includes(calls[0].args?.intent))return {intent:calls[0].args.intent};
+        if(calls.length===1&&isQuickPlayerCall(calls[0]))return {intent:'quick',call:calls[0]};
         if(calls.length===0&&typeof result?.text==='string'&&result.text.trim())return {intent:'general',text:result.text.trim().slice(0,10000)};
         throw new Error('Gemini no devolvió una intención válida.');
       }
       async function routeGeminiRequest(message){
-        const system=GENERAL_SYSTEM+'\nTú decides por el significado de la petición y la conversación anterior, no por palabras aisladas. Si es una conversación general, responde directamente. Si requiere consultar o controlar el reproductor, su biblioteca o memoria, llama route_player con la intención adecuada. Incluye referencias como "otra", "esa", "más fuerte" si el contexto musical lo indica. Una pregunta sobre qué es un género musical es general; preguntar qué suena aquí es query. Nunca uses control para una negación, ejemplo hipotético o explicación de cómo funciona un botón. Para una solicitud real como "¿podrías bajar el volumen?" usa control. Si piden reproducir algo según sus gustos usa control; si solo piden sugerencias usa recommendation.';
+        const system=GENERAL_SYSTEM+'\nTú decides por el significado de la petición y la conversación anterior, no por palabras aisladas. Si es una conversación general, responde directamente. Si es una orden directa y única de reproducir, pausar, siguiente, anterior, volumen o avance/retroceso, usa la herramienta player_transport o player_number directamente. Para peticiones ambiguas, compuestas o que necesitan contexto del reproductor, biblioteca o memoria, llama route_player con la intención adecuada. Incluye referencias como "otra", "esa", "más fuerte" si el contexto musical lo indica. Una pregunta sobre qué es un género musical es general; preguntar qué suena aquí es query. Nunca uses control para una negación, ejemplo hipotético o explicación de cómo funciona un botón. Para una solicitud real como "¿podrías bajar el volumen?" usa control. Si piden reproducir algo según sus gustos usa control; si solo piden sugerencias usa recommendation.';
         let route;
         try { route=decodeGeminiRoute(await callModel(system,message,3000,false,generalTurns,geminiRequestOptions(false,false).timeout,'route')); }
         catch(error){throw Object.assign(new Error(error?.message||'Gemini no está disponible.'),{routeUnavailable:true});}
         if(route.intent==='general')return route.text;
+        if(route.intent==='quick'){
+          const command=decodePlayerCall(route.call);
+          const policy=playerRequestPolicy(message);
+          if(!policy.negative&&!policy.info&&quickCommandMatches(command,fallbackPlayerCommand(message)))return await executeVoiceCommand(command);
+          return await askPlayerGemini(message,true,policy.negative||policy.info?'query':'control');
+        }
         if(route.intent==='memory'){
           const command=parseMusicMemoryCommand(message);
           if(command)return await executeMusicMemory(command);
