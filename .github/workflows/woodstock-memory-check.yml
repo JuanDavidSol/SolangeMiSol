@@ -25,3 +25,4 @@ jobs:
       - run: node asistente/test/woodstock-smart-mix-regression.js
       - run: WOODSTOCK_PLAYWRIGHT=/tmp/woodstock-browser/node_modules/playwright-core node asistente/test/woodstock-smart-mix-browser.js
       - run: node asistente/test/woodstock-intelligence-regression.js
+      - run: WOODSTOCK_PLAYWRIGHT=/tmp/woodstock-browser/node_modules/playwright-core node asistente/test/woodstock-intelligence-browser.js

@@ -2193,7 +2193,7 @@
       // Intelligence: a narrow typed bridge from Gemini to existing native player actions.
       function intelligenceIntent(message,normalize,numberize=s=>s){
         const t=normalize(message).trim();
-        if(!t||/\b(?:no|nunca|ejemplo|simula|supongamos|hipotetico)\b/.test(t)||/\b(?:y luego|despues|y (?:activa|desactiva|reproduce|pon|analiza|guarda))\b/.test(t))return null;
+        if(!t||/\b(?:no|nunca|ejemplo|simula|supongamos|hipotetico|explica|como funciona)\b/.test(t)||/\b(?:y luego|despues|y (?:activa|desactiva|reproduce|pon|analiza|guarda))\b/.test(t))return null;
         const query=/^(?:(?:dime|muestra|consulta|ver) (?:el )?)?(?:estado de studio|estado del sonido|estado de smart mix|estado de gapless|diagnostico de audio|analisis musical|cobertura de analisis)$/.test(t);
         if(query||/^(?:esta (?:activado|activo) (?:el )?(?:gapless|smart mix)|que bpm tiene (?:esta cancion|el tema actual)|cual es (?:el bpm|la tonalidad|la energia) de (?:esta cancion|la cancion actual))$/.test(t))return {type:'intelligence-query',scope:'studio'};
         if(/^(?:analiza|analizar) (?:el audio de )?(?:esta cancion|la cancion actual|el tema actual|la pista actual)$/.test(t))return {type:'intelligence-analyze',scope:'current'};
@@ -2317,7 +2317,7 @@
       }
       let playerGeminiCooldown=0;
       async function localPlayerFallback(message,reason='') {
-        const c=intelligenceIntent(message,normalizeControlIntent,voiceNumbers)||fallbackPlayerCommand(message);
+        const c=(/;|\by luego\b|\bdespu[eé]s\b/i.test(message)?null:intelligenceIntent(message,normalizeControlIntent,voiceNumbers))||fallbackPlayerCommand(message);
         if(c)return await executeVoiceCommand(c);
         if(isMusicIntent(message)){
           const query=parseVoiceRequest(message);
@@ -2788,7 +2788,7 @@
           const confirmed=pending&&pending.expires>=Date.now()&&confirmation==='yes'&&tracks.some(t=>t.id===pending.trackId)?pending.command:prior;
           const favoriteIntent=instant?null:confirmed||favoriteArtistReply(message,generalTurns,normalizeVoiceText)||parseArtistPlayback(message,normalizeVoiceText)||parsePreferenceEdit(message,normalizeVoiceText)||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
           const identificationIntent=instant?null:parseIdentificationRequest(message,normalizeControlIntent);
-          const intelligenceCommand=intelligenceIntent(message,normalizeControlIntent,voiceNumbers);
+          const intelligenceCommand=/;|\by luego\b|\bdespu[eé]s\b/i.test(message)?null:intelligenceIntent(message,normalizeControlIntent,voiceNumbers);
           if(intelligenceCommand){
             reply=await executeVoiceCommand(intelligenceCommand);
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
