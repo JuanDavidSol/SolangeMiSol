@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');
+const crypto=require('node:crypto');
 const app=(process.env.WOODSTOCK_ACOUSTID_APP_KEY||'').trim();
 const manualUser=(process.env.WOODSTOCK_ACOUSTID_USER_KEY||'').trim();
 const enabled=Boolean(app);
@@ -27,10 +28,10 @@ function acousticCandidates(data,duration){
 }
 function selectAcoustic(data,duration){
   const rows=acousticCandidates(data,duration);
-  if(!rows.length)return {status:'unconfirmed'};
+  if(!rows.length)return {status:'unconfirmed',reason:Array.isArray(data?.results)&&data.results.length?'no-compatible-recording':'no-fingerprint-match'};
   const top=rows[0],close=rows.filter(r=>top.acousticScore-r.acousticScore<0.08);
   const groups=new Set(close.map(r=>norm(r.title)+'|'+norm(r.artist)));
-  if(top.acousticScore<0.90||groups.size!==1)return {status:'choices',candidates:rows.slice(0,8)};
+  if(top.acousticScore<0.90||groups.size!==1)return {status:'choices',reason:groups.size!==1?'ambiguous-recording':'low-score',candidates:rows.slice(0,8)};
   // Identical song identity may have several MusicBrainz recordings. Do not choose a particular release arbitrarily.
   if(close.length>1){const {recordingId,...identity}=top;return {status:'matched',metadata:identity};}
   return {status:'matched',metadata:top};
@@ -106,15 +107,22 @@ async function activeUser(){
   return manualUser;
 }
 let chain=Promise.resolve(),last=0,pending=0;
+const lookupCache=new Map(),lookupInflight=new Map();
+const fingerprintKey=(data,user)=>crypto.createHash('sha256').update(user+'\0'+data.duration+'\0'+data.fingerprint).digest('hex');
+function cacheResult(key,value){if(!['matched','choices','unconfirmed'].includes(value.status))return;if(lookupCache.size>=300)lookupCache.delete(lookupCache.keys().next().value);lookupCache.set(key,{value,expires:Date.now()+(value.status==='matched'?86400000:600000)});}
+const retryableHttp=s=>s===429||[500,502,503,504].includes(s);
 async function lookup(data){
   if(!enabled)return {status:'not-configured'};
   if(!validFingerprint(data))return {status:'invalid'};
-  if(pending>=10)return {status:'busy'};
+  let user;try{user=await activeUser();}catch{return {status:'unavailable',reason:'private-store'};}
+  if(!user)return {status:'link-required'};
+  const key=fingerprintKey(data,user),cached=lookupCache.get(key);
+  if(cached&&cached.expires>Date.now())return {...cached.value,cached:true};
+  if(lookupInflight.has(key))return lookupInflight.get(key);
+  if(pending>=10)return {status:'busy',reason:'queue-full'};
   pending++;
   const task=chain.then(async()=>{
     const pause=Math.max(0,400-(Date.now()-last));if(pause)await new Promise(r=>setTimeout(r,pause));last=Date.now();
-    const user=await activeUser();
-    if(!user)return {status:'link-required'};
     const request=async(legacy=false)=>{
       const body=new URLSearchParams({format:'json',meta:'recordings',duration:String(data.duration),fingerprint:data.fingerprint});
       if(legacy){body.set('client',app);body.set('user',user);}
@@ -122,7 +130,8 @@ async function lookup(data){
       const result=await res.json().catch(()=>null);
       return {httpStatus:res.status,ok:res.ok,result};
     };
-    let response=await request();
+    let response;try{response=await request();}catch{await new Promise(r=>setTimeout(r,1200));response=await request();}
+    if(retryableHttp(response.httpStatus)&&response.httpStatus!==429){await new Promise(r=>setTimeout(r,1200));response=await request();}
     // Some deployments still accept only the documented legacy POST fields.
     // Never send secrets in the URL or log a provider error body.
     if(response.httpStatus===400&&[0,2,3,4,20,21].includes(Number(response.result?.error?.code)||0)){
@@ -130,7 +139,7 @@ async function lookup(data){
       response=await request(true);
     }
     const result=response.result;
-    if(result?.status==='error')return {status:'provider-error',code:Number(result.error?.code)||0,httpStatus:response.httpStatus};
+    if(result?.status==='error')return {status:'provider-error',code:Number(result.error?.code)||0,httpStatus:response.httpStatus,reason:[4,6,20,21].includes(Number(result.error?.code))?'authorization':'provider'};
     if(!response.ok||result?.status!=='ok')return {status:'unavailable',httpStatus:response.httpStatus};
     const selected=selectAcoustic(result,data.duration);
     if(selected.status==='matched'){
@@ -138,9 +147,10 @@ async function lookup(data){
       try{selected.metadata=await enrich.enrichAcoustic(selected.metadata,data.duration);}catch{}
       selected.metadata.fingerprint=data.fingerprint;
     }
-    return selected;
-  }).catch(()=>({status:'unavailable'})).finally(()=>pending--);
-  chain=task.catch(()=>{});return task;
+    if(selected.status==='choices')selected.candidates=selected.candidates.map(candidate=>({...candidate,fingerprint:data.fingerprint}));
+    cacheResult(key,selected);return selected;
+  }).catch(()=>({status:'unavailable',reason:'network'})).finally(()=>{pending--;lookupInflight.delete(key);});
+  lookupInflight.set(key,task);chain=task.catch(()=>{});return task;
 }
 function serveEngine(req,res,url,reply){
   const name=url.pathname.split('/').pop();

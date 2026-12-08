@@ -49,6 +49,16 @@ assert.equal(acoustic.validFingerprint({fingerprint:'A'.repeat(30000),duration:1
   const result=await acoustic.lookup({fingerprint,duration:183});
   assert.equal(result.status,'matched');
   assert.equal(result.metadata.fingerprint,fingerprint);
+  const cached=await acoustic.lookup({fingerprint,duration:183});
+  assert.equal(cached.cached,true);
+  const chunked=new glue.Fingerprinter();
+  try{chunked.start(rate,1);for(let i=0;i<samples.length;i+=65536)chunked.consume(samples.subarray(i,i+65536));chunked.finish();assert.equal(chunked.getCompressedFingerprint(),fingerprint);}finally{chunked.free?.();}
+  assert.equal(acoustic.selectAcoustic({results:[]},183).reason,'no-fingerprint-match');
+  assert.equal(acoustic.selectAcoustic(data,300).reason,'no-compatible-recording');
+  let retryCalls=0;
+  global.fetch=async()=>{retryCalls++;return retryCalls===1?Response.json({status:'error'},{status:503}):Response.json({status:'ok',...data});};
+  const retried=await Promise.all([acoustic.lookup({fingerprint,duration:184}),acoustic.lookup({fingerprint,duration:184})]);
+  assert.equal(retried[0].status,'matched');assert.deepEqual(retried[0],retried[1]);assert.equal(retryCalls,2);
   let calls=0;
   global.fetch=async(url,opts)=>{
     calls++;
@@ -58,7 +68,7 @@ assert.equal(acoustic.validFingerprint({fingerprint:'A'.repeat(30000),duration:1
     assert.equal(opts.headers['Acoustid-App-Key'],undefined);
     return Response.json({status:'error',error:{code:4,message:'invalid API key'}},{status:400});
   };
-  const rejected=await acoustic.lookup({fingerprint,duration:183});
+  const rejected=await acoustic.lookup({fingerprint,duration:185});
   assert.equal(rejected.status,'provider-error');
   assert.equal(rejected.code,4);
   assert.equal(calls,2);
