@@ -31,7 +31,7 @@ const server=http.createServer((req,res)=>{
     calls++;
     if(!offered.length){
       const system=body.systemInstruction.parts[0].text;let value;
-      if(system.startsWith('Eres el planificador')){plans++;const bad=prompt.includes('Activa normalización; me gustaría');value={steps:bad?[{clause:0,name:'player_studio_switch',args:{feature:'normalize',enabled:true}},{clause:1,name:'player_number',args:{action:'volume-set',value:6}}]:[{clause:0,name:'player_number',args:{action:'crossfade',value:5}}]};}
+      if(system.startsWith('Eres el planificador')){plans++;const bad=prompt.includes('Activa normalización; me gustaría');const compound=prompt.includes('Quiero un fundido de seis segundos,');value={steps:compound?[{clause:0,name:'player_number',args:{action:'crossfade',value:6}},{clause:0,name:'player_studio_switch',args:{feature:'normalize',enabled:true}},{clause:0,name:'player_studio_switch',args:{feature:'smartmix',enabled:true}}]:bad?[{clause:0,name:'player_studio_switch',args:{feature:'normalize',enabled:true}},{clause:1,name:'player_number',args:{action:'volume-set',value:6}}]:[{clause:0,name:'player_number',args:{action:'crossfade',value:5}}]};}
       else if(system.startsWith('Revisa de manera independiente')){reviews++;value={approved:true};}
       else throw Error('Unexpected JSON model request');
       return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({candidates:[{content:{role:'model',parts:[{text:JSON.stringify(value)}]},finishReason:'STOP'}]})});
@@ -78,6 +78,21 @@ const server=http.createServer((req,res)=>{
  await send('Configura el fundido a 6 segundos','Verifiqué 1 ajuste');
  await send('Configura el fundido a 15 segundos','No cambié el fundido');
  assert.equal(await page.locator('#set-crossfade').inputValue(),'6');
+ await send('Ajusta el volumen al 60 por ciento','Volumen al 60 por ciento');
+ const callsBeforeRelative=calls;
+ await send('quiero que la música suene un poquito más suave','Volumen al 50 por ciento');
+ assert.equal(Number(await page.locator('#volume').inputValue()),.5);
+ await send('Quiero que la música suene un poco más suave.','Volumen al 40 por ciento');
+ assert.equal(Number(await page.locator('#volume').inputValue()),.4);
+ await send('Quiero que la música suene un poco más fuerte','Volumen al 50 por ciento');
+ assert.equal(Number(await page.locator('#volume').inputValue()),.5);
+ assert.equal(calls,callsBeforeRelative);
+ await send('Baja el volumen en un punto porcentual','Volumen al 49 por ciento');
+ assert.equal(Math.round(Number(await page.locator('#volume').inputValue())*100),49);
+ await send('Sube el volumen en un punto porcentual','Volumen al 50 por ciento');
+ await send('Quiero un fundido de seis segundos, normalización de volumen y Smart Mix activado.','Verifiqué 3 ajustes');
+ assert.equal(await page.locator('#set-crossfade').inputValue(),'6');
+ assert.equal(Number(await page.locator('#volume').inputValue()),.5);
  await send('Desactiva Smart Mix','Smart Mix desactivado');
  await send('Configura el fundido a 0 segundos','Fundido desactivado');
  await page.locator('#file-picker').setInputFiles([{name:'Intelligence-a.wav',mimeType:'audio/wav',buffer:wav(5,440)},{name:'Intelligence-b.wav',mimeType:'audio/wav',buffer:wav(6,550)}]);
