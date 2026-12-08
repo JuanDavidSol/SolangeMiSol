@@ -39,6 +39,11 @@ async function run(server){
       const userProbe=await probe('user/link_status',{'Acoustid-App-Key':app,'Acoustid-User-Key':user},{});
       say('Estado clave usuario',userProbe.ok&&['approved','pending','unknown','revoked','expired','declined'].includes(userProbe.state)?userProbe.state:'ERROR '+(userProbe.code||0));
     }
+    const linkCheck=await call('acoustic/link',{headers:{'x-sonora-library-token':token}});
+    const linkData=await linkCheck.json();
+    say('Vinculación privada',linkCheck.ok&&['approved','pending','declined','expired','revoked','unknown'].includes(linkData.state)&&!linkData.key? 'OK estado '+linkData.state:'ERROR HTTP '+linkCheck.status);
+    const linkDenied=await call('acoustic/link');
+    await linkDenied.body?.cancel();say('Vinculación sin contraseña',linkDenied.status===401?'OK':'ERROR HTTP '+linkDenied.status);
     const result=await call('acoustic',{method:'POST',headers:{'content-type':'application/json','x-sonora-library-token':token},body});
     if(!result.ok){say('AcoustID','ERROR HTTP '+result.status);await result.body?.cancel();return;}
     const data=await result.json();
