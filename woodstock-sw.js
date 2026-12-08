@@ -20,7 +20,7 @@ self.addEventListener('fetch',event=>{
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE),key=url.pathname==='/woodstock.html'?'/woodstock.html':req;
     const saved=await cache.match(key);
-    if(saved&&(!self.navigator.onLine||url.pathname!=='/woodstock.html'))return saved;
+    if(saved&&(self.navigator.onLine===false||url.pathname!=='/woodstock.html'))return saved;
     const controller=new AbortController();
     const timer=saved?setTimeout(()=>controller.abort(),1500):null;
     try{
