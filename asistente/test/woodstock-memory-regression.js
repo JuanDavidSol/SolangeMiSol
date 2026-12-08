@@ -257,3 +257,31 @@ assert.equal(contextCtx.selectionActionAllowed('no marques la segunda como favor
 assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_selection_action',args:{operation:'play',position:2,limit:1}}]}).intent,'selection-action');
 assert.equal(contractCtx.decodePlayerCall({name:'player_selection_action',args:{operation:'play',position:2,limit:2}}),null);
 console.log('Woodstock stable selection reference checks passed');
+
+const recStart=script.indexOf('function preferenceSignals('),recEnd=script.indexOf('function rankedMemoryTracks(',recStart);
+assert.ok(recStart>=0&&recEnd>recStart);
+const recCtx=vm.createContext({});
+vm.runInContext(script.slice(recStart,recEnd),recCtx);
+const recLibrary=[
+ {id:'a',title:'Heaven',artist:'Lana Del Rey',genre:'Pop',favorite:true},
+ {id:'b',title:'Blue',artist:'Lana Del Rey',genre:'Pop'},
+ {id:'c',title:'Quiet',artist:'Other',genre:'Jazz'},
+ {id:'d',title:'New',artist:'Other',genre:'Jazz'},
+ {id:'e',title:'Loud',artist:'Band',genre:'Metal',favorite:true}];
+const recMemory={preferences:['Me gusta el artista Lana Del Rey','No me gusta el género Metal'],tracks:{a:{plays:8,finished:6,last:10,artist:'Lana Del Rey',genre:'Pop'},c:{plays:3,finished:2,last:20,artist:'Other',genre:'Jazz'},e:{plays:9,artist:'Band',genre:'Metal'}}};
+const recommendations=(options)=>recCtx.recommendMusicTracks(recLibrary,recMemory,options,norm,t=>t.id,100000);
+const recIds=options=>Array.from(recommendations(options),r=>r.track.id);
+assert.equal(recIds({mode:'balanced',limit:5})[0],'a');
+assert.equal(recIds({mode:'balanced',limit:5}).includes('e'),false);
+assert.equal(recIds({mode:'discover',limit:5}).join(','),'b,d');
+assert.equal(recIds({mode:'favorites',limit:5}).join(','),'a');
+assert.equal(recIds({mode:'rediscover',limit:5}).join(','),'a,c');
+assert.equal(recIds({mode:'balanced',genre:'Jazz',limit:5}).join(','),'c,d');
+assert.equal(recIds({mode:'balanced',excludeId:'a',limit:5}).includes('a'),false);
+assert.equal(recCtx.parsePersonalRecommendation('pon algo que me guste',norm).operation,'play');
+assert.equal(recCtx.parsePersonalRecommendation('recomiéndame canciones según mis gustos',norm).operation,'list');
+assert.equal(recCtx.personalRecommendationAllowed('cómo puedo reproducir música según mis gustos',{operation:'play'},norm),false);
+assert.equal(recCtx.personalRecommendationAllowed('crea una playlist según mis gustos',{operation:'playlist'},norm),true);
+assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_personal_recommendation',args:{operation:'list',mode:'discover',limit:5}}]}).intent,'personal-recommendation');
+assert.equal(contractCtx.decodePlayerCall({name:'player_personal_recommendation',args:{operation:'playlist',mode:'balanced',limit:5}}),null);
+console.log('Woodstock personalized music recommendation checks passed');
