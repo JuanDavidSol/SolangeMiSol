@@ -262,6 +262,23 @@ async function handleEnrich(req,res,url,reply){
   try{return reply(res,200,await enrichKnown(Object.fromEntries(['title','artist','album','duration','recordingId','writerHint'].map(k=>[k,url.searchParams.get(k)]))));}
   catch{return reply(res,503,{status:'unavailable'});}
 }
+async function compareAcousticCatalog(rows,duration){
+  const groups=new Map();
+  for(const r of rows.slice(0,8)){const key=norm(r.title);if(!groups.has(key))groups.set(key,r.title);}
+  const titles=[...groups.entries()].slice(0,6);
+  const results=new Map(await Promise.all(titles.map(async ([key,title])=>{
+    try{const response=await json('https://itunes.apple.com/search?'+new URLSearchParams({term:title,media:'music',entity:'song',country:'US',limit:'50'}));return [key,Array.isArray(response?.results)?response.results:null];}
+    catch{return [key,null];}
+  })));
+  return rows.map(r=>{
+    const records=results.get(norm(r.title));
+    if(!records)return r;
+    const compatible=records.filter(x=>x.kind==='song'&&Number.isSafeInteger(x.trackId)&&norm(x.trackName)===norm(r.title)&&norm(x.artistName)===norm(r.artist)&&Math.abs(Number(x.trackTimeMillis)/1000-duration)<=5);
+    const distinct=new Set(compatible.map(x=>x.trackId));
+    const dates=compatible.map(x=>clean(x.releaseDate,10)).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
+    return {...r,catalogEvidence:{checked:true,matched:distinct.size>0,firstRelease:dates[0]||'',source:'iTunes'}};
+  });
+}
 async function enrichAcoustic(identity,duration){
   let metadata={...identity};
   if(uuid(identity.recordingId)){
@@ -293,4 +310,4 @@ async function enrichAcoustic(identity,duration){
   await lookupLyricsReference(metadata,{duration});
   return metadata;
 }
-module.exports={handle,handleEnrich,hints,selectRecording,compact,identify,norm,catalogCandidates,enrichAcoustic,enrichKnown,validArtwork,creditTitle,structuredCredits,directWorkCredits};
+module.exports={compareAcousticCatalog,handle,handleEnrich,hints,selectRecording,compact,identify,norm,catalogCandidates,enrichAcoustic,enrichKnown,validArtwork,creditTitle,structuredCredits,directWorkCredits};
