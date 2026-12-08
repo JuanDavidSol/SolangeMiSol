@@ -47,11 +47,11 @@ const optsStart=script.indexOf('function geminiRequestOptions('),optsEnd=script.
 assert.ok(optsStart>=0&&optsEnd>optsStart);
 const optsCtx=vm.createContext({});
 vm.runInContext(script.slice(optsStart,optsEnd),optsCtx);
-assert.equal(optsCtx.geminiRequestOptions(false,false).timeout,60000);
+assert.equal(optsCtx.geminiRequestOptions(false,false).timeout,25000);
 assert.equal(optsCtx.geminiRequestOptions(false,true).tools,false);
 assert.equal(optsCtx.geminiRequestOptions(true,true).tools,true);
 assert.equal(optsCtx.geminiRequestOptions(true,false).tools,true);
-assert.equal(optsCtx.geminiRequestOptions(true,true).timeout,25000);
+assert.equal(optsCtx.geminiRequestOptions(true,true).timeout,15000);
 assert.ok(script.includes('callModel(musical?system:GENERAL_SYSTEM,prompt,musical?1500:3000'));
 console.log('Woodstock Gemini request routing checks passed');
 
@@ -64,3 +64,5 @@ assert.throws(()=>optsCtx.decodeGeminiRoute({calls:[{name:'route_player',args:{i
 assert.ok(script.includes("playerTools==='route'?[geminiRouteDeclaration()]:playerFunctionDeclarations()"));
 assert.ok(script.includes('reply=await routeGeminiRequest(message)'));
 console.log('Woodstock semantic routing contract checks passed');
+
+assert.ok(script.includes("generalTurns,geminiRequestOptions(false,false).timeout,'route'"));
