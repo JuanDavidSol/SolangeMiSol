@@ -33,6 +33,7 @@ global.fetch=async (uri,opts)=>{
     return new Response(xml(rows.length>1?rows.slice(1):rows,null));
   }
   if(opts.method==='PUT'){if(key.startsWith('audio/'))assert.equal(opts.headers['if-none-match'],'*');objects.set(key,Buffer.from(opts.body));return new Response(null,{status:200});}
+  if(opts.method==='DELETE'){objects.delete(key);return new Response(null,{status:204});}
   if(opts.method==='GET'&&objects.has(key)){const body=objects.get(key);return new Response(body,{headers:{'content-length':String(body.length)}});}
   return new Response(null,{status:404});
 };
@@ -71,5 +72,15 @@ async function call(method,endpoint,body){const res={};await store.handle(req(me
   assert.equal(retrieved.payload.secret,undefined);
   assert.equal(retrieved.payload.lyrics,'My authorized lyrics');
   assert.equal((await call('PUT','tracks/'+'0'.repeat(64)+'/metadata',Buffer.from('{}'))).code,404);
+  const deletePath='tracks/'+upload.payload.track.id;
+  assert.equal((await call('DELETE',deletePath)).code,400);
+  assert.equal((await call('GET','tracks')).payload.length,1);
+  const deleteReq=req('DELETE');deleteReq.headers['x-woodstock-confirm-delete']='1';
+  const deleted={};
+  await store.handle(deleteReq,deleted,new URL('https://example.test/api/sonora/r2/'+deletePath),reply);
+  assert.equal(deleted.code,200);assert.equal(deleted.payload.deleted,1);
+  assert.equal((await call('GET','tracks')).payload.length,0);
+  assert.equal(objects.has('metadata/'+upload.payload.track.id+'.json'),false);
+  assert.equal(objects.has('metadata/extra.json'),true);
   console.log('Woodstock R2 private adapter checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
