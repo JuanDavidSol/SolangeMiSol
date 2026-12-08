@@ -111,3 +111,21 @@ assert.equal(favCtx.exactFavoriteCandidates(favTracks,'Say Yes To Heaven','Wrong
 assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_favorite_track',args:{title:'Say Yes To Heaven',artist:'Lana Del Rey',enabled:true}}]}).intent,'favorite-track');
 assert.ok(script.includes('selected.favorite=cmd.value'));
 console.log('Woodstock contextual favorite checks passed');
+
+const intentStart=script.indexOf('function favoriteRequestTarget('),intentEnd=script.indexOf('function favoriteMutationAllowed(',intentStart);
+assert.ok(intentStart>=0&&intentEnd>intentStart);
+vm.runInContext(script.slice(intentStart,intentEnd),favCtx);
+const norm=s=>favNormalize(s).replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+const artistIntent=favCtx.explicitFavoriteIntent('agrega a Lana del Rey a mis favoritos',favTracks,[],norm);
+assert.equal(artistIntent.type,'favorite-artist');
+assert.equal(artistIntent.name,'Lana Del Rey');
+assert.equal(favCtx.explicitFavoriteIntent('Cuáles son mis favoritos',[],[],norm).scope,'all');
+assert.equal(favCtx.explicitFavoriteIntent('¿Cuáles son mis artistas favoritos?',[],[],norm).scope,'artists');
+assert.equal(favCtx.explicitFavoriteIntent('mis canciones favoritas',[],[],norm).scope,'tracks');
+assert.equal(favCtx.explicitFavoriteIntent('agrega Say Yes To Heaven a mis favoritos',favTracks,[],norm),null);
+assert.equal(favCtx.explicitFavoriteIntent('no agregues a Lana del Rey a mis favoritos',favTracks,[],norm),null);
+assert.equal(favCtx.explicitFavoriteIntent('agrega a la artista Lana del Rey a mis favoritos',[],[],norm).name,'Lana del Rey');
+assert.equal(favCtx.artistFavoritesFromPreferences(['Me gusta el artista Lana Del Rey','Me gusta el jazz']).join(','),'Lana Del Rey');
+assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_favorite_list',args:{scope:'all'}}]}).intent,'favorite-list');
+assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_favorite_artist',args:{name:'Lana Del Rey'}}]}).intent,'favorite-artist');
+console.log('Woodstock artist and track favorite intent checks passed');
