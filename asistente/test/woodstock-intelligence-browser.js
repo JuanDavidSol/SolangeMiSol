@@ -161,6 +161,22 @@ const server=http.createServer((req,res)=>{
  await send('Activa Smart Mix; configura el fundido a 4 segundos','Verifiqué 2 ajustes');
  await send('Mejor a 2 segundos','No tengo una referencia reciente');
  assert.equal(await page.locator('#set-crossfade').inputValue(),'4');
+ // Read-only previous-track answer must bind a real ID, not generated prose.
+ await send('Desactiva Gapless','Gapless desactivado');
+ await send('Configura el fundido a 0 segundos','Verifiqué 1 ajuste');
+ await page.getByRole('button',{name:'Reproducir Intelligence-a.wav',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#now-title').textContent.toLowerCase().includes('intelligence-a')&&!document.querySelector('#audio-player').paused);
+ await page.getByRole('button',{name:'Reproducir Intelligence-b.wav',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#now-title').textContent.toLowerCase().includes('intelligence-b')&&!document.querySelector('#audio-player').paused);
+ const refCalls=calls;
+ await send('¿Qué canción escuché justo antes de la actual?','La canción que escuchaste justo antes de la actual fue');
+ assert((await page.locator('#chat-feed').last().textContent()).includes('Intelligence-a'));
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
+ await send('puedes colocarla','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
+ await send('reprodúcela','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
+ assert.equal(calls,refCalls);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
