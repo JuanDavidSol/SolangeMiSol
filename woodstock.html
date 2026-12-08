@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.1.4 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.1.5 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -487,6 +487,8 @@
         <p id="memory-stats" aria-live="polite"></p>
         <div class="chat-actions"><div><button type="button" data-memory-request="qué he escuchado recientemente">Escuchadas recientemente</button> <button type="button" data-memory-request="qué canciones escucho más">Más escuchadas</button> <button type="button" data-memory-request="qué recuerdas de mis gustos musicales">Mis gustos</button> <button type="button" data-memory-request="pon algo que me guste">Según mis gustos</button></div></div>
         <p id="memory-preferences" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+        <button type="button" data-memory-request="muestra mis preferencias musicales locales">Administrar gustos de este dispositivo</button>
+        <p>Di «cambia mi preferencia 2 a No me gusta el jazz» u «olvida mi preferencia 2». Los gustos de otros dispositivos se muestran aparte.</p>
         <label class="switch"><input id="memory-enabled" type="checkbox" checked> Guardar mi memoria musical</label>
         <label class="switch"><input id="memory-share" type="checkbox" checked> Usar mi resumen musical cuando pida música a Gemini</label>
         <p class="settings-note">Si está activado y usas Gemini, Google recibe un resumen limitado de títulos, artistas, reproducciones y gustos musicales que pediste recordar. No se comparten archivos ni claves como parte de esta memoria. Puedes desactivarlo o borrarlo.</p>
@@ -879,6 +881,36 @@
         return {preferences:view.preferences.slice(0,12),inferredAffinity:rows.filter(r=>r.plays>=2).sort((a,b)=>musicAffinity(b)-musicAffinity(a)).slice(0,8).map(r=>({title:r.title,artist:r.artist,plays:r.plays,finished:r.finished||0,earlySkips:r.skipped||0})),mostPlayed:rows.slice(0,8).map(({title,artist,plays})=>({title,artist,plays})),recent:view.recent.slice(0,8).map(({title,artist})=>({title,artist})),artists:rank(artists),genres:rank(genres)};
       }
       function musicMemoryForAI(){return musicMemoryEnabled&&musicMemoryShare?musicMemorySummary():undefined;}
+      function preferenceTargetMatches(preferences,target,normalize){
+        const t=normalize(target);
+        const ordinal=t.match(/^(?:mi |la )?(?:preferencia|gusto) (\d{1,2})$/);
+        if(ordinal){const i=Number(ordinal[1])-1;return i>=0&&i<preferences.length?[i]:[];}
+        const exact=preferences.map((p,i)=>normalize(p)===t?i:-1).filter(i=>i>=0);
+        if(exact.length)return exact;
+        return preferences.map((p,i)=>preferenceSignals([p],normalize).some(s=>s.term===t)?i:-1).filter(i=>i>=0);
+      }
+      function parsePreferenceEdit(raw,normalize){
+        const t=normalize(raw);
+        if(/^(?:muestra(?:me)?|dime|lista|ver) (?:mis |las )?(?:preferencias|gustos)(?: musicales)?(?: locales| de este dispositivo)?$/.test(t))return {type:'preference-list'};
+        const original=String(raw||'').trim().replace(/[.!?]+$/,'');
+        const edit=original.match(/^(?:por favor[,\s]+)?(?:cambia|corrige|actualiza|reemplaza)\s+(.+?)\s+(?:a|por)\s+((?:no me gusta(?:n)?|no me encanta(?:n)?|me gusta(?:n)?|me encanta(?:n)?|prefiero)\s+.+)$/i);
+        if(edit)return {type:'preference-edit',operation:'replace',target:edit[1],value:edit[2]};
+        const remove=original.match(/^(?:por favor[,\s]+)?(?:olvida|elimina|quita|borra)\s+(?:que\s+)?(.+)$/i);
+        if(remove&&/^(?:(?:mi |la )?(?:preferencia|gusto)\s+\d{1,2}|(?:no me gusta(?:n)?|no me encanta(?:n)?|me gusta(?:n)?|me encanta(?:n)?|prefiero)\s+.+)$/i.test(remove[1]))return {type:'preference-edit',operation:'remove',target:remove[1]};
+        return null;
+      }
+      function planPreferenceEdit(local,remote,command,normalize){
+        const matches=preferenceTargetMatches(local,command.target,normalize);
+        if(matches.length!==1)return {error:matches.length?'Hay varias preferencias coincidentes. Usa su número local.':'No encontré esa preferencia local. No cambié nada.'};
+        const index=matches[0],old=local[index];
+        if(remote.some(p=>normalize(p)===normalize(old)))return {error:'Ese gusto también está guardado en otro dispositivo. No lo modifiqué: debes editarlo en el dispositivo de origen para que no reaparezca.'};
+        const next=local.slice();
+        if(command.operation==='remove'){next.splice(index,1);return {next,old};}
+        const value=String(command.value||'').trim();
+        if(!value||value.length>140||/@|\b(?:contrasena|api.?key|clave|telefono|direccion|documento|dni|correo|email)\b/.test(normalize(value))||!preferenceSignals([value],normalize).length)return {error:'La preferencia nueva debe ser un gusto musical válido, sin datos privados. No cambié nada.'};
+        if(next.some((p,i)=>i!==index&&normalize(p)===normalize(value)))return {error:'Ya tienes ese gusto guardado. No cambié nada.'};
+        next[index]=value;return {next,old,value};
+      }
       function parseMusicMemoryCommand(raw){
         const rank=parseMemoryRank(raw);
         if(rank)return rank;
@@ -2135,7 +2167,7 @@
           const confirmation=favoriteConfirmationAnswer(message,normalizeVoiceText);
           const prior=(!pending&&confirmation==='yes')?favoriteConfirmationFromHistory(message,generalTurns,normalizeVoiceText):null;
           const confirmed=pending&&pending.expires>=Date.now()&&confirmation==='yes'&&tracks.some(t=>t.id===pending.trackId)?pending.command:prior;
-          const favoriteIntent=confirmed||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
+          const favoriteIntent=confirmed||parsePreferenceEdit(message,normalizeVoiceText)||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
           if(pending&&pending.expires>=Date.now()&&confirmation==='no'){
             reply='De acuerdo, no cambié tus favoritas.';
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
@@ -3171,6 +3203,19 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return {track:tracks[best.index],index:best.index};
       }
       async function executeVoiceCommand(cmd) {
+        if(cmd.type==='preference-list'||cmd.type==='preference-edit'){
+          if(!musicMemoryEnabled)return 'La memoria musical está en pausa. Actívala para administrar tus gustos.';
+          const local=musicMemory.preferences,remote=typeof memoryOther!=='undefined'?memoryOther.preferences:[];
+          if(cmd.type==='preference-list'){
+            document.querySelector('#music-memory-panel').open=true;
+            return (local.length?'Tus gustos de este dispositivo:\n'+local.map((p,i)=>(i+1)+'. '+p).join('\n'):'No hay gustos guardados en este dispositivo.')+(remote.length?'\nGustos de otros dispositivos (no editables aquí): '+remote.join('; ')+'.':'')+'\nPuedes decir «olvida mi preferencia 2» o «cambia mi preferencia 2 a Me gusta el jazz».';
+          }
+          const result=planPreferenceEdit(local,remote,cmd,normalizeVoiceText);
+          if(result.error)return result.error;
+          if(result.value&&!/\b(?:musica|musical|canciones?|temas?|pistas?|artistas?|cantantes?|bandas?|album|genero|escuchar|jazz|rock|pop|salsa|cumbia|reggaeton|clasica|baladas?|metal|rap|hip hop|electronica|blues|indie|instrumental)\b/.test(normalizeVoiceText(result.value))&&!tracks.some(t=>[t.artist,t.title,t.genre].some(v=>normalizeVoiceText(v)&&normalizeVoiceText(result.value).endsWith(' '+normalizeVoiceText(v)))))return 'Indícame un gusto musical concreto. No cambié nada.';
+          musicMemory.preferences=result.next;saveMusicMemory();
+          return result.value?'Cambié el gusto local «'+result.old+'» por «'+result.value+'».':'Quité de este dispositivo el gusto «'+result.old+'». No borré canciones ni historial.';
+        }
         if(cmd.type==='personal-recommendation'){
           if(!musicMemoryEnabled)return 'La memoria musical está en pausa. Actívala para usar recomendaciones personalizadas.';
           const memory=typeof memoryOther!=='undefined'?combinedMusicMemory():musicMemory;

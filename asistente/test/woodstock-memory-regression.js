@@ -285,3 +285,22 @@ assert.equal(recCtx.personalRecommendationAllowed('crea una playlist según mis 
 assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_personal_recommendation',args:{operation:'list',mode:'discover',limit:5}}]}).intent,'personal-recommendation');
 assert.equal(contractCtx.decodePlayerCall({name:'player_personal_recommendation',args:{operation:'playlist',mode:'balanced',limit:5}}),null);
 console.log('Woodstock personalized music recommendation checks passed');
+
+const prefStart=script.indexOf('function preferenceTargetMatches('),prefEnd=script.indexOf('function parseMusicMemoryCommand(',prefStart);
+assert.ok(prefStart>=0&&prefEnd>prefStart);
+vm.runInContext(script.slice(prefStart,prefEnd),recCtx);
+const localPrefs=['Me gusta el jazz','Me gusta el artista Lana Del Rey'];
+const parsePref=t=>recCtx.parsePreferenceEdit(t,norm);
+const editPref=(t,remote=[])=>recCtx.planPreferenceEdit(localPrefs,remote,parsePref(t),norm);
+assert.equal(parsePref('muestra mis preferencias musicales locales').type,'preference-list');
+assert.equal(editPref('olvida mi preferencia 2').next.join(','),'Me gusta el jazz');
+assert.equal(editPref('cambia mi preferencia 1 a No me gusta el jazz').next[0],'No me gusta el jazz');
+assert.equal(editPref('olvida que me gusta el jazz').next[0],localPrefs[1]);
+assert.ok(editPref('olvida mi preferencia 3').error);
+assert.ok(editPref('olvida mi preferencia 1',['Me gusta el jazz']).error);
+assert.ok(editPref('cambia mi preferencia 1 a Me gusta el artista Lana Del Rey').error);
+assert.ok(editPref('cambia mi preferencia 1 a Me gusta mi contraseña').error);
+assert.equal(parsePref('borra mi memoria musical'),null);
+assert.equal(parsePref('no olvides mi preferencia 1'),null);
+assert.equal(localPrefs.length,2);
+console.log('Woodstock local preference edit checks passed');
