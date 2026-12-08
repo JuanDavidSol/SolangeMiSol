@@ -238,6 +238,19 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.locator('#voice-review').evaluate(e=>e.hidden),true);
  assert.equal(calls,directVoiceCalls);
  await page.locator('#chat-mic').click();
+ // Reproduce the exact user dialogue without depending on Gemini.
+ await page.getByRole('button',{name:'Reproducir Intelligence-b.wav',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#now-title').textContent.toLowerCase().includes('intelligence-b')&&!document.querySelector('#audio-player').paused);
+ const historyCalls=calls;
+ await send('qué canción fue la que escuchamos anteriormente','La canción que escuchaste justo antes de la actual fue');
+ assert((await page.locator('#chat-feed').textContent()).includes('Intelligence-a'));
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
+ await send('Sí por favor Ponla','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
+ await send('¿Cuál era la que escuchamos antes?','¿Quieres que la ponga de nuevo?');
+ await send('Sí por favor','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
+ assert.equal(calls,historyCalls);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}

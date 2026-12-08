@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
-const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan,conversationalTrackQuestion:question,conversationalPreviousTrack:previous,conversationalHistoryQuestion:historyQuestion,contextualOrdinalIntent:ordinal,contextualMentionedTracks:mentions,contextualHistoryRows:historyRows}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan,conversationalTrackQuestion,conversationalPreviousTrack,conversationalHistoryQuestion,contextualOrdinalIntent,contextualMentionedTracks,contextualHistoryRows};')();
+const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan,conversationalTrackQuestion:question,conversationalPreviousTrack:previous,conversationalHistoryQuestion:historyQuestion,contextualOrdinalIntent:ordinal,contextualMentionedTracks:mentions,contextualHistoryRows:historyRows,conversationalPreviousRecorded:recorded,contextualPlayAcceptance:accept}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan,conversationalTrackQuestion,conversationalPreviousTrack,conversationalHistoryQuestion,contextualOrdinalIntent,contextualMentionedTracks,contextualHistoryRows,conversationalPreviousRecorded,contextualPlayAcceptance};')();
 let count=0;const check=fn=>{fn();count++;};
 const now=1800000000000,state={settings:{crossfade:6,volume:.5},trackIds:['a','b','c'],activeId:'a'};
 const g={kind:'goal',at:now,goal:{type:'universal-library',operation:'play',artist:'Lana Del Rey',window:'week',energy:'high',uniqueArtists:true,limit:10},ids:['a','b'],trackId:'a'};
@@ -111,4 +111,30 @@ check(()=>assert.equal(mentions('**Say Yes to Heaven** de **Lana Del Rey** y **M
 check(()=>assert.deepEqual(historyRows(named,[1],0,[],t=>t.id,2).map(r=>r.id),['lana','eminem']));
 check(()=>assert.deepEqual(historyRows(named,[1],0,[{key:'eminem'},{key:'missing',title:'X'},{key:'lana'}],t=>t.id,3).map(r=>r.id),['eminem',null,'lana']));
 check(()=>assert.deepEqual(historyRows(named,[1],0,[{key:'eminem'},{key:'eminem'},{key:'lana'}],t=>t.id,2).map(r=>r.id),['eminem','lana']));
+// User's exact natural phrasing, composed from several interchangeable grammatical elements.
+for(const noun of ['canción','tema','pista'])for(const verb of ['escuchamos','escuché','oímos','estábamos escuchando','reprodujimos','pusiste'])for(const when of ['anteriormente','previamente','justo antes','antes de la actual','inmediatamente antes de esta']){
+ const phrase='Qué '+noun+' fue '+(noun==='tema'?'el':'la')+' que '+verb+' '+when;
+ check(()=>assert.equal(question(phrase,norm),'previous',phrase));
+}
+for(const phrase of ['qué canción fue la que escuchamos anteriormente','¿Cuál era la que escuchamos antes?','¿Cómo se llamaba la canción que escuchamos anteriormente?','¿Puedes decirme qué canción escuchamos antes de esta?','Qué canción escuchaste anteriormente','Dime qué tema oímos antes','¿Qué canción anteriormente escuchamos?'])check(()=>assert.equal(question(phrase,norm),'previous',phrase));
+for(const phrase of ['Qué canción fue la que escuchamos anteriormente en la película','Qué canción escuchamos antes de viajar','Qué canción escuchamos antes y ponla','No me digas qué canción escuchamos anteriormente','¿Qué canción escuchamos anteriormente en mi otra cuenta?','¿Qué canción me recomiendas escuchar anteriormente?'])check(()=>assert.equal(question(phrase,norm),null,phrase));
+const offer={kind:'track',trackId:'b',reference:'query',offerPlay:true,at:now};
+for(const phrase of ['Sí por favor Ponla','Sí, por favor, ponla','Sí porfa ponla','Sí porfavor ponla','Sí claro reprodúcela','Repítela','Ponla otra vez','Reprodúcela de nuevo']){
+ check(()=>assert.deepEqual(intent(phrase,norm,num),{kind:'track',operation:'play'},phrase));
+ check(()=>assert.equal(run(phrase,offer).id,'b',phrase));
+ check(()=>assert.equal(run(phrase,offer,state,now+600001).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,offer,{...state,trackIds:['a']}).type,'context-invalid',phrase));
+}
+for(const phrase of ['Sí','Sí por favor','Claro','Dale','Adelante','De acuerdo','Hazlo']){
+ check(()=>assert.deepEqual(accept(phrase,offer,norm,now),{kind:'track',operation:'play'}));
+ check(()=>assert.equal(accept(phrase,{...offer,offerPlay:false},norm,now),null));
+ check(()=>assert.equal(accept(phrase,offer,norm,now+600001),null));
+}
+for(const phrase of ['No','No por favor','Mejor no','Sí, pero no la pongas','Sí y borra todo'])check(()=>assert.equal(accept(phrase,offer,norm,now),null));
+const rec=[{key:'lana'},{key:'lana'},{key:'eminem'}];
+check(()=>assert.equal(recorded(named,rec,named[0],t=>t.id).id,'eminem'));
+check(()=>assert.equal(recorded(named,rec,named[1],t=>t.id),null));
+check(()=>assert.equal(recorded(named,[{key:'lana'},{key:'missing'},{key:'eminem'}],named[0],t=>t.id),null));
+check(()=>assert.equal(recorded([...named,{...named[1],id:'duplicate',key:'eminem'}],rec,named[0],t=>t.key||t.id),null));
+check(()=>assert.equal(recorded(named,rec,null,t=>t.id),null));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');

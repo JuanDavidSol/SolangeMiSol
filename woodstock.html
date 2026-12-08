@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 7.3.4 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 7.3.5 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -2562,6 +2562,21 @@
       }
       function conversationalTrackQuestion(message,normalize){
         const t=normalize(message);
+        // Recognize the grammatical structure of a read-only history question, not just one literal phrasing.
+        const q=t.replace(/^(?:dime|recuerdame|me dices|me puedes decir|decir|decirme|sabes|te acuerdas de) /,'');
+        const past='(?:escuche|escuchamos|escuchaste|escuchaba|escuchabamos|estuve escuchando|estuvimos escuchando|estaba escuchando|estabamos escuchando|he escuchado|hemos escuchado|oi|oimos|sonaba|sono|se reprodujo|reproduje|reprodujimos|pusiste|pusimos|estuvo sonando)';
+        const before='(?:(?:justo |inmediatamente )?antes(?: de (?:esta|la actual|la de ahora|la que suena|esta cancion|esta pista|este tema|la que estamos escuchando))?|anteriormente|previamente)';
+        const noun='(?:cancion|pista|tema)';
+        const structures=[
+          '^(?:que|cual) '+noun+' (?:fue|era|es) (?:la|el) que '+past+' '+before+'$',
+          '^(?:que|cual)(?: fue| era| es)? (?:(?:la|el) )?'+noun+' (?:que )?'+past+' '+before+'$',
+          '^(?:cual|que) (?:fue|era|es) (?:la|el) que '+past+' '+before+'$',
+          '^(?:que|cual) '+past+' '+before+'$',
+          '^(?:como se llamaba|como se llama) (?:la|el) '+noun+' (?:que )?'+past+' '+before+'$',
+          '^(?:que|cual) '+noun+' '+before+' '+past+'$',
+          '^(?:cual|que) (?:fue|era|es) (?:la|el) '+noun+' (?:que estaba sonando|que estaba puesta|que teniamos puesta) '+before+'$'
+        ];
+        if(structures.some(pattern=>new RegExp(pattern).test(q)))return 'previous';
         if(/^(?:(?:dime|recuerdame|me dices) )?(?:que|cual)(?: fue| era| es)? (?:la |el )?(?:cancion|pista|tema)(?: (?:que )?(?:escuche|escuchamos|escuchaba|escuchabamos|estaba escuchando|estabamos escuchando|sonaba|sono|se reprodujo|reproduje|reprodujimos))? (?:justo )?antes(?: de (?:esta|la actual|la de ahora|la que suena|esta cancion|esta pista|este tema))?$/.test(t)||
           /^(?:(?:dime|recuerdame) )?(?:cual (?:fue|era|es) (?:la |el )?(?:cancion|pista|tema) anterior|que (?:estaba escuchando|escuche|escuchamos|sonaba|sono) (?:justo )?antes(?: de (?:esta|la actual))?|cual (?:fue|era) la anterior)$/.test(t))return 'previous';
         if(/^(?:(?:dime|recuerdame) )?(?:(?:cual|que)(?: es| sera)? (?:la |el )?(?:siguiente (?:cancion|tema|pista)|(?:cancion|tema|pista) siguiente)|que (?:cancion|tema|pista) (?:sigue|viene|sonara)(?: despues)?|que (?:sigue|viene) despues)$/.test(t))return 'next';
@@ -2571,6 +2586,19 @@
       function conversationalPreviousTrack(library,history,activeIndex){
         for(let i=history.length-1;i>=0;i--){const index=history[i];if(Number.isInteger(index)&&index!==activeIndex&&library[index]?.id)return library[index];}
         return null;
+      }
+      function conversationalPreviousRecorded(library,recent,current,keyFor){
+        if(!current?.id||!Array.isArray(recent))return null;
+        const key=keyFor(current),at=recent.findIndex(row=>row?.key===key);
+        if(!key||at<0)return null;
+        const previous=recent.slice(at+1).find(row=>row?.key&&row.key!==key);
+        if(!previous)return null;
+        const matches=library.filter(t=>t?.id&&keyFor(t)===previous.key);
+        return matches.length===1?matches[0]:null;
+      }
+      function contextualPlayAcceptance(message,anchor,normalize,now){
+        if(!anchor?.offerPlay||!contextFresh(anchor,now)||anchor.kind!=='track'||!anchor.trackId)return null;
+        return /^(?:si(?: (?:por favor|porfavor|porfa|claro|dale|hazlo))?|claro|dale|adelante|de acuerdo|hazlo)$/.test(normalize(message))?{kind:'track',operation:'play'}:null;
       }
       function contextualIntent(message,normalize,numberize=s=>s){
         const t=normalize(message);
@@ -2589,7 +2617,7 @@
         if(/^(?:haz lo mismo|repite la seleccion|repite la busqueda)$/.test(t))return {kind:'goal',change:{}};
         const explicit=/^(?:pon|reproduce|escucha) (?:la que me (?:pusiste|reprodujiste) antes|la cancion que me (?:pusiste|reprodujiste))$/.test(t);
         if(explicit)return {kind:'track',operation:'play',explicit:true};
-        if(/^(?:si )?(?:ponla|ponmela|ponerla|ponermela|colocala|colocamela|colocarla|colocarmela|reproducela|reproducemela|reproducirla|reproducirmela|escuchala|escucharla|(?:pon|ponme|coloca|colocame|colocar|reproduce|escucha) (?:esa cancion|esa pista|ese tema|esa|la misma))$/.test(t))return {kind:'track',operation:'play'};
+        if(/^(?:si (?:por favor |porfavor |porfa |claro )?)?(?:ponla|ponmela|ponerla|ponermela|colocala|colocamela|colocarla|colocarmela|reproducela|reproducemela|reproducirla|reproducirmela|escuchala|escucharla|repitela|repetirla|ponla de nuevo|ponla otra vez|reproducela de nuevo|reproducela otra vez|(?:pon|ponme|coloca|colocame|colocar|reproduce|escucha) (?:esa cancion|esa pista|ese tema|esa|la misma))$/.test(t))return {kind:'track',operation:'play'};
         if(/^(?:(?:agregala|anadela|ponla|encolala)(?: a la cola| en la cola)?|(?:agrega|anade|pon) (?:esa cancion|esa pista|ese tema) (?:a|en) la cola)$/.test(t)&&/\bcola\b|^encolala$/.test(t))return {kind:'track',operation:'queue'};
         if(/^(?:(?:marcala|guardala|anadela|agregala) (?:como favorita|a (?:mis |las )?favoritas)|(?:marca|guarda|anade|agrega) (?:esa cancion|esa pista|ese tema) (?:como favorit[oa]|a (?:mis |las )?favoritas))$/.test(t))return {kind:'track',operation:'favorite'};
         if(/^(?:(?:quitala|sacala|retirala) de (?:mis |las )?favoritas|(?:quita|saca|retira) (?:esa cancion|esa pista|ese tema) de (?:mis |las )?favoritas)$/.test(t))return {kind:'track',operation:'unfavorite'};
@@ -2976,13 +3004,17 @@
       function answerConversationalTrack(kind){
         voiceChoiceState.items=[];lastMusicSelection=null;
         const current=tracks[activeIndex];
-        let track=null;
-        if(kind==='previous')track=conversationalPreviousTrack(tracks,playHistory,activeIndex);
+        let track=null,recorded=false;
+        if(kind==='previous'){
+          track=conversationalPreviousTrack(tracks,playHistory,activeIndex);
+          if(!track&&musicMemoryEnabled){track=conversationalPreviousRecorded(tracks,musicMemory.recent,current,memoryTrackKey);recorded=!!track;}
+        }
         else if(kind==='current')track=current;
         else if(kind==='next')track=repeatMode==='one'?current:peekStudioNext();
         if(!track?.id)return kind==='previous'?'No tengo una canción anterior registrada en esta sesión.':kind==='next'?'No hay una siguiente canción determinada todavía.':'No hay una canción actual.';
-        conversationMark({kind:'track',trackId:track.id,reference:'query'});
-        return (kind==='previous'?'La canción que escuchaste justo antes de la actual fue ':kind==='next'?'La siguiente canción prevista es ':'La canción actual es ')+'«'+labelOf(track)+'».';
+        const offerPlay=kind==='previous';
+        conversationMark({kind:'track',trackId:track.id,reference:'query',offerPlay});
+        return (kind==='previous'?(recorded?'Según el historial registrado en este dispositivo, antes de la canción actual escuchaste ':'La canción que escuchaste justo antes de la actual fue '):kind==='next'?'La siguiente canción prevista es ':'La canción actual es ')+'«'+labelOf(track)+'».'+(offerPlay?' ¿Quieres que la ponga de nuevo?':'');
       }
       function answerConversationalHistory(limit){
         voiceChoiceState.items=[];lastMusicSelection=null;
@@ -3388,7 +3420,7 @@
           const historyQuestion=conversationalHistoryQuestion(message,normalizeControlIntent,voiceNumbers);
           const ordinal=contextualOrdinalIntent(message,normalizeControlIntent);
           const trackQuestion=conversationalTrackQuestion(message,normalizeControlIntent);
-          const contextual=contextualIntent(message,normalizeControlIntent,voiceNumbers);
+          const contextual=contextualIntent(message,normalizeControlIntent,voiceNumbers)||(!confirmed?contextualPlayAcceptance(message,previousContext,normalizeControlIntent,Date.now()):null);
           const universal=universalPlan(message,normalizeControlIntent,voiceNumbers,instantPlayerCommand,parseVoiceCommand);
           const cognitive=cognitiveRelevant(message,normalizeControlIntent);
           const audioSequence=preciseAudioSequence(message,normalizeControlIntent,voiceNumbers,instantPlayerCommand);
