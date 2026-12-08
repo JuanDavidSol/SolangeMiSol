@@ -235,3 +235,25 @@ assert.equal(seqCtx.sequenceStepBlocked('Volumen al 30 por ciento.',norm),false)
  assert.equal(done.join(','),'play,favorite,volume');
  console.log('Woodstock ordered execution checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+const contextStart=script.indexOf('function musicSelectionSnapshot('),contextEnd=script.indexOf('function queryMusicCollection(',contextStart);
+assert.ok(contextStart>=0&&contextEnd>contextStart);
+const contextCtx=vm.createContext({});
+vm.runInContext(script.slice(contextStart,contextEnd),contextCtx);
+const selection=contextCtx.musicSelectionSnapshot({rows:[{track:queryTracks[0]},{track:queryTracks[2]}],start:3,total:9},{source:'heard'},100);
+const selected=contextCtx.resolveMusicSelection(selection,[queryTracks[2],queryTracks[0]],5,1,101);
+assert.equal(selected.rows[0].track.id,'c');
+assert.equal(selected.rows[0].index,0);
+assert.ok(contextCtx.resolveMusicSelection(selection,queryTracks,3,1,101).error);
+assert.ok(contextCtx.resolveMusicSelection(selection,[queryTracks[0]],5,1,101).error);
+assert.ok(contextCtx.resolveMusicSelection(selection,queryTracks,4,1,700000).error);
+assert.equal(contextCtx.parseSelectionReference('reproduce la segunda',norm).position,2);
+assert.equal(contextCtx.parseSelectionReference('marca la tercera como favorita',norm).operation,'favorite');
+assert.equal(contextCtx.parseSelectionReference('quita la cuarta de mis favoritas',norm).operation,'unfavorite');
+assert.equal(contextCtx.parseSelectionReference('reproduce la segunda canción más escuchada',norm),null);
+assert.equal(contextCtx.selectionActionAllowed('reproduce la segunda de la cola',{operation:'play'},norm),false);
+assert.equal(contextCtx.selectionActionAllowed('agrega los primeros resultados a la cola',{operation:'queue'},norm),true);
+assert.equal(contextCtx.selectionActionAllowed('no marques la segunda como favorita',{operation:'favorite'},norm),false);
+assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_selection_action',args:{operation:'play',position:2,limit:1}}]}).intent,'selection-action');
+assert.equal(contractCtx.decodePlayerCall({name:'player_selection_action',args:{operation:'play',position:2,limit:2}}),null);
+console.log('Woodstock stable selection reference checks passed');
