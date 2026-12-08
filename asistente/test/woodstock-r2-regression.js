@@ -1,0 +1,67 @@
+'use strict';
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const {Readable,Writable}=require('node:stream');
+const {once}=require('node:events');
+process.env.WOODSTOCK_R2_ACCOUNT_ID='0123456789abcdef0123456789abcdef';
+process.env.WOODSTOCK_R2_BUCKET='woodstock-music';
+process.env.WOODSTOCK_R2_ACCESS_KEY_ID='test-access';
+process.env.WOODSTOCK_R2_SECRET_ACCESS_KEY='test-secret';
+const store=require('../server/woodstock-r2');
+assert.equal(store.enabled,true);
+const cfg={account:process.env.WOODSTOCK_R2_ACCOUNT_ID,bucket:'woodstock-music',access:'test-access',secret:'test-secret'};
+const signed=store.sign(cfg,'GET','',{'list-type':'2','continuation-token':'a+b /='},Buffer.alloc(0),{},new Date('2026-01-01T00:00:00Z'));
+assert.equal(signed.url,'https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/woodstock-music?continuation-token=a%2Bb%20%2F%3D&list-type=2');
+assert.ok(signed.headers.authorization.includes('20260101/auto/s3/aws4_request'));
+assert.ok(signed.headers.authorization.includes('SignedHeaders=host;x-amz-content-sha256;x-amz-date'));
+const xml=(objects,next)=>'<ListBucketResult>'+objects.map(o=>'<Contents><Key>'+encodeURIComponent(o.key)+'</Key><Size>'+o.size+'</Size></Contents>').join('')+'<IsTruncated>'+Boolean(next)+'</IsTruncated>'+(next?'<NextContinuationToken>'+next+'</NextContinuationToken>':'')+'</ListBucketResult>';
+assert.equal(store.parsePage(xml([{key:'audio/a b',size:5}],'abc')).objects[0].key,'audio/a b');
+assert.throws(()=>store.parsePage('<Error/>'));
+assert.equal(store.checkQuota([{size:7}],3,10),true);
+assert.equal(store.checkQuota([{size:7}],4,10),false);
+assert.equal(store.safeName('../song.mp3'),'song.mp3');
+const objects=new Map();
+let listCalls=0;
+global.fetch=async (uri,opts)=>{
+  const u=new URL(uri),key=decodeURIComponent(u.pathname.replace(/^\/woodstock-music\/?/,'')); 
+  assert.equal(u.hostname,cfg.account+'.r2.cloudflarestorage.com');
+  assert.ok(opts.headers.authorization.includes('Credential=test-access/'));
+  if(opts.method==='GET'&&!key){
+    listCalls++;
+    const rows=[...objects].map(([key,body])=>({key,size:body.length}));
+    if(rows.length>1&&!u.searchParams.has('continuation-token'))return new Response(xml(rows.slice(0,1),'next'));
+    return new Response(xml(rows.length>1?rows.slice(1):rows,null));
+  }
+  if(opts.method==='PUT'){assert.equal(opts.headers['if-none-match'],'*');objects.set(key,Buffer.from(opts.body));return new Response(null,{status:200});}
+  if(opts.method==='GET'&&objects.has(key)){const body=objects.get(key);return new Response(body,{headers:{'content-length':String(body.length)}});}
+  return new Response(null,{status:404});
+};
+function req(method,body){const r=Readable.from(body?[body]:[]);r.method=method;r.headers={'content-length':String(body?.length||0)};return r;}
+function reply(res,code,payload){res.code=code;res.payload=payload;return payload;}
+async function call(method,endpoint,body){const res={};await store.handle(req(method,body),res,new URL('https://example.test/api/sonora/r2/'+endpoint),reply);return res;}
+(async()=>{
+  assert.equal((await store.verify()).verified,true);
+  const audio=Buffer.from('test audio');
+  const upload=await call('POST','tracks?name=Song%20%C3%A1.mp3',audio);
+  assert.equal(upload.code,201);
+  assert.equal(upload.payload.track.id,crypto.createHash('sha256').update(audio).digest('hex'));
+  const duplicate=await call('POST','tracks?name=Other.mp3',audio);
+  assert.equal(duplicate.payload.skipped,true);
+  assert.equal(objects.size,1);
+  objects.set('metadata/extra.json',Buffer.from('abc'));
+  const usage=await call('GET','usage');
+  assert.equal(usage.payload.bytes,audio.length+3);
+  assert.equal(usage.payload.tracks,1);
+  assert.ok(listCalls>4);
+  const list=await call('GET','tracks');
+  assert.equal(list.payload[0].name,'Song á.mp3');
+  assert.equal('key' in list.payload[0],false);
+  const chunks=[];
+  const out=new Writable({write(chunk,encoding,cb){chunks.push(chunk);cb();}});
+  out.writeHead=(status,headers)=>{out.status=status;out.headers=headers;out.headersSent=true;};
+  await store.handle(req('GET'),out,new URL('https://example.test/api/sonora/r2/tracks/'+upload.payload.track.id+'/audio'),reply);
+  assert.equal(out.status,200);
+  assert.deepEqual(Buffer.concat(chunks),audio);
+  assert.equal((await call('POST','tracks?name=bad.exe',audio)).code,415);
+  console.log('Woodstock R2 private adapter checks passed');
+})().catch(e=>{console.error(e);process.exitCode=1;});
