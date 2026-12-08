@@ -432,7 +432,8 @@ function start(port = cfg.PORT, host = cfg.HOST) {
 module.exports = { start, server };
 
 if (require.main === module) {
-  start().then(async () => {
+  start().then(async (runningServer) => {
+    require('./woodstock-live-check').run(runningServer).catch(()=>console.warn('[Woodstock prueba real] Diagnóstico no disponible.'));
     const st = await ollama.status(true), g = gemini.status();
     console.log(`Asistente listo en http://${cfg.HOST}:${cfg.PORT}/asistente/`);
     console.log(`Panel de administración: http://${cfg.HOST}:${cfg.PORT}/asistente/admin.html`);
