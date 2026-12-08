@@ -2283,6 +2283,11 @@
         for(const m of t.matchAll(/\b(\d+)(?: punto (\d+))?\b/g))numbers.push(Number(m[1]+(m[2]?'.'+m[2]:'')));
         return numbers;
       }
+      function cognitiveUnitNumbers(clause,normalize,numberize,unit){
+        const t=numberize(normalize(String(clause).replace(/%/g,' por ciento ')));
+        const pattern=unit==='seconds'?/\b(\d+)(?: punto (\d+))? (?:segundos?|seg|s)\b/g:/\b(\d+)(?: punto (\d+))? (?:por ciento|porciento|puntos porcentuales)\b/g;
+        return [...t.matchAll(pattern)].map(m=>Number(m[1]+(m[2]?'.'+m[2]:'')));
+      }
       function cognitiveValidatePlan(message,plan,normalize,numberize=s=>s){
         if(!cognitiveMutationIntent(message,normalize)||!Array.isArray(plan)||!plan.length||plan.length>6)return {ok:false,reason:'petición o plan no ejecutable'};
         const parts=cognitiveClauses(message),scopes=parts.map(p=>cognitiveScope(p,normalize)),wanted=[...new Set(scopes.flat())];
@@ -2299,9 +2304,11 @@
           if(c.type==='volume-step'&&(!Number.isFinite(c.value)||Math.abs(c.value)>.25))return {ok:false,reason:'cambio de volumen fuera de rango'};
           if(['rate-exact','rate-set'].includes(c.type)&&(!Number.isFinite(c.value)||c.value<.75||c.value>2))return {ok:false,reason:'velocidad fuera de rango'};
           const values=cognitiveNumberEvidence(parts[step.clause],normalize,numberize);
-          if(c.type==='crossfade'&&!(c.value===0&&/\b(?:desactiva|apaga|quita|elimina)\b/.test(t))&&(!/\b(?:segundos?|seg|s)\b/.test(t)||!values.includes(c.value)))return {ok:false,reason:'duración no respaldada en segundos'};
-          if(c.type==='volume-set'&&!values.some(v=>Math.abs(v-c.value*100)<.00001))return {ok:false,reason:'porcentaje de volumen no respaldado'};
-          if(c.type==='volume-step'&&values.length&&!values.some(v=>Math.abs(v-Math.abs(c.value*100))<.00001))return {ok:false,reason:'cantidad de volumen no respaldada'};
+          if(c.type==='crossfade'&&!(c.value===0&&/\b(?:desactiva|apaga|quita|elimina)\b/.test(t))&&!cognitiveUnitNumbers(parts[step.clause],normalize,numberize,'seconds').includes(c.value))return {ok:false,reason:'duración no respaldada en segundos'};
+          const percentages=cognitiveUnitNumbers(parts[step.clause],normalize,numberize,'percent');
+          const volumeNumbers=percentages.length||scopes[step.clause].length>1?percentages:values;
+          if(c.type==='volume-set'&&!volumeNumbers.some(v=>Math.abs(v-c.value*100)<.00001))return {ok:false,reason:'porcentaje de volumen no respaldado'};
+          if(c.type==='volume-step'&&volumeNumbers.length&&!volumeNumbers.some(v=>Math.abs(v-Math.abs(c.value*100))<.00001))return {ok:false,reason:'cantidad de volumen no respaldada'};
           if(c.type==='volume-step'&&(/\b(?:baja|reduce|disminuye|mas bajo|mas suave|mas bajito)\b/.test(t)&&c.value>0||/\b(?:sube|aumenta|mas fuerte|mas alto)\b/.test(t)&&c.value<0))return {ok:false,reason:'dirección de volumen incorrecta'};
           if(c.type==='rate-exact'&&!values.includes(c.value))return {ok:false,reason:'velocidad no respaldada'};
           if(c.type==='rate-set'&&!(c.value===1&&/\b(?:normal|original)\b/.test(t)))return {ok:false,reason:'velocidad normal no solicitada'};
@@ -2967,7 +2974,10 @@
           const cognitive=cognitiveRelevant(message,normalizeControlIntent);
           const audioSequence=preciseAudioSequence(message,normalizeControlIntent,voiceNumbers,instantPlayerCommand);
           const intelligenceCommand=audioSequence||(!/;|\by luego\b|\bdespu[eé]s\b/i.test(message)?preciseFadeIntent(message,normalizeControlIntent,voiceNumbers)||intelligenceIntent(message,normalizeControlIntent,voiceNumbers):null);
-          if(cognitive){
+          const protectedAudio=cognitiveScopeForRequest(message,normalizeControlIntent).length>0&&/\b(?:sin cambiar|sin modificar|sin tocar|no actives|no desactives|no cambies|no subas|no bajes)\b/.test(normalizeControlIntent(message));
+          if(protectedAudio){
+            reply='No cambié los ajustes: la petición contiene una restricción o negación que requiere confirmación. Indica solo los cambios que deseas aplicar.';
+          } else if(cognitive){
             reply=intelligenceCommand?.type==='crossfade-invalid'||intelligenceCommand?.type==='audio-sequence-invalid'&&cognitiveClauses(message).some(p=>preciseFadeIntent(p,normalizeControlIntent,voiceNumbers)?.type==='crossfade-invalid')?await executeVoiceCommand(intelligenceCommand):await cognitiveRequest(message);
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
             if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);

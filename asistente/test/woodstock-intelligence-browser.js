@@ -86,7 +86,7 @@ const server=http.createServer((req,res)=>{
  assert.match(await page.locator('#studio-coverage').textContent(),/2 de 2 archivos/);
  await send('Prepara una sesión DJ de fiesta con dos canciones','Preparé 2 canciones');
  assert.equal(await page.locator('#ai-dj-output li').count(),2);
- assert(calls>=3);assert(plans>=3);assert(reviews>=1);
+ assert(calls>=2);assert(plans>=3);assert(reviews>=1);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
