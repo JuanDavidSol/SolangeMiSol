@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
-const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan,conversationalTrackQuestion:question,conversationalPreviousTrack:previous}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan,conversationalTrackQuestion,conversationalPreviousTrack};')();
+const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan,conversationalTrackQuestion:question,conversationalPreviousTrack:previous,conversationalHistoryQuestion:historyQuestion,contextualOrdinalIntent:ordinal,contextualMentionedTracks:mentions,contextualHistoryRows:historyRows}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan,conversationalTrackQuestion,conversationalPreviousTrack,conversationalHistoryQuestion,contextualOrdinalIntent,contextualMentionedTracks,contextualHistoryRows};')();
 let count=0;const check=fn=>{fn();count++;};
 const now=1800000000000,state={settings:{crossfade:6,volume:.5},trackIds:['a','b','c'],activeId:'a'};
 const g={kind:'goal',at:now,goal:{type:'universal-library',operation:'play',artist:'Lana Del Rey',window:'week',energy:'high',uniqueArtists:true,limit:10},ids:['a','b'],trackId:'a'};
@@ -86,4 +86,29 @@ check(()=>assert.equal(previous(historyLib,[2,0,1],1).id,'mockingbird'));
 check(()=>assert.equal(previous(historyLib,[2,99,1,-1],1).id,'other'));
 check(()=>assert.equal(previous(historyLib,[1],1),null));
 check(()=>assert.equal(previous(historyLib,[],1),null));
+const listAnchor={kind:'list',items:[{id:'b',position:1},{id:'a',position:2}],reference:'query',at:now};
+for(const lead of ['te quiero repetir','quiero repetir','repite','reproduce','pon','coloca','puedes reproducir','podrias poner','escucha'])for(const [suffix,position,id] of [['la primera',1,'b'],['la segunda',2,'a'],['la tercera',3,null]]){
+ const p=ordinal(lead+' '+suffix,norm);
+ check(()=>assert.equal(p.position,position,lead));
+ check(()=>assert.equal(resolve(p,listAnchor,state,now).type,id?'context-track':'context-invalid',lead));
+ if(id)check(()=>assert.equal(resolve(p,listAnchor,state,now).id,id,lead));
+ check(()=>assert.equal(resolve(p,listAnchor,state,now+600001).type,'context-invalid'));
+}
+for(const s of ['No repitas la primera','¿Cómo repito la primera?','Repite la primera canción más escuchada','Repite la primera de la cola','Repite la primera y baja el volumen','Te quiero'])check(()=>assert.equal(ordinal(s,norm),null,s));
+check(()=>assert.equal(ordinal('te quiero repetir la primera',norm).restart,true));
+check(()=>assert.equal(ordinal('la primera',norm).explicit,false));
+check(()=>assert.equal(resolve(ordinal('Repite la primera',norm),listAnchor,{...state,trackIds:['a']},now).type,'context-invalid'));
+for(const s of ['¿Cuáles fueron las dos últimas canciones que escuché?','Dime las dos últimas canciones','Las 2 últimas canciones'])check(()=>assert.equal(historyQuestion(s,norm,num),2,s));
+for(const s of ['¿Qué canciones escuché recientemente?','¿Qué he escuchado?','¿Qué canciones sonaron antes?'])check(()=>assert.equal(historyQuestion(s,norm,num),8,s));
+check(()=>assert.equal(historyQuestion('Las 30 últimas canciones',norm,num),-1));
+const named=[{id:'lana',title:'Say Yes to Heaven',artist:'Lana Del Rey'},{id:'eminem',title:'Mockingbird',artist:'Eminem'}];
+const actual='Parece que la última canción que sonó fue **Say Yes to Heaven** de **Lana Del Rey**, y justo antes de esa estuviste escuchando **Mockingbird** de **Eminem**. ¡Qué buena selección! ¿Te apetece repetir alguna de las dos o prefieres que pongamos algo nuevo?';
+check(()=>assert.deepEqual(mentions(actual,named,norm),[{id:'lana',position:1},{id:'eminem',position:2}]));
+check(()=>assert.equal(mentions(actual,named.slice(0,1),norm),null));
+check(()=>assert.equal(mentions(actual,[...named,{...named[0],id:'duplicate'}],norm),null));
+check(()=>assert.equal(mentions(actual.replace('Eminem','Otro artista'),named,norm),null));
+check(()=>assert.equal(mentions('**Say Yes to Heaven** de **Lana Del Rey** y **Mockingbird** de **Eminem**',named,norm),null));
+check(()=>assert.deepEqual(historyRows(named,[1],0,[],t=>t.id,2).map(r=>r.id),['lana','eminem']));
+check(()=>assert.deepEqual(historyRows(named,[1],0,[{key:'eminem'},{key:'missing',title:'X'},{key:'lana'}],t=>t.id,3).map(r=>r.id),['eminem',null,'lana']));
+check(()=>assert.deepEqual(historyRows(named,[1],0,[{key:'eminem'},{key:'eminem'},{key:'lana'}],t=>t.id,2).map(r=>r.id),['eminem','lana']));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');

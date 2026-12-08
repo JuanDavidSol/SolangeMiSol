@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 7.3.1 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 7.3.2 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -2487,6 +2487,58 @@
         return !!anchor&&Number.isFinite(anchor.at)&&now>=anchor.at&&now-anchor.at<=10*60*1000;
       }
       // Resolve single-track questions from the actual player, never from generated prose.
+      function conversationalHistoryQuestion(message,normalize,numberize=s=>s){
+        const t=numberize(normalize(message));
+        const m=t.match(/^(?:(?:dime|muestra(?:me)?|recuerdame) )?(?:cuales (?:fueron|eran|son) (?:las |los )?|(?:las |los )?)(\d+) ultim[oa]s (?:canciones|temas|pistas)(?: que (?:escuche|escuchamos|sonaron|reproduje|reprodujimos))?$/);
+        if(m)return +m[1]>=1&&+m[1]<=20?+m[1]:-1;
+        if(/^(?:(?:dime|muestra(?:me)?|recuerdame) )?(?:que (?:canciones|temas|pistas) (?:escuche|escuchamos|he escuchado|hemos escuchado|sonaron|reproduje)(?: recientemente| antes| ultimas)?|que (?:he|hemos) escuchado(?: recientemente)?|ultimas canciones escuchadas|historial musical|historial de canciones|que canciones escuche recientemente)$/.test(t))return 8;
+        return 0;
+      }
+      function contextualOrdinalIntent(message,normalize){
+        let t=normalize(message).replace(/^te (?:quiero|quisiera) /,'').replace(/^quiero /,'');
+        const m=t.match(/^(?:(?:si )?(pon(?:me)?|ponme|pon(?:er)?|reproduce|reproducir|repite|repetir|escucha|escuchar|coloca|colocar|elige|elegir|quiero) )?(?:la |el |numero |opcion )?(primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa]|sext[oa]|septim[oa]|octav[oa]|noven[oa]|decim[oa]|\d{1,3})(?: cancion| tema| pista| opcion| resultado)?(?: de (?:las dos|la lista anterior|los resultados|la seleccion anterior))?$/);
+        if(!m||(!m[1]&&!/^(?:la|el|numero|opcion) /.test(t)))return null;
+        const ord=['primer','segund','tercer','cuart','quint','sext','septim','octav','noven','decim'];
+        const position=/^\d+$/.test(m[2])?+m[2]:ord.findIndex(v=>m[2].startsWith(v))+1;
+        if(position<1||position>100)return null;
+        return {kind:'ordinal',position,operation:'play',restart:/^repi|^repet/.test(m[1]||''),explicit:!!m[1]};
+      }
+      // Only recognize an exact, ordered, visibly formatted title+artist pair; every mention
+      // must resolve uniquely. Never guess from a partial title or use an invented model ID.
+      function contextualMentionedTracks(reply,library,normalize){
+        const text=String(reply||'');
+        if(text.length>3000||!/\b(?:canci[oó]n|canciones|escuchando|escuchaste|escuchado|son[oó]|sonaron|reproducido|reprodujiste|repetir)\b/i.test(text))return null;
+        const pairs=[...text.matchAll(/\*\*([^*\n]{1,180})\*\*\s+(?:de|por)\s+\*\*([^*\n]{1,160})\*\*/gi)];
+        if(pairs.length<2||pairs.length>20)return null;
+        const items=[];
+        for(const pair of pairs){
+          const title=normalize(pair[1]),artist=normalize(pair[2]);
+          if(!title||!artist)return null;
+          const matches=library.filter(t=>t.id&&normalize(t.title||'')===title&&normalize(t.artist||'')===artist);
+          if(matches.length!==1||items.some(r=>r.id===matches[0].id))return null;
+          items.push({id:matches[0].id,position:items.length+1});
+        }
+        return items;
+      }
+      function contextualHistoryRows(library,history,activeIndex,recent,keyFor,limit){
+        const rows=[],seen=new Set();
+        const add=(track,key,label)=>{
+          if(!key||seen.has(key)||rows.length>=limit)return;
+          seen.add(key);rows.push({id:track?.id||null,label:label||null,position:rows.length+1});
+        };
+        if(Array.isArray(recent)&&recent.length){
+          for(const row of recent){
+            if(!row?.key)continue;
+            const matches=library.filter(t=>keyFor(t)===row.key);
+            add(matches.length===1?matches[0]:null,row.key,[row.artist,row.title].filter(Boolean).join(' – '));
+          }
+        }else{
+          for(const index of [activeIndex,...history.slice().reverse()]){
+            const track=library[index];if(track?.id)add(track,track.id,null);
+          }
+        }
+        return rows;
+      }
       function conversationalTrackQuestion(message,normalize){
         const t=normalize(message);
         if(/^(?:(?:dime|recuerdame|me dices) )?(?:que|cual)(?: fue| era| es)? (?:la |el )?(?:cancion|pista|tema)(?: (?:que )?(?:escuche|escuchamos|escuchaba|escuchabamos|estaba escuchando|estabamos escuchando|sonaba|sono|se reprodujo|reproduje|reprodujimos))? (?:justo )?antes(?: de (?:esta|la actual|la de ahora|la que suena|esta cancion|esta pista|este tema))?$/.test(t)||
@@ -2543,6 +2595,12 @@
           if(change.exclude)goal.excludeIds=[...new Set([...(goal.excludeIds||[]),...(anchor.ids||[])])].slice(-120);
           if(anchor.managedIds?.length)goal.replaceManagedIds=anchor.managedIds.slice();
           return goal;
+        }
+        if(intent.kind==='ordinal'){
+          const row=Array.isArray(anchor.items)?anchor.items.find(r=>r.position===intent.position):null;
+          if(!row)return invalid('No tengo esa posición en la última lista verificada. Indica el nombre o vuelve a consultar la lista.');
+          if(!row.id||!state.trackIds.includes(row.id))return invalid('La canción de esa posición no está disponible en esta biblioteca. No cambié la reproducción.');
+          return {type:'context-track',id:row.id,operation:'play',restart:!!intent.restart};
         }
         if(intent.kind==='track'){
           const id=anchor.trackId;
@@ -2905,6 +2963,15 @@
         conversationMark({kind:'track',trackId:track.id,reference:'query'});
         return (kind==='previous'?'La canción que escuchaste justo antes de la actual fue ':kind==='next'?'La siguiente canción prevista es ':'La canción actual es ')+'«'+labelOf(track)+'».';
       }
+      function answerConversationalHistory(limit){
+        voiceChoiceState.items=[];lastMusicSelection=null;
+        if(limit<1)return 'Consulta entre 1 y 20 canciones recientes.';
+        const recent=musicMemoryEnabled?(typeof memoryOther!=='undefined'?combinedMusicMemory():musicMemory).recent:[];
+        const rows=contextualHistoryRows(tracks,playHistory,activeIndex,recent,memoryTrackKey,limit);
+        if(!rows.length)return 'Todavía no tengo canciones recientes registradas.';
+        conversationMark({kind:'list',items:rows.map(r=>({id:r.id,position:r.position})),reference:'query',...(rows.length===1&&rows[0].id?{trackId:rows[0].id}:{})});
+        return 'Canciones recientes distintas, de la más reciente a la más antigua: '+rows.map(r=>r.position+'. '+(r.id?labelOf(tracks.find(t=>t.id===r.id)):r.label||'Sin identificar')+(r.id?'':' (no disponible o no identificada de forma única)')).join('; ')+'. Puedes decir «repite la primera» o indicar otra posición.';
+      }
       async function contextualRun(intent,anchor){
         const cmd=contextualResolve(intent,anchor,{settings:cognitiveReadState(),trackIds:tracks.map(t=>t.id),activeId:tracks[activeIndex]?.id},Date.now());
         if(cmd.type==='context-invalid')return cmd.reason;
@@ -2913,6 +2980,7 @@
           if(!track)return 'La canción referida ya no está en la biblioteca.';
           if(cmd.operation==='play'){
             if(!canPlayTrack(track)||!await playTrack(tracks.indexOf(track))||tracks[activeIndex]?.id!==cmd.id||audio.paused)return 'No pude reproducir la canción referida.';
+            if(cmd.restart){audio.currentTime=0;if(audio.currentTime>.5||tracks[activeIndex]?.id!==cmd.id)return 'No pude verificar el reinicio de la canción.';}
           }else if(cmd.operation==='queue'){
             if(!canPlayTrack(track))return 'La canción referida no está disponible para reproducir.';
             if(!queue.includes(cmd.id))queue.push(cmd.id);renderQueue();
@@ -2923,7 +2991,7 @@
             renderTracks();
             if(track.favorite!==(cmd.operation==='favorite'))return 'No pude verificar la favorita.';
           }
-          conversationMark({kind:'track',trackId:track.id,...(cmd.operation!=='play'&&anchor.reference==='query'?{reference:'query'}:{})});
+          conversationMark({kind:Array.isArray(anchor.items)?'list':'track',trackId:track.id,...(Array.isArray(anchor.items)?{items:anchor.items.slice()}:{}),...(cmd.operation!=='play'&&anchor.reference==='query'?{reference:'query'}:{})});
           return ({play:'Reproduciendo ',queue:'Añadida a la cola: ',favorite:'Marcada como favorita: ',unfavorite:'Quitada de favoritas: '})[cmd.operation]+labelOf(track)+'. Referencia verificada.';
         }
         if(cmd.type==='universal-library')return await universalRun([cmd]);
@@ -3295,6 +3363,8 @@
           const confirmed=pending&&pending.expires>=Date.now()&&confirmation==='yes'&&tracks.some(t=>t.id===pending.trackId)?pending.command:prior;
           const favoriteIntent=instant?null:confirmed||favoriteArtistReply(message,generalTurns,normalizeVoiceText)||parseArtistPlayback(message,normalizeVoiceText)||parsePreferenceEdit(message,normalizeVoiceText)||parseMemoryRank(message)||parsePersonalRecommendation(message,normalizeVoiceText)||((lastMusicSelection&&lastMusicSelection.expires>=Date.now()&&!voiceChoiceState.items.length)?parseSelectionReference(message,normalizeVoiceText):null)||explicitFavoriteIntent(message,tracks,musicMemorySummary().preferences,normalizeVoiceText);
           const identificationIntent=instant?null:parseIdentificationRequest(message,normalizeControlIntent);
+          const historyQuestion=conversationalHistoryQuestion(message,normalizeControlIntent,voiceNumbers);
+          const ordinal=contextualOrdinalIntent(message,normalizeControlIntent);
           const trackQuestion=conversationalTrackQuestion(message,normalizeControlIntent);
           const contextual=contextualIntent(message,normalizeControlIntent,voiceNumbers);
           const universal=universalPlan(message,normalizeControlIntent,voiceNumbers,instantPlayerCommand,parseVoiceCommand);
@@ -3302,7 +3372,15 @@
           const audioSequence=preciseAudioSequence(message,normalizeControlIntent,voiceNumbers,instantPlayerCommand);
           const intelligenceCommand=audioSequence||(!/;|\by luego\b|\bdespu[eé]s\b/i.test(message)?preciseFadeIntent(message,normalizeControlIntent,voiceNumbers)||intelligenceIntent(message,normalizeControlIntent,voiceNumbers):null);
           const protectedAudio=cognitiveScopeForRequest(message,normalizeControlIntent).length>0&&/\b(?:sin cambiar|sin modificar|sin tocar|no actives|no desactives|no cambies|no subas|no bajes)\b/.test(normalizeControlIntent(message));
-          if(trackQuestion){
+          if(historyQuestion){
+            reply=answerConversationalHistory(historyQuestion);
+            generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
+            if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
+          } else if(ordinal&&(previousContext?.items||(!voiceChoiceState.items.length&&!favoriteIntent&&ordinal.explicit&&!instant))){
+            reply=await contextualRun(ordinal,previousContext);
+            generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
+            if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
+          } else if(trackQuestion){
             reply=answerConversationalTrack(trackQuestion);
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:reply}]});
             if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
@@ -3363,6 +3441,10 @@
             else reply='Puedo controlar tu reproductor sin clave. Para conversar sobre cualquier tema, activa Gemini en Ajustes.';
           }
           reply = String(reply || 'No pude completar esa orden.');
+          if(conversationRecording&&conversationDraft===null&&!sequenceStepBlocked(reply,normalizeVoiceText)&&!voiceChoiceState.items.length&&isPlayerContextRequest(message)&&playerRequestPolicy(message).info){
+            const mentions=contextualMentionedTracks(reply,tracks,normalizeVoiceText);
+            if(mentions)conversationMark({kind:'list',items:mentions,reference:'query'});
+          }
           if(conversationRecording&&conversationDraft&&!sequenceStepBlocked(reply,normalizeVoiceText)&&!voiceChoiceState.items.length)conversationAnchor=conversationDraft;
           appendChat('WOODSTOCK', reply);
           voiceStatus.textContent = reply.length > 200 ? reply.slice(0,197) + '…' : reply;

@@ -177,6 +177,21 @@ const server=http.createServer((req,res)=>{
  await send('reprodúcela','Referencia verificada');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
  assert.equal(calls,refCalls);
+ // Ordinal references must work locally and keep the exact displayed order.
+ await page.getByRole('button',{name:'Reproducir Intelligence-b.wav',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#now-title').textContent.toLowerCase().includes('intelligence-b')&&!document.querySelector('#audio-player').paused);
+ const ordinalCalls=calls;
+ await send('¿Cuáles fueron las dos últimas canciones que escuché?','Canciones recientes distintas');
+ const recentReply=await page.locator('#chat-feed').textContent();
+ assert(recentReply.includes('1. Intelligence-b')&&recentReply.includes('2. Intelligence-a'));
+ await send('te quiero repetir la primera','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
+ assert(await page.evaluate(()=>document.querySelector('#audio-player').currentTime<1));
+ await send('repite la segunda','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
+ await send('repite la tercera','No tengo esa posición');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
+ assert.equal(calls,ordinalCalls);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
