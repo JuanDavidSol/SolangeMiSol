@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.5.7 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.6.0 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -481,7 +481,7 @@
         <input id="cloud-password" type="password" autocomplete="off" placeholder="Contraseña de biblioteca compartida" aria-label="Contraseña de biblioteca compartida">
         <button type="button" id="cloud-connect">Conectar</button>
         <button type="button" id="cloud-upload" class="primary" disabled>☁ Subir música local</button>
-        <button type="button" id="cloud-download" disabled>↓ Traer música compartida</button>
+        <button type="button" id="cloud-download" disabled>↓ Descargar biblioteca para escuchar sin conexión</button>
       </div>
       <div class="cloud-remember">
         <label for="cloud-remember-password"><input type="checkbox" id="cloud-remember-password"> Recordar contraseña solo en este navegador</label>
@@ -1097,15 +1097,15 @@
 
       const databasePromise = openLibraryDatabase();
 
-      async function writeRecord(record) {
+      async function writeRecord(record,strict=false) {
         const database = await databasePromise;
-        if (!database) return;
-        await new Promise(resolve => {
+        if (!database) {if(strict)throw Error('Almacenamiento local no disponible');return;}
+        await new Promise((resolve,reject) => {
           const transaction = database.transaction('tracks', 'readwrite');
           transaction.objectStore('tracks').put(record);
           transaction.oncomplete = resolve;
-          transaction.onerror = resolve;
-          transaction.onabort = resolve;
+          transaction.onerror = ()=>strict?reject(transaction.error||Error('No se pudo guardar')):resolve();
+          transaction.onabort = ()=>strict?reject(transaction.error||Error('Guardado cancelado')):resolve();
         });
       }
 
@@ -2595,7 +2595,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return times.map(t=>Math.round(t*100)/100);
       }
       async function alignLyricsWithAI(track,manual=false){
-        if(!track?.lyrics||lyricAIWorking||(!manual&&(!lyricAIOption.checked||Date.now()<lyricAICooldown)))return;
+        if(!track?.lyrics||track.remoteOnly||lyricAIWorking||(!manual&&(!lyricAIOption.checked||Date.now()<lyricAICooldown)))return;
         if(!aiSettings().enabled){if(manual)showToast('Activa Gemini en Ajustes.');return;}
         const lines=parseLrc(track.lyrics),signature=lyricSignature(track.lyrics);
         if(lines.filter(l=>l.text).length<4||lines.length>180||!Number.isFinite(track.duration)||track.duration>600||track.file.size>9*1024*1024){if(manual)showToast('La calibración requiere una letra LRC y audio de hasta 10 minutos y 9 MB.');return;}
@@ -2748,7 +2748,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const grid=document.querySelector('#stats-grid'),sources=[...new Set((track.musicMetadata?.credits||[]).map(c=>c.source).filter(validCreditSource))];
         if(sources.length){const dt=document.createElement('dt');dt.textContent='Fuentes de créditos';const dd=document.createElement('dd');sources.forEach((url,i)=>{const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(url.includes('musicbrainz')?'MusicBrainz':'Wikidata')+' '+(i+1);dd.append(a,document.createTextNode(' '));});grid.append(dt,dd);}
       }
-      audio.addEventListener('loadedmetadata', () => { if (tracks[activeIndex]) renderStats(tracks[activeIndex]); });
+      audio.addEventListener('loadedmetadata', () => { const t=tracks[activeIndex];if(t){if(Number.isFinite(audio.duration)&&audio.duration>0){t.duration=audio.duration;writeRecord(recordFor(t));}renderStats(t);scheduleRender();} });
 
       function updateTrackExtras(track) {
         const key = `${track.id}:${(track.lyrics || '').length}:${track.coverUrl || ''}:${track.musicMetadata?.recordingId||track.musicMetadata?.catalogId||''}`;
@@ -2800,6 +2800,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const item = document.createElement('button'); item.type = 'button'; item.textContent = text;
           item.addEventListener('click', () => { trackMenu.hidden = true; action(); }); trackMenu.append(item);
         };
+        if(track.remoteOnly)add('↓ Descargar para escuchar sin Internet',()=>downloadOfflineTrack(track));
         add('▶ Reproducir a continuación', () => { queue.unshift(track.id); renderQueue(); showToast('Sonará a continuación.'); });
         add('＋ Añadir a la cola', () => { queue.push(track.id); renderQueue(); showToast('Añadida a la cola.'); });
         playlists.forEach(item => add(`♫ Añadir a «${item.name}»`, () => addToPlaylist(item, track)));
@@ -2868,7 +2869,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const info = document.createElement('div'); info.className = 'track-info';
           const displayName = labelOf(track);
           const name = document.createElement('div'); name.className = 'track-name'; name.textContent = displayName;
-          const meta = document.createElement('div'); meta.className = 'track-meta'; meta.textContent = [track.album, track.genre].filter(Boolean).join(' · ') || ((track.displayName || '').includes('/') ? 'Carpeta local' : 'Archivo local');
+          const meta = document.createElement('div'); meta.className = 'track-meta'; meta.textContent = [track.album,track.genre,track.remoteOnly?'☁ Streaming':'✓ Disponible offline'].filter(Boolean).join(' · ');
           info.append(name, meta);
           if(track.musicMetadata?.acousticId||track.identifyDiagnostic){const status=document.createElement('div');status.className='track-meta';status.textContent=identificationLabel(track);info.append(status);}
           const duration = document.createElement('span'); duration.className = 'track-duration'; duration.textContent = durationText(track.duration);
@@ -2894,26 +2895,28 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       function recordFor(track) {
-        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
+        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, remoteOnly:Boolean(track.remoteOnly), duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), lyricsAlignment:track.lyricsAlignment, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), newMusicReview:Boolean(track.newMusicReview), tagged: 2 };
       }
 
       async function restoreLibrary() {
         const saved = await readRecords();
         saved.sort((left, right) => left.added - right.added);
         for (const record of saved) {
-          const file = record.file instanceof File ? record.file : new File([record.file], record.name || 'Audio', { type: record.file?.type || '' });
+          const remoteOnly=Boolean(record.remoteOnly&&/^[a-f0-9]{64}$/.test(record.cloudId||''));
+          const file = remoteOnly?record.file:record.file instanceof File ? record.file : new File([record.file], record.name || 'Audio', { type: record.file?.type || '' });
+          if(!file||typeof file.name!=='string')continue;
           const track = {
             id: record.id || `${Date.now()}-${Math.random()}`,
             file,
             displayName: record.displayName || record.name || file.name,
-            url: URL.createObjectURL(file),
+            url: remoteOnly?'/api/sonora/r2/stream/'+record.cloudId:URL.createObjectURL(file), remoteOnly,
             duration: Number.isFinite(record.duration) ? record.duration : NaN,
             favorite: Boolean(record.favorite),
             added: record.added || Date.now(),
             title: record.title, artist: record.artist, album: record.album, genre: record.genre, cover: record.cover, coverFromCatalog:record.coverFromCatalog, lyrics: record.lyrics, lyricsDelay:lyricsDelay(record), lyricsAlignment:record.lyricsAlignment, musicMetadata:record.musicMetadata, identifyDiagnostic:record.identifyDiagnostic, identifyAdvice:record.identifyAdvice, identifyCandidates:record.identifyCandidates, cachedFingerprint:record.cachedFingerprint, composer:record.composer, year:record.year, cloudId:record.cloudId, cloudPending:Boolean(record.cloudPending), newMusicReview:Boolean(record.newMusicReview),
           };
           tracks.push(track);
-          if (record.tagged !== 2) queueTags(file).then(tags => { Object.assign(track, tags); writeRecord(recordFor(track)); scheduleRender(); });
+          if (!remoteOnly&&record.tagged !== 2) queueTags(file).then(tags => { Object.assign(track, tags); writeRecord(recordFor(track)); scheduleRender(); });
         }
         renderTracks();
       }
@@ -3172,7 +3175,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         track.musicMetadata={...track.musicMetadata,...safe};
       }
       function metadataForCloud(track){
-        return {...track.musicMetadata,title:track.title,artist:track.artist,album:track.album,genre:track.genre,year:track.musicMetadata?.year||track.year,composers:track.musicMetadata?.composers?.length?track.musicMetadata.composers:track.composer?[track.composer]:undefined,lyrics:track.lyrics};
+        return {...track.musicMetadata,title:track.title,artist:track.artist,album:track.album,genre:track.genre,year:track.musicMetadata?.year||track.year,composers:track.musicMetadata?.composers?.length?track.musicMetadata.composers:track.composer?[track.composer]:undefined,lyrics:track.lyrics,duration:Number.isFinite(track.duration)?track.duration:undefined};
       }
       async function pushTrackMetadata(track){
         if(!track.cloudId||!cloudToken)return;
@@ -3381,6 +3384,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return {fingerprint,duration};
       }
       async function identifyBySound(track){
+        if(track.remoteOnly)return {status:'unavailable',reason:'local-copy-required'};
         if(!cloudConfig?.acousticEnabled||!cloudToken)return {status:'not-configured'};
         const data=await fingerprintTrack(track);
         if(!tracks.includes(track))return {status:'cancelled'};
@@ -3510,6 +3514,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function playTrack(index, remember = true) {
         const track = tracks[index];
         if (!track) return Promise.resolve(false);
+        if(track.remoteOnly&&(!cloudToken||navigator.onLine===false)){showToast('Conecta la biblioteca para escuchar esta canción o utiliza una copia descargada.');return Promise.resolve(false);}
         if (remember && activeIndex !== index) {
           if (activeIndex >= 0) playHistory.push(activeIndex);
           forwardHistory = [];
@@ -5233,6 +5238,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
       });
       cloudForget.addEventListener('click', () => {
+        fetch('/api/sonora/r2/stream/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});
+        if(tracks[activeIndex]?.remoteOnly){audio.pause();audio.removeAttribute('src');audio.load();activeIndex=-1;renderTracks();}
         cloudToken = '';accessPrompt.hidden=!cloudReady;resetAcousticLink();cloudUsage.hidden=true;memoryCloudConnected=false;memoryOther=emptyMusicMemory();clearTimeout(memorySyncTimer);renderMusicMemory();memorySyncMessage('Memoria local. Conecta la biblioteca para sincronizar.');
         cloudPassword.value = '';
         cloudRemember.checked = false;
@@ -5254,6 +5261,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           for (const track of [...tracks]) {
             if(cloudToken!==uploadToken||!tracks.includes(track))break;
             if(automatic&&(!cloudAutoUpload.checked||!track.cloudPending))continue;
+            if(track.remoteOnly)continue;
             const file = track.file;
             const key = file.name + '|' + file.size;
             if(file.size>20*1024*1024){skipped++;continue;}
@@ -5278,6 +5286,35 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         finally { await refreshCloudUsage(); cloudBusy = false; cloudProvider.disabled=false; cloudUpload.disabled = false; cloudDownload.disabled = false; }
       }
       cloudUpload.addEventListener('click',()=>uploadCloudTracks());
+      async function downloadOfflineTrack(track,quiet=false){
+        if(!track.remoteOnly||!cloudToken||navigator.onLine===false||track.offlineDownloading)return false;
+        track.offlineDownloading=true;
+        const token=cloudToken;
+        try{
+          if(!quiet)showToast('Descargando '+labelOf(track)+'…');
+          const response=await cloudRequest('/api/sonora/r2/tracks/'+track.cloudId+'/audio');
+          const blob=await response.blob();
+          if(blob.size!==track.file.size)throw Error('Tamaño incorrecto');
+          const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+          const id=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+          if(id!==track.cloudId||!tracks.includes(track)||cloudToken!==token)throw Error('No se pudo validar la descarga.');
+          const file=new File([blob],track.file.name,{type:track.file.type,lastModified:track.added});
+          const previous={file:track.file,url:track.url,remoteOnly:true};
+          track.file=file;track.url=URL.createObjectURL(file);track.remoteOnly=false;
+          // Commit the local copy before announcing success.
+          try{await writeRecord(recordFor(track),true);}catch(error){URL.revokeObjectURL(track.url);Object.assign(track,previous);throw error;}
+          if(!quiet)showToast('Disponible sin conexión: '+labelOf(track));
+          scheduleRender();return true;
+        }catch(error){if(!quiet)showToast('No se pudo guardar la canción offline.');return false;}
+        finally{track.offlineDownloading=false;}
+      }
+      async function downloadSharedOffline(){
+        if(!cloudToken||cloudBusy||cloudSyncRunning)return;
+        cloudBusy=true;cloudDownload.disabled=true;cloudProvider.disabled=true;
+        try{let done=0;const selected=tracks.filter(t=>t.remoteOnly);for(const t of selected){if(!cloudToken)break;cloudMessage('Guardando offline '+(done+1)+' de '+selected.length+'…');if(await downloadOfflineTrack(t,true))done++;}
+          cloudMessage('✓ '+done+' de '+selected.length+' canciones guardadas para uso offline.');
+        }finally{cloudBusy=false;cloudDownload.disabled=!cloudToken;cloudProvider.disabled=false;}
+      }
       async function recoverCloudTracks(remote=null,quiet=false) {
         if (!cloudToken || cloudBusy) return;
         cloudBusy = true; cloudProvider.disabled=true;
@@ -5308,6 +5345,12 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
                 if(knownIds.has(item.id))continue;
               }else continue;
             }
+            if(cloudProvider.value==='r2'&&cloudConfig?.streamingEnabled){
+              let metadata={};try{metadata=await (await cloudRequest(cloudTracks()+'/'+item.id+'/metadata')).json();}catch{}
+              if(cloudToken!==recoveryToken)break;
+              const track={id:'r2-'+item.id,cloudId:item.id,remoteOnly:true,file:{name:item.name,size:item.size,type:item.mime||'audio/mpeg',lastModified:item.added},displayName:item.name,url:'/api/sonora/r2/stream/'+item.id,duration:Number.isFinite(metadata.duration)?metadata.duration:NaN,added:item.added||Date.now(),favorite:false,cloudPending:false,newMusicReview:false};
+              applyMusicMetadata(track,metadata);tracks.push(track);await writeRecord(recordFor(track));knownIds.add(item.id);known.add(item.name+'|'+item.size);imported++;scheduleRender();continue;
+            }
             cloudMessage('Descargando ' + item.name + '…');
             const res = await cloudRequest(cloudTracks()+'/' + encodeURIComponent(item.id) + '/audio');
             const blob = await res.blob();
@@ -5319,11 +5362,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             known.add(item.name + '|' + item.size);knownIds.add(item.id);
             imported++;
           }
-          if(imported||!quiet)cloudMessage('✓ ' + imported + ' canciones importadas en este navegador. ' + remote.length + ' canciones disponibles en el servidor.');
+          if(imported||!quiet)cloudMessage('✓ ' + imported + ' canciones incorporadas a la biblioteca. ' + remote.length + ' canciones disponibles en el servidor.');
         } catch (error) { cloudMessage('Error al descargar: ' + (error.message || error)); }
         finally { cloudBusy = false; cloudProvider.disabled=false; cloudUpload.disabled = false; cloudDownload.disabled = false; }
       }
-      cloudDownload.addEventListener('click',()=>recoverCloudTracks());
+      cloudDownload.addEventListener('click',()=>cloudProvider.value==='r2'&&cloudConfig?.streamingEnabled?downloadSharedOffline():recoverCloudTracks());
       window.addEventListener('online',()=>{if(cloudToken)scheduleCloudSync(100);else if(storedCloudPassword())initServerLibrary();});
       document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudToken)scheduleCloudSync(100);});
       setInterval(()=>{if(!document.hidden&&cloudToken)scheduleCloudSync(100);},30000);
