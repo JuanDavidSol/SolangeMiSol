@@ -4539,9 +4539,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             if(cloudProvider.value==='r2'&&result.track?.id){track.cloudId=result.track.id;await pushTrackMetadata(track);await writeRecord(recordFor(track));}
             if(result.skipped)skipped++;else uploaded++;
           }
-          cloudMessage('✓ ' + uploaded + ' canciones subidas. ' + skipped + ' omitidas por estar repetidas o superar 20 MB.');await refreshCloudUsage();
-        } catch (error) { cloudMessage('Error al subir: ' + (error.message || error)); }
-        finally { cloudBusy = false; cloudProvider.disabled=false; cloudUpload.disabled = false; cloudDownload.disabled = false; }
+          cloudMessage('✓ ' + uploaded + ' canciones subidas. ' + skipped + ' omitidas por estar repetidas o superar 20 MB.');
+        } catch (error) { cloudMessage('Error al subir tras '+uploaded+' nuevas canciones: ' + (error.message || error)); }
+        finally { await refreshCloudUsage(); cloudBusy = false; cloudProvider.disabled=false; cloudUpload.disabled = false; cloudDownload.disabled = false; }
       });
       cloudDownload.addEventListener('click', async () => {
         if (!cloudToken || cloudBusy) return;
