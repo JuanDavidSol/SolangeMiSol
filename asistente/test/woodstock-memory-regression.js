@@ -25,3 +25,20 @@ ctx.audio.currentTime=12;ctx.audio.paused=true;ctx.recordEarlySkip({});assert.eq
 assert.equal(ctx.musicAffinity({plays:4,finished:2,skipped:1}),ctx.musicAffinity({plays:4,finished:2}));
 assert.ok(ctx.musicAffinity({plays:4,finished:3})>ctx.musicAffinity({plays:4,finished:0,skipped:3}));
 console.log('Woodstock memory regression checks passed');
+
+const micStart=script.indexOf('function supportsFilteredMic('),micEnd=script.indexOf('function canListen()',micStart);
+assert.ok(micStart>=0&&micEnd>micStart);
+const stopped=[];
+const micCtx=vm.createContext({micEpoch:1,micStarting:true,recognition:{abort:()=>stopped.push('abort')},filteredMicStream:{getTracks:()=>[{stop:()=>stopped.push('track')}]}});
+vm.runInContext(script.slice(micStart,micEnd),micCtx);
+assert.equal(micCtx.supportsFilteredMic('Windows Chrome/158.0'),true);
+assert.equal(micCtx.supportsFilteredMic('Android Chrome/158.0 Mobile'),false);
+assert.equal(micCtx.supportsFilteredMic('Windows Chrome/134.0'),false);
+micCtx.stopRecognition();
+assert.deepEqual(stopped,['abort','track']);
+assert.equal(micCtx.filteredMicStream,null);
+assert.equal(micCtx.recognition,null);
+assert.equal(micCtx.micEpoch,2);
+assert.ok(script.includes('echoCancellation:true,noiseSuppression:true,autoGainControl:true'));
+assert.ok(script.includes('session.start(filteredMicStream.getAudioTracks()[0])'));
+console.log('Woodstock microphone lifecycle checks passed');
