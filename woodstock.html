@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.4.8 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.4.9 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -383,6 +383,13 @@
     #identify-choice-dialog .match-score{font-weight:bold;color:#a63855}
     #identify-choice-dialog button:focus-visible{outline:3px solid #d894a6;outline-offset:2px}
     @media(prefers-color-scheme:dark){#identify-choice-dialog{background:#28212a;color:#f9e9ee;border-color:#65505c}#identify-choice-dialog .match-card{background:#352a35;color:#f9e9ee;border-color:#65505c}#identify-choice-dialog .match-card:first-child{background:#4e293a;border-color:#e6a4b6}#identify-choice-dialog .match-score{color:#f3a3b5}}
+    .lyrics-sync-controls{margin:9px 0 4px;padding:10px 12px;border:1px solid #dba4b655;border-radius:13px;font-size:12px;display:grid;gap:7px}
+    .lyrics-sync-controls[hidden]{display:none}
+    .lyrics-sync-controls>span{font-weight:700;color:var(--ink)}
+    .lyrics-sync-buttons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .lyrics-sync-buttons button{min-height:32px;padding:5px 9px;border-radius:9px;font-size:12px}
+    .lyrics-sync-buttons output{min-width:52px;text-align:center;font-variant-numeric:tabular-nums;color:var(--ink)}
+    .lyrics-sync-controls small{font-size:11px;line-height:1.4;color:var(--muted)}
   </style>
 <link rel="stylesheet" href="/solange-theme.css?v=2">
 <script src="/solange-theme.js?v=1" data-page="music"></script>
@@ -427,6 +434,16 @@
           </div>
           <details class="eq" id="lyrics-box" open hidden>
             <summary>Letra</summary>
+            <div id="lyrics-sync-controls" class="lyrics-sync-controls" hidden>
+              <span>Sincronización de letra</span>
+              <div class="lyrics-sync-buttons">
+                <button type="button" id="lyrics-earlier" title="Mostrar la letra medio segundo antes">−0,5 s</button>
+                <output id="lyrics-offset-value" aria-live="polite">0,0 s</output>
+                <button type="button" id="lyrics-later" title="Mostrar la letra medio segundo después">+0,5 s</button>
+                <button type="button" id="lyrics-reset" title="Restaurar los tiempos originales">Restablecer</button>
+              </div>
+              <small>Si la letra se adelanta a la voz, pulsa +0,5 s. El ajuste se guarda para esta canción.</small>
+            </div>
             <div class="lyrics-lines" id="lyrics-lines"></div>
           </details>
           <details class="eq" id="stats">
@@ -2485,39 +2502,60 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
 
       function parseLrc(text) {
         const lines = [];
+        const offsetTag=String(text).match(/\[offset\s*:\s*([+-]?\d+)\s*\]/i);
+        const fileOffset=offsetTag?Number(offsetTag[1])/1000:0;
         for (const raw of text.split(/\r?\n/)) {
           const stamps = [...raw.matchAll(/\[(\d{1,2}):(\d{2}(?:[.:]\d{1,3})?)\]/g)];
           const words = raw.replace(/\[[^\]]*\]/g, '').replace(/<[^>]*>/g, '').trim();
-          for (const stamp of stamps) lines.push({ time: Number(stamp[1]) * 60 + Number(stamp[2].replace(':', '.')), text: words });
+          for (const stamp of stamps) lines.push({ time: Math.max(0,Number(stamp[1]) * 60 + Number(stamp[2].replace(':', '.'))-fileOffset), text: words });
         }
         return lines.sort((a, b) => a.time - b.time);
       }
 
+      const lyricSyncControls=document.querySelector('#lyrics-sync-controls');
+      const lyricOffsetOutput=document.querySelector('#lyrics-offset-value');
+      function lyricsDelay(track){return Number.isFinite(track?.lyricsDelay)?Math.max(-30,Math.min(30,track.lyricsDelay)):0;}
+      function showLyricsDelay(track){
+        const value=lyricsDelay(track);lyricOffsetOutput.value=(value>0?'+':'')+value.toFixed(1).replace('.',',')+' s';
+      }
+      function changeLyricsDelay(delta,reset=false){
+        const track=tracks[activeIndex];if(!track||!lyricLines.length||lyricLines[0].time===null)return;
+        track.lyricsDelay=reset?0:Math.max(-30,Math.min(30,Math.round((lyricsDelay(track)+delta)*10)/10));
+        showLyricsDelay(track);lastActiveLyric=-2;updateSyncedLyrics();
+        writeRecord(recordFor(track));
+      }
+      document.querySelector('#lyrics-earlier').addEventListener('click',()=>changeLyricsDelay(-0.5));
+      document.querySelector('#lyrics-later').addEventListener('click',()=>changeLyricsDelay(0.5));
+      document.querySelector('#lyrics-reset').addEventListener('click',()=>changeLyricsDelay(0,true));
       function renderLyrics(track) {
         const box = document.querySelector('#lyrics-box'), holder = document.querySelector('#lyrics-lines');
         holder.replaceChildren(); lyricLines = []; lastActiveLyric = -1;
+        lyricSyncControls.hidden=true;
         if (!track.lyrics) { box.hidden = true; return; }
         let lines = parseLrc(track.lyrics);
         const synced = lines.length > 0;
+        lyricSyncControls.hidden=!synced;showLyricsDelay(track);
         if (!synced) lines = track.lyrics.split(/\r?\n/).map(line => ({ time: null, text: line.trim() })).filter(line => line.text);
         lyricLines = lines.map(line => {
           const el = document.createElement('p'); el.textContent = line.text || '♪'; el.className = synced ? 'synced' : 'plain';
-          if (synced) el.addEventListener('click', () => { audio.currentTime = line.time; });
+          if (synced) el.addEventListener('click', () => { audio.currentTime = Math.max(0,Math.min(Number.isFinite(audio.duration)?audio.duration:Infinity,line.time+lyricsDelay(track))); });
           holder.append(el); return { ...line, el };
         });
-        box.hidden = false;
+        box.hidden = false;updateSyncedLyrics();
       }
 
-      audio.addEventListener('timeupdate', () => {
+      function updateSyncedLyrics() {
         if (!lyricLines.length || lyricLines[0].time === null) return;
-        const now = audio.currentTime + 0.2; let active = -1;
+        const now = audio.currentTime - lyricsDelay(tracks[activeIndex]); let active = -1;
         for (let i = 0; i < lyricLines.length; i++) { if (lyricLines[i].time <= now) active = i; else break; }
         if (active === lastActiveLyric) return;
         lastActiveLyric = active;
         lyricLines.forEach((line, i) => line.el.classList.toggle('active', i === active));
         const el = lyricLines[active]?.el, holder = document.querySelector('#lyrics-lines');
         if (el) holder.scrollTo({ top: el.offsetTop - holder.clientHeight / 2 + el.clientHeight / 2, behavior: 'smooth' });
-      });
+      }
+      audio.addEventListener('timeupdate',updateSyncedLyrics);
+      audio.addEventListener('seeked',updateSyncedLyrics);
 
       async function attachLyrics(files) {
         let matched = 0;
@@ -2525,7 +2563,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         for (const file of files) {
           const track = tracks.find(item => base(item.file.name) === base(file.name));
           if (!track) continue;
-          track.lyrics = (await file.text()).slice(0, 200000); writeRecord(recordFor(track)); matched++;
+          track.lyrics = (await file.text()).slice(0, 200000); track.lyricsDelay=0; writeRecord(recordFor(track)); matched++;
         }
         extrasFor = ''; scheduleRender();
         showToast(matched ? `Letra añadida a ${matched} ${matched === 1 ? 'canción' : 'canciones'}.` : 'No encontré canciones con el mismo nombre que esa letra.');
@@ -2536,7 +2574,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       lyricsPicker.addEventListener('change', async () => {
         const file = lyricsPicker.files[0]; lyricsPicker.value = '';
         if (!file || !lyricsTarget) return;
-        lyricsTarget.lyrics = (await file.text()).slice(0, 200000); writeRecord(recordFor(lyricsTarget));
+        lyricsTarget.lyrics = (await file.text()).slice(0, 200000); lyricsTarget.lyricsDelay=0; writeRecord(recordFor(lyricsTarget));
         extrasFor = ''; renderTracks(); showToast('Letra añadida.');
       });
 
@@ -2749,7 +2787,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       function recordFor(track) {
-        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), tagged: 2 };
+        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, coverFromCatalog:track.coverFromCatalog, lyrics: track.lyrics, lyricsDelay:lyricsDelay(track), musicMetadata:track.musicMetadata, identifyDiagnostic:track.identifyDiagnostic, identifyAdvice:track.identifyAdvice, identifyCandidates:track.identifyCandidates, cachedFingerprint:track.cachedFingerprint, composer:track.composer, year:track.year, cloudId:track.cloudId, cloudPending:Boolean(track.cloudPending), tagged: 2 };
       }
 
       async function restoreLibrary() {
@@ -2765,7 +2803,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             duration: Number.isFinite(record.duration) ? record.duration : NaN,
             favorite: Boolean(record.favorite),
             added: record.added || Date.now(),
-            title: record.title, artist: record.artist, album: record.album, genre: record.genre, cover: record.cover, coverFromCatalog:record.coverFromCatalog, lyrics: record.lyrics, musicMetadata:record.musicMetadata, identifyDiagnostic:record.identifyDiagnostic, identifyAdvice:record.identifyAdvice, identifyCandidates:record.identifyCandidates, cachedFingerprint:record.cachedFingerprint, composer:record.composer, year:record.year, cloudId:record.cloudId, cloudPending:Boolean(record.cloudPending),
+            title: record.title, artist: record.artist, album: record.album, genre: record.genre, cover: record.cover, coverFromCatalog:record.coverFromCatalog, lyrics: record.lyrics, lyricsDelay:lyricsDelay(record), musicMetadata:record.musicMetadata, identifyDiagnostic:record.identifyDiagnostic, identifyAdvice:record.identifyAdvice, identifyCandidates:record.identifyCandidates, cachedFingerprint:record.cachedFingerprint, composer:record.composer, year:record.year, cloudId:record.cloudId, cloudPending:Boolean(record.cloudPending),
           };
           tracks.push(track);
           if (record.tagged !== 2) queueTags(file).then(tags => { Object.assign(track, tags); writeRecord(recordFor(track)); scheduleRender(); });
