@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.5.1 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.5.2 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -3188,7 +3188,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       function missingMusicFields(track){
         const m=track.musicMetadata||{};
-        return [!track.album&&!m.album?'álbum pendiente':'',!musicAuthorNames(track)?'autores pendientes':!m.credits?.some(c=>['writer','composer','lyricist'].includes(c.role)&&validCreditSource(c.source))?'fuentes de créditos pendientes':'',!m.year&&!track.year?'año pendiente':'',!track.cover?'portada pendiente':'',!track.lyrics&&!m.instrumental?(m.lyricsAvailable?'letra localizada, sin cargar':'letra pendiente'):''].filter(Boolean);
+        return [!track.album&&!m.album?'álbum pendiente':'',!musicAuthorNames(track)?'autores pendientes':!m.credits?.some(c=>['writer','composer','lyricist'].includes(c.role)&&validCreditSource(c.source))?'fuentes de créditos pendientes':'',!m.year&&!track.year?'año pendiente':'',!track.genre&&!m.genre?'género pendiente':'',!track.cover?'portada pendiente':'',!track.lyrics&&!m.instrumental?(m.lyricsAvailable?'letra localizada, sin cargar':'letra pendiente'):''].filter(Boolean);
       }
       async function completeMusicFields(track){
         if(!tracks.includes(track)||!isIdentified(track))return;
@@ -3349,7 +3349,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(track.identifyPending)return track.identifyPending;
         const work=identifyChain.then(async()=>{
           if(!tracks.includes(track))return;
-          if(!force&&isIdentified(track))return;
+          if(!force&&isIdentified(track)){await completeMusicFields(track);return;}
           if(track.musicMetadata?.acousticId){await completeMusicFields(track);return;}
           updateIdentifyDiagnostic(track,{state:'working',reason:'',code:0});
           identifyStatus.textContent='Identificando '+labelOf(track)+'…';
@@ -3401,11 +3401,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             applyMusicMetadata(track,result.metadata);
             updateIdentifyDiagnostic(track,{state:'matched',reason:result.metadata.acousticId?'matched':reason,code:acoustic.code||0,sync:track.cloudId?'pending':''});
             await saveIdentifyResult(track);
-            await loadTrackCover(track);
-            if(autoLyrics.checked)await loadAuthorizedLyrics(track,true);
+            await completeMusicFields(track);
             if(!tracks.includes(track))return;
-            await saveIdentifyResult(track);
-            if(track.cloudId&&cloudToken)try{await pushTrackMetadata(track);updateIdentifyDiagnostic(track,{sync:'saved'});await saveIdentifyResult(track);}catch{identifyStatus.textContent='Identificado localmente; no se pudo sincronizar con R2.';return;}
             identifyStatus.textContent='Identificado '+(track.musicMetadata.acousticId?'por sonido':'por metadatos')+': '+labelOf(track)+(track.musicMetadata.lyricsAvailable?' · letra localizada.':'')+'.';
           }catch(error){
             if(tracks.includes(track)){updateIdentifyDiagnostic(track,{state:'error',reason:error.identifyReason||'unavailable'});await saveIdentifyResult(track);}
@@ -3457,7 +3454,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           });
           probe.src=track.url;
           const tagsReady=queueTags(file).then(tags=>{if(tracks.includes(track)){for(const [k,v] of Object.entries(tags))if(!track[k])track[k]=v;writeRecord(recordFor(track));scheduleRender();}});
-          Promise.allSettled([durationReady,tagsReady]).then(async()=>{if(!tracks.includes(track))return;if(track.cloudPending)scheduleCloudSync(100);if(isIdentified(track)){await loadTrackCover(track);if(tracks.includes(track)){writeRecord(recordFor(track));scheduleRender();}}else await identifyTrack(track);});
+          Promise.allSettled([durationReady,tagsReady]).then(async()=>{if(!tracks.includes(track))return;if(track.cloudPending)scheduleCloudSync(100);if(autoIdentify.checked)await identifyTrack(track);else if(isIdentified(track)){await loadTrackCover(track);if(tracks.includes(track)){writeRecord(recordFor(track));scheduleRender();}}});
         }
         renderTracks();
         const skipped = supported.length - fresh.length;
@@ -5284,8 +5281,39 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       window.addEventListener('online',()=>{if(cloudToken)scheduleCloudSync(100);else if(storedCloudPassword())initServerLibrary();});
       document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudToken)scheduleCloudSync(100);});
       setInterval(()=>{if(!document.hidden&&cloudToken)scheduleCloudSync(100);},30000);
+      // One background task at a time; persist retry dates so reloads do not hammer providers.
+      let automaticReviewRunning=false,automaticReviewCursor=0,automaticLibraryReady=false;
+      function needsAutomaticReview(t){
+        if(!isIdentified(t))return true;
+        if(t.cloudId&&cloudToken&&t.identifyDiagnostic?.sync==='pending')return true;
+        return missingMusicFields(t).some(f=>f!=='letra localizada, sin cargar'||autoLyrics.checked);
+      }
+      async function reviewPendingMusic(){
+        if(!automaticLibraryReady||automaticReviewRunning||identifyBatchRunning||!autoIdentify.checked||document.hidden||navigator.onLine===false||cloudBusy||tracks.some(t=>t.identifyPending))return;
+        const now=Date.now(),ordered=tracks.slice(automaticReviewCursor).concat(tracks.slice(0,automaticReviewCursor));
+        const track=ordered.find(t=>needsAutomaticReview(t)&&Number(t.identifyDiagnostic?.autoRetryAt||0)<=now);
+        if(!track)return;
+        automaticReviewRunning=true;automaticReviewCursor=(tracks.indexOf(track)+1)%Math.max(1,tracks.length);
+        const before=isIdentified(track),missingBefore=missingMusicFields(track).length;
+        try{
+          if(before)await queueEnrichment(track,true);else await identifyTrack(track,true);
+        }catch{}finally{
+          if(tracks.includes(track)){
+            const progress=(!before&&isIdentified(track))||missingMusicFields(track).length<missingBefore;
+            const attempts=progress?0:Math.min(8,Number(track.identifyDiagnostic?.autoRetryCount||0)+1);
+            const delay=progress?60000:Math.min(6*3600000,Math.max(300000,300000*2**(attempts-1)));
+            updateIdentifyDiagnostic(track,{autoRetryCount:attempts,autoRetryAt:Date.now()+delay});
+            await saveIdentifyResult(track);
+          }
+          automaticReviewRunning=false;
+        }
+      }
+      setInterval(()=>reviewPendingMusic(),45000);
+      window.addEventListener('online',()=>reviewPendingMusic());
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)reviewPendingMusic();});
+      autoIdentify.addEventListener('change',()=>{if(autoIdentify.checked)reviewPendingMusic();});
       syncSettings();
-      restoreLibrary().then(()=>initServerLibrary());
+      restoreLibrary().then(()=>initServerLibrary()).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
       if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
     })();
   </script>
