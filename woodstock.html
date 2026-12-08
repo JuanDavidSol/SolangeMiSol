@@ -2581,6 +2581,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         playlists.forEach(item => add(`♫ Añadir a «${item.name}»`, () => addToPlaylist(item, track)));
         add('♪ Añadir letra (.lrc)…', () => { lyricsTarget = track; lyricsPicker.click(); });
         add('⌕ Identificar canción en Internet',()=>identifyTrack(track,true));
+        if(track.musicMetadata?.lyricsId)add('♪ Consultar letra localizada en LRCLIB',()=>loadAuthorizedLyrics(track));
         add('＋ Nueva playlist…', () => {
           const name = (window.prompt('Nombre de la playlist') || '').trim();
           if (!name) return;
@@ -2665,7 +2666,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
 
       function recordFor(track) {
-        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, lyrics: track.lyrics, musicMetadata:track.musicMetadata, cloudId:track.cloudId, tagged: 2 };
+        return { id: track.id, name: track.file.name, displayName: track.displayName || track.file.name, file: track.file, duration: track.duration, favorite: Boolean(track.favorite), added: track.added, title: track.title, artist: track.artist, album: track.album, genre: track.genre, cover: track.cover, lyrics: track.lyrics, musicMetadata:track.musicMetadata, composer:track.composer, year:track.year, cloudId:track.cloudId, tagged: 2 };
       }
 
       async function restoreLibrary() {
@@ -2681,7 +2682,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             duration: Number.isFinite(record.duration) ? record.duration : NaN,
             favorite: Boolean(record.favorite),
             added: record.added || Date.now(),
-            title: record.title, artist: record.artist, album: record.album, genre: record.genre, cover: record.cover, lyrics: record.lyrics, musicMetadata:record.musicMetadata, cloudId:record.cloudId,
+            title: record.title, artist: record.artist, album: record.album, genre: record.genre, cover: record.cover, lyrics: record.lyrics, musicMetadata:record.musicMetadata, composer:record.composer, year:record.year, cloudId:record.cloudId,
           };
           tracks.push(track);
           if (record.tagged !== 2) queueTags(file).then(tags => { Object.assign(track, tags); writeRecord(recordFor(track)); scheduleRender(); });
@@ -2755,7 +2756,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         track.musicMetadata={...track.musicMetadata,...safe};
       }
       function metadataForCloud(track){
-        return {...track.musicMetadata,title:track.title,artist:track.artist,album:track.album,genre:track.genre,lyrics:track.lyrics};
+        return {...track.musicMetadata,title:track.title,artist:track.artist,album:track.album,genre:track.genre,year:track.musicMetadata?.year||track.year,composers:track.musicMetadata?.composers?.length?track.musicMetadata.composers:track.composer?[track.composer]:undefined,lyrics:track.lyrics};
       }
       async function pushTrackMetadata(track){
         if(!track.cloudId||!cloudToken)return;
@@ -2771,6 +2772,24 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const blob=await response.blob();
           if(blob.size<=1000000&&tracks.includes(track)&&!track.cover)track.cover=blob;
         }catch{}
+      }
+      async function loadAuthorizedLyrics(track){
+        const meta=track.musicMetadata;
+        if(!Number.isSafeInteger(meta?.lyricsId)||meta.lyricsId<=0)return;
+        if(track.lyrics){showToast('Esta canción ya tiene letra guardada.');return;}
+        if(!confirm('¿Consultar y guardar la letra de esta canción para tu uso privado? Continúa solo si tienes autorización para conservarla.'))return;
+        try{
+          const response=await fetch('https://lrclib.net/api/get/'+meta.lyricsId,{credentials:'omit',signal:AbortSignal.timeout(12000)});
+          if(!response.ok)throw Error('Letra no disponible');
+          const data=await response.json();
+          if(normalizeVoiceText(data.trackName)!==normalizeVoiceText(meta.title)||normalizeVoiceText(data.artistName)!==normalizeVoiceText(meta.artist)||!Number.isFinite(track.duration)||Math.abs(Number(data.duration)-track.duration)>2)throw Error('Coincidencia no confirmada');
+          const lyrics=data.syncedLyrics||data.plainLyrics;
+          if(!tracks.includes(track)||track.lyrics)return;
+          if(typeof lyrics!=='string'||!lyrics.trim()||lyrics.length>200000)throw Error('No hay letra');
+          track.lyrics=lyrics;await writeRecord(recordFor(track));extrasFor='';scheduleRender();
+          if(track.cloudId&&cloudToken)try{await pushTrackMetadata(track);}catch{showToast('Letra guardada localmente; falta sincronizar R2.');return;}
+          showToast('Letra guardada.');
+        }catch{showToast('No se pudo obtener una letra confirmada. Puedes añadir tu archivo LRC.');}
       }
       function identifyTrack(track,force=false){
         if(!force&&!autoIdentify.checked)return Promise.resolve();
@@ -3596,7 +3615,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           case 'crossfade': crossfadeSeconds=cmd.value; saveSetting('sonora-crossfade',String(crossfadeSeconds)); syncSettings(); return crossfadeSeconds ? `Fundido entre canciones de ${crossfadeSeconds} segundos.` : 'Fundido desactivado.';
           case 'silence': skipSilence=cmd.value; saveSetting('sonora-skipsilence',String(skipSilence)); syncSettings(); return skipSilence ? 'Omitir silencios activado.' : 'Omitir silencios desactivado.';
           case 'track-info': return track ? [labelOf(track),track.album?`Álbum ${track.album}`:'',track.genre?`Género ${track.genre}`:'',track.musicMetadata?.composers?.length?`Créditos ${track.musicMetadata.composers.join(', ')}`:'',track.musicMetadata?.year?`Año ${track.musicMetadata.year}`:'',Number.isFinite(track.duration)?`Duración ${durationText(track.duration)}`:'',Number.isFinite(audio.duration)?`Restan ${durationText(Math.max(0,audio.duration-audio.currentTime))}`:''].filter(Boolean).join('. ')+'.' : 'No hay canción sonando.';
-          case 'lyrics': { const box=document.querySelector('#lyrics-box'); if (!track || !track.lyrics) return 'No tengo una letra LRC para la canción actual. Puedes añadirla desde tu dispositivo.'; box.hidden=false; box.open=true; return 'Mostré la letra disponible debajo de la canción.'; }
+          case 'lyrics': { const box=document.querySelector('#lyrics-box'); if (!track || !track.lyrics) return track?.musicMetadata?.lyricsId?'Encontré una letra en LRCLIB. Puedes consultarla y guardarla desde el menú de la canción.':'No tengo una letra LRC para la canción actual. Puedes añadirla desde tu dispositivo.'; box.hidden=false; box.open=true; return 'Mostré la letra disponible debajo de la canción.'; }
           case 'list-playlists': return playlists.length ? 'Tus listas son: '+playlists.map(p=>p.name).slice(0,20).join(', ')+'.' : 'Todavía no has creado listas de reproducción.';
           case 'queue-status': {const q=queue.map(id=>tracks.find(t=>t.id===id)).filter(Boolean);return q.length ? 'Siguen en la cola: '+q.slice(0,8).map(labelOf).join(', ')+'.' : 'Tu cola está vacía.';}
           case 'play-group': {
@@ -4488,7 +4507,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             const file = track.file;
             const key = file.name + '|' + file.size;
             if(file.size>20*1024*1024){skipped++;continue;}
-            if(known.has(key)){if(cloudProvider.value==='r2'){track.cloudId=known.get(key).id;await pushTrackMetadata(track);await writeRecord(recordFor(track));}skipped++;continue;}
+            if(cloudProvider.value!=='r2'&&known.has(key)){skipped++;continue;}
+            if(cloudProvider.value==='r2'&&track.cloudId&&existing.some(item=>item.id===track.cloudId)){await pushTrackMetadata(track);skipped++;continue;}
             cloudMessage('Subiendo ' + file.name + '… (' + (uploaded + skipped + 1) + ' de ' + tracks.length + ')');
             const response=await cloudRequest(cloudTracks()+'?name=' + encodeURIComponent(file.name), {
               method: 'POST',
