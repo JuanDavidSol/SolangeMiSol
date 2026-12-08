@@ -3524,6 +3524,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         setupAudioGraph(); startTrackFade();
         if(typeof musicMemoryEnabled!=="undefined")memoryCounted=false; activeIndex = index; audio.src = track.url; audio.load(); renderTracks();
         if (shuffleOn) shufflePlayed.add(index);
+        if(track.remoteOnly&&!track.cover&&!track.coverLoading){track.coverLoading=true;loadTrackCover(track).then(()=>{if(tracks.includes(track)&&track.cover){writeRecord(recordFor(track));scheduleRender();}}).finally(()=>{track.coverLoading=false;});}
         return audio.play().then(() => true).catch(() => {
           showToast('Pulsa reproducir en los controles de audio.');
           return false;
@@ -3580,6 +3581,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         renderTracks();
       }
 
+      function canPlayTrack(t){return Boolean(t&&(!t.remoteOnly||cloudToken&&cloudProvider.value==='r2'&&navigator.onLine!==false));}
       function nextTrack(automatic = false) {
         if (!tracks.length) return false;
         if (automatic === true && repeatMode === 'one' && activeIndex >= 0) {
@@ -3590,12 +3592,12 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         while (queue.length) {
           const queuedId = queue.shift();
           const queued = tracks.findIndex(track => track.id === queuedId);
-          if (queued >= 0) { const playing=advance(queued); renderQueue(); return playing; }
+          if (queued >= 0 && canPlayTrack(tracks[queued])) { const playing=advance(queued); renderQueue(); return playing; }
         }
         // After going back, Next retraces the actual playback order.
         while (forwardHistory.length) {
           const index = forwardHistory.pop();
-          if (tracks[index] && index !== activeIndex) {
+          if (canPlayTrack(tracks[index]) && index !== activeIndex) {
             if (activeIndex >= 0) playHistory.push(activeIndex);
             if(automatic!==true)recordEarlySkip(tracks[activeIndex]);
             return playTrack(index, false);
@@ -3603,14 +3605,14 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
         let nextIndex = -1;
         if (shuffleOn) {
-          let available = visibleTracks().map(item => item.index).filter(index => index !== activeIndex && !shufflePlayed.has(index));
+          let available = visibleTracks().filter(item=>canPlayTrack(item.track)).map(item => item.index).filter(index => index !== activeIndex && !shufflePlayed.has(index));
           if (!available.length && (repeatMode === 'all' || automatic !== true)) {
             shufflePlayed = new Set(activeIndex >= 0 ? [activeIndex] : []);
-            available = visibleTracks().map(item => item.index).filter(index => index !== activeIndex);
+            available = visibleTracks().filter(item=>canPlayTrack(item.track)).map(item => item.index).filter(index => index !== activeIndex);
           }
           if (available.length) nextIndex = available[Math.floor(Math.random() * available.length)];
         } else {
-          const order = visibleTracks().map(item => item.index);
+          const order = visibleTracks().filter(item=>canPlayTrack(item.track)).map(item => item.index);
           const position = order.indexOf(activeIndex);
           if (position >= 0 && position < order.length - 1) nextIndex = order[position + 1];
           else if ((position < 0 || repeatMode === 'all' || automatic !== true) && order.length > 1) nextIndex = order[0];
@@ -3626,10 +3628,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         let previousIndex;
         while (playHistory.length) {
           const index = playHistory.pop();
-          if (tracks[index] && index !== activeIndex) { previousIndex = index; break; }
+          if (canPlayTrack(tracks[index]) && index !== activeIndex) { previousIndex = index; break; }
         }
         if (previousIndex === undefined) {
-          const order = visibleTracks().map(item => item.index);
+          const order = visibleTracks().filter(item=>canPlayTrack(item.track)).map(item => item.index);
           const position = order.indexOf(activeIndex);
           if (position > 0) previousIndex = order[position - 1];
           else if (position === 0 && order.length > 1) previousIndex = order[order.length - 1];
@@ -5335,7 +5337,14 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const recoveryToken=cloudToken;
           for (const item of remote) {
             if(cloudToken!==recoveryToken)break;
-            if(knownIds.has(item.id))continue;
+            if(knownIds.has(item.id)){
+              const existing=tracks.find(t=>t.cloudId===item.id);
+              if(existing?.remoteOnly&&(!isIdentified(existing)||!existing.lyrics&&!existing.musicMetadata?.instrumental)&&Date.now()-(existing.remoteMetadataChecked||0)>=120000){
+                existing.remoteMetadataChecked=Date.now();
+                try{const data=await (await cloudRequest(cloudTracks()+'/'+item.id+'/metadata')).json();if(cloudToken===recoveryToken&&tracks.includes(existing)){applyMusicMetadata(existing,data);if(Number.isFinite(data.duration)&&!Number.isFinite(existing.duration))existing.duration=data.duration;await writeRecord(recordFor(existing));scheduleRender();}}catch{}
+              }
+              continue;
+            }
             if(known.has(item.name+'|'+item.size)){
               // Match actual content, not just the filename and size.
               if(cloudProvider.value==='r2'){
@@ -5350,7 +5359,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             if(cloudProvider.value==='r2'&&cloudConfig?.streamingEnabled){
               let metadata={};try{metadata=await (await cloudRequest(cloudTracks()+'/'+item.id+'/metadata')).json();}catch{}
               if(cloudToken!==recoveryToken)break;
-              const track={id:'r2-'+item.id,cloudId:item.id,remoteOnly:true,file:{name:item.name,size:item.size,type:item.mime||'audio/mpeg',lastModified:item.added},displayName:item.name,url:'/api/sonora/r2/stream/'+item.id,duration:Number.isFinite(metadata.duration)?metadata.duration:NaN,added:item.added||Date.now(),favorite:false,cloudPending:false,newMusicReview:false};
+              const track={id:'r2-'+item.id,cloudId:item.id,remoteOnly:true,file:{name:item.name,size:item.size,type:item.mime||'audio/mpeg',lastModified:item.added},displayName:item.name,url:'/api/sonora/r2/stream/'+item.id,duration:Number.isFinite(metadata.duration)?metadata.duration:NaN,added:item.added||Date.now(),favorite:false,cloudPending:false,newMusicReview:false,remoteMetadataChecked:Date.now()};
               applyMusicMetadata(track,metadata);tracks.push(track);await writeRecord(recordFor(track));knownIds.add(item.id);known.add(item.name+'|'+item.size);imported++;scheduleRender();continue;
             }
             cloudMessage('Descargando ' + item.name + '…');
