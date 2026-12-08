@@ -114,6 +114,33 @@ async function download(res,id,reply){
   res.writeHead(200,{'Content-Type':track.mime,'Content-Length':track.size,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
   await pipeline(Readable.fromWeb(response.body),res);
 }
+function byteRange(value,size){
+  if(value===undefined)return null;
+  const m=/^bytes=(\d*)-(\d*)$/.exec(String(value));
+  if(!m||(!m[1]&&!m[2]))return false;
+  const first=m[1]?Number(m[1]):null,last=m[2]?Number(m[2]):null;
+  if((first!==null&&!Number.isSafeInteger(first))||(last!==null&&!Number.isSafeInteger(last)))return false;
+  const start=first===null?Math.max(0,size-last):first,end=first===null?size-1:last===null?size-1:Math.min(last,size-1);
+  if(start<0||start>=size||end<start)return false;
+  return {start,end};
+}
+async function streamAudio(req,res,id,reply){
+  const track=(await inventory()).map(objectTrack).filter(Boolean).find(t=>t.id===id);
+  if(!track)return reply(res,404,{error:'No encontré el audio.'});
+  const range=byteRange(req.headers.range,track.size);
+  const headers={'Content-Type':track.mime,'Accept-Ranges':'bytes','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+  if(range===false){res.writeHead(416,{...headers,'Content-Range':'bytes */'+track.size});return res.end();}
+  const length=range?range.end-range.start+1:track.size;
+  if(range)headers['Content-Range']='bytes '+range.start+'-'+range.end+'/'+track.size;
+  headers['Content-Length']=length;
+  if(req.method==='HEAD'){res.writeHead(range?206:200,headers);return res.end();}
+  const response=await r2('GET',track.key,{},Buffer.alloc(0),range?{range:'bytes='+range.start+'-'+range.end}:{});
+  if(response.status!==(range?206:200)||Number(response.headers.get('content-length'))!==length||!response.body||(range&&response.headers.get('content-range')!==headers['Content-Range'])){
+    await response.body?.cancel();return reply(res,502,{error:'Respuesta de audio no válida.'});
+  }
+  res.writeHead(range?206:200,headers);
+  await pipeline(Readable.fromWeb(response.body),res);
+}
 function sanitizeMetadata(data){
   if(!data||typeof data!=='object'||Array.isArray(data))return null;
   const clean=(v,n)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,n):'';
@@ -128,6 +155,7 @@ function sanitizeMetadata(data){
   const artwork=require('./woodstock-identify').validArtwork(data.catalogArtwork);if(artwork)result.catalogArtwork=artwork;
   if(Array.isArray(data.composers))result.composers=data.composers.slice(0,20).map(x=>clean(x,180)).filter(Boolean);
   if(Array.isArray(data.credits))result.credits=data.credits.slice(0,30).filter(x=>x&&['writer','composer','lyricist','producer'].includes(x.role)&&typeof x.source==='string'&&/^https:\/\/(?:musicbrainz\.org\/(?:work|recording)\/[a-f0-9-]{36}|www\.wikidata\.org\/wiki\/Q\d+)$/.test(x.source)&&clean(x.name,180)).map(x=>({role:x.role,name:clean(x.name,180),source:x.source}));
+  if(Number.isFinite(data.duration)&&data.duration>0&&data.duration<=3600)result.duration=data.duration;
   if(Number.isSafeInteger(data.lyricsId)&&data.lyricsId>0)result.lyricsId=data.lyricsId;
   if(typeof data.lyricsAvailable==='boolean')result.lyricsAvailable=data.lyricsAvailable;
   if(typeof data.instrumental==='boolean')result.instrumental=data.instrumental;
@@ -169,6 +197,8 @@ async function handle(req,res,url,reply){
     if(deletion&&req.method==='DELETE')return await deleteTrack(req,res,deletion[1],reply);
     const meta=/^\/api\/sonora\/r2\/tracks\/([a-f0-9]{64})\/metadata$/.exec(url.pathname);
     if(meta&&['GET','PUT'].includes(req.method))return await metadata(req,res,meta[1],reply);
+    const stream=/^\/api\/sonora\/r2\/stream\/([a-f0-9]{64})$/.exec(url.pathname);
+    if(stream&&['GET','HEAD'].includes(req.method))return await streamAudio(req,res,stream[1],reply);
     const m=/^\/api\/sonora\/r2\/tracks\/([a-f0-9]{64})\/audio$/.exec(url.pathname);
     if(m&&req.method==='GET')return await download(res,m[1],reply);
     return false;
@@ -214,4 +244,4 @@ async function writeAcoustidLink(record){
   });
 }
 
-module.exports={readAcoustidLink,writeAcoustidLink,sealLink,openLink,enabled,quota,MAX_BYTES,handle,verify,health:()=>health,sign,parsePage,objectTrack,checkQuota,safeName,sanitizeMetadata};
+module.exports={byteRange,readAcoustidLink,writeAcoustidLink,sealLink,openLink,enabled,quota,MAX_BYTES,handle,verify,health:()=>health,sign,parsePage,objectTrack,checkQuota,safeName,sanitizeMetadata};
