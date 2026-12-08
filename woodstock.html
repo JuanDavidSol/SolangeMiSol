@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c35">
-  <title>WOODSTOCK 5.1.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 5.1.1 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -1655,6 +1655,19 @@
         const start=(query.position||1)-1;
         return {total:rows.length,rows:rows.slice(start,start+(query.limit||10)),start};
       }
+      function collectionActionSelection(rows, maxTotalSeconds){
+        if(!Number.isFinite(maxTotalSeconds))return rows;
+        let seconds=0;
+        return rows.filter(row=>{
+          if(!Number.isFinite(row.duration)||row.duration<=0||seconds+row.duration>maxTotalSeconds)return false;
+          seconds+=row.duration;return true;
+        });
+      }
+      function collectionActionAllowed(message,normalize){
+        const t=normalize(message);
+        if(/^(?:no|nunca|como|que|cual|por que|cuando|donde|quien|explica|imagina|supongamos|ejemplo|si yo|si quisiera|puedo|se puede)\b/.test(t))return false;
+        return /\b(?:pon|ponme|pongas|reproduce|reproduzca|reproducir|escucha|escuchar|agrega|agregues|agregar|anade|anadas|anadir|mete|incluye|incluyas|crea|crees|crear|arma|armes|armar|haz|hagas|hacer|prepara|preparar|coloca|organiza|organizar|quiero|quisiera)\b/.test(t);
+      }
       function playerFunctionDeclarations(){
         const en=(values,description)=>({type:'STRING',enum:values.split(' '),description});
         const str=description=>({type:'STRING',description});
@@ -1663,6 +1676,7 @@
         return [
           tool('player_transport','Controla reproducción y consulta el estado real. Usa play para una canción cualquiera o reanudar. No solicites confirmación.',{action:en('play pause next previous surprise now artist-info remaining position-info duration-info player-info track-info repeat-info volume-info timer-info up-next history-info count help memory-summary memory-top memory-recent memory-play memory-last','Acción exacta')},['action']),
           tool('player_query_tracks','Consulta toda la biblioteca real sin modificar nada. Combina filtros de artista, género, álbum, texto, lista, favoritas, historial, duración y orden. Usa count para cantidades, list para mostrar canciones; position es la posición desde 1. Nunca inventes metadatos.',{source:en('all favorites heard unheard skipped','Conjunto de canciones'),sort:en('title most_played least_played recent most_skipped longest shortest newest oldest','Orden'),operation:en('list count','Resultado'),search:str('Texto del título u otros metadatos'),artist:str('Artista'),genre:str('Género'),album:str('Álbum'),playlist:str('Nombre de lista'),minSeconds:num('Duración mínima en segundos'),maxSeconds:num('Duración máxima en segundos'),position:num('Posición inicial desde 1'),limit:num('Cantidad de resultados de 1 a 30')},['source','sort','operation']),
+          tool('player_collection_action','Ejecuta solo una petición real de reproducción, cola o playlist usando filtros combinables de toda la biblioteca. play_one reproduce una canción; play_set reproduce la primera y pone las demás antes de la cola previa; queue_append agrega al final sin duplicar; playlist_create crea una lista nueva; playlist_add añade a una lista existente. No uses para consultas ni ejemplos.',{source:en('all favorites heard unheard skipped','Conjunto de canciones'),sort:en('title most_played least_played recent most_skipped longest shortest newest oldest','Orden'),operation:en('play_one play_set queue_append playlist_create playlist_add','Acción real'),search:str('Texto del título u otros metadatos'),artist:str('Artista'),genre:str('Género'),album:str('Álbum'),playlist:str('Nombre de lista'),minSeconds:num('Duración mínima en segundos'),maxSeconds:num('Duración máxima en segundos'),position:num('Posición inicial desde 1'),limit:num('Cantidad máxima de canciones de 1 a 100'),name:str('Nombre de destino, obligatorio para playlists'),maxTotalSeconds:num('Duración total máxima en segundos, opcional; no exceder')},['source','sort','operation']),
           tool('player_memory_rank','Reproduce una canción según su posición real en el historial ordenado por número de reproducciones. No busques el texto "segunda canción más escuchada" como título. Usa 1 para la más escuchada, 2 para la segunda, etc.',{position:num('Posición entera del ranking desde 1 hasta 350')},['position']),
           tool('player_favorite_artist','Guarda un artista favorito como gusto musical declarado, no marca canciones ni reproduce música. Usa el artista explícito en el mensaje actual, nunca un título anterior.',{name:str('Nombre del artista')},['name']),
           tool('player_favorite_list','Consulta los favoritos reales: artistas declarados, canciones marcadas o ambos. No cambia nada.',{scope:en('artists tracks all','Tipo de favoritos')},['scope']),
@@ -1691,11 +1705,16 @@
           if(spec.type==='BOOLEAN'&&typeof v!=='boolean')return null;
         }
         if(call.name==='player_clarify')return {type:'clarify',value:a.question};
-        if(call.name==='player_query_tracks'){
+        if(call.name==='player_query_tracks'||call.name==='player_collection_action'){
           if(a.position!==undefined&&(!Number.isInteger(a.position)||a.position<1||a.position>100000))return null;
-          if(a.limit!==undefined&&(!Number.isInteger(a.limit)||a.limit<1||a.limit>30))return null;
+          if(a.limit!==undefined&&(!Number.isInteger(a.limit)||a.limit<1||a.limit>(call.name==='player_collection_action'?100:30)))return null;
           if(['minSeconds','maxSeconds'].some(k=>a[k]!==undefined&&(a[k]<0||a[k]>86400)))return null;
           if(a.minSeconds!==undefined&&a.maxSeconds!==undefined&&a.minSeconds>a.maxSeconds)return null;
+          if(call.name==='player_collection_action'){
+            if(['playlist_create','playlist_add'].includes(a.operation)&&(!a.name||a.name.trim().length>80))return null;
+            if(a.maxTotalSeconds!==undefined&&(a.maxTotalSeconds<=0||a.maxTotalSeconds>86400))return null;
+            return {type:'collection-action',query:{...a}};
+          }
           return {type:'query-tracks',query:{...a}};
         }
         if(call.name==='player_memory_rank')return Number.isInteger(a.position)&&a.position>=1&&a.position<=350?{type:'memory-play-rank',value:a.position}:null;
@@ -1741,7 +1760,7 @@
           t.description='Ejecuta una sola orden musical directa e inequívoca, sin necesitar contexto de la biblioteca. Para cualquier otra petición usa route_player o responde directamente.';
           return t;
         });
-        return [geminiRouteDeclaration(),...quick,...playerFunctionDeclarations().filter(t=>['player_favorite_track','player_favorite_artist','player_favorite_list','player_memory_rank','player_query_tracks'].includes(t.name))];
+        return [geminiRouteDeclaration(),...quick,...playerFunctionDeclarations().filter(t=>['player_favorite_track','player_favorite_artist','player_favorite_list','player_memory_rank','player_query_tracks','player_collection_action'].includes(t.name))];
       }
       function isQuickPlayerCall(call){
         const allowed={player_transport:['play','pause','next','previous'],player_number:['volume-set','volume-step','seek-delta','seek-absolute']};
@@ -1759,6 +1778,7 @@
         if(calls.length===1&&calls[0].name==='player_favorite_list')return {intent:'favorite-list',call:calls[0]};
         if(calls.length===1&&calls[0].name==='player_memory_rank')return {intent:'memory-rank',call:calls[0]};
         if(calls.length===1&&calls[0].name==='player_query_tracks')return {intent:'query-tracks',call:calls[0]};
+        if(calls.length===1&&calls[0].name==='player_collection_action')return {intent:'collection-action',call:calls[0]};
         if(calls.length===0&&typeof result?.text==='string'&&result.text.trim())return {intent:'general',text:result.text.trim().slice(0,10000)};
         throw new Error('Gemini no devolvió una intención válida.');
       }
@@ -1842,11 +1862,16 @@
         return library.filter(t=>normalize(t.title||t.displayName?.replace(/\.[^.]+$/,'')||t.file?.name?.replace(/\.[^.]+$/,'')||'')===q&&(!a||normalize(t.artist||'')===a));
       }
       async function routeGeminiRequest(message){
-        const system=GENERAL_SYSTEM+'\nTú decides por el significado de la petición y la conversación anterior, no por palabras aisladas. Si es una conversación general, responde directamente. Si es una orden directa y única de reproducir, pausar, siguiente, anterior, volumen o avance/retroceso, usa la herramienta player_transport o player_number directamente. Para consultar o contar canciones reales, usa player_query_tracks con filtros y orden adecuados; permite combinar favoritos, historial, género, duración, artista y playlist. No uses esa herramienta para reproducir. Para reproducir la primera, segunda, tercera u otra canción más escuchada, usa player_memory_rank con su posición, no busques un título literal. Distingue artista favorito de canción favorita. Si menciona un artista como Lana Del Rey, usa player_favorite_artist con ese nombre, no una canción anterior. Si pregunta cuáles son sus favoritos, usa player_favorite_list, sin inventar datos. El nombre explícito del mensaje nuevo siempre prevalece sobre el contexto anterior. Si el usuario pide marcar o quitar como favorita una canción concreta, incluso mediante una referencia a un título del turno anterior, usa player_favorite_track directamente con el título y artista. No inventes el título ni actúes si solo pregunta si ya es favorita. Para peticiones ambiguas, compuestas o que necesitan contexto del reproductor, biblioteca o memoria, llama route_player con la intención adecuada. Incluye referencias como "otra", "esa", "más fuerte" si el contexto musical lo indica. Una pregunta sobre qué es un género musical es general; preguntar qué suena aquí es query. Nunca uses control para una negación, ejemplo hipotético o explicación de cómo funciona un botón. Para una solicitud real como "¿podrías bajar el volumen?" usa control. Si piden reproducir algo según sus gustos usa control; si solo piden sugerencias usa recommendation.';
+        const system=GENERAL_SYSTEM+'\nTú decides por el significado de la petición y la conversación anterior, no por palabras aisladas. Si es una conversación general, responde directamente. Si es una orden directa y única de reproducir, pausar, siguiente, anterior, volumen o avance/retroceso, usa la herramienta player_transport o player_number directamente. Para consultar o contar canciones reales, usa player_query_tracks con filtros y orden adecuados; permite combinar favoritos, historial, género, duración, artista y playlist. No uses esa herramienta para reproducir. Para reproducir, encolar o crear/llenar playlists por filtros, usa player_collection_action; si solo pide recomendaciones usa player_query_tracks. Conserva los criterios y cantidades pedidos; usa maxTotalSeconds para una duración máxima y no confundas el nombre de destino con el filtro de origen. Para reproducir la primera, segunda, tercera u otra canción más escuchada, usa player_memory_rank con su posición, no busques un título literal. Distingue artista favorito de canción favorita. Si menciona un artista como Lana Del Rey, usa player_favorite_artist con ese nombre, no una canción anterior. Si pregunta cuáles son sus favoritos, usa player_favorite_list, sin inventar datos. El nombre explícito del mensaje nuevo siempre prevalece sobre el contexto anterior. Si el usuario pide marcar o quitar como favorita una canción concreta, incluso mediante una referencia a un título del turno anterior, usa player_favorite_track directamente con el título y artista. No inventes el título ni actúes si solo pregunta si ya es favorita. Para peticiones ambiguas, compuestas o que necesitan contexto del reproductor, biblioteca o memoria, llama route_player con la intención adecuada. Incluye referencias como "otra", "esa", "más fuerte" si el contexto musical lo indica. Una pregunta sobre qué es un género musical es general; preguntar qué suena aquí es query. Nunca uses control para una negación, ejemplo hipotético o explicación de cómo funciona un botón. Para una solicitud real como "¿podrías bajar el volumen?" usa control. Si piden reproducir algo según sus gustos usa control; si solo piden sugerencias usa recommendation.';
         let route;
         try { route=decodeGeminiRoute(await callModel(system,message,3000,false,generalTurns,geminiRequestOptions(false,false).timeout,'route')); }
         catch(error){throw Object.assign(new Error(error?.message||'Gemini no está disponible.'),{routeUnavailable:true});}
         if(route.intent==='general')return route.text;
+        if(route.intent==='collection-action'){
+          const command=decodePlayerCall(route.call);
+          if(command&&collectionActionAllowed(message,normalizeVoiceText))return await executeVoiceCommand(command);
+          return '¿Quieres que reproduzca, encole o guarde esa selección?';
+        }
         if(route.intent==='query-tracks'){
           const command=decodePlayerCall(route.call);
           if(command)return await executeVoiceCommand(command);
@@ -1925,6 +1950,7 @@
         if(cmds.length){
           if(cmds.length>4||cmds.some(c=>!c)||(cmds.length>1&&cmds.some(c=>c.type==='clarify'))||cmds.some(c=>(policy.info||policy.negative||(!musical&&!policy.explicit))&&!readOnlyPlayerActions.has(c.type)))return await localPlayerFallback(message,'invalid');
           if(cmds[0].type==='clarify')return cmds[0].value;
+          if(cmds.some(c=>c.type==='collection-action')&&!collectionActionAllowed(message,normalizeVoiceText))return '¿Quieres que ejecute esa selección musical?';
           if(cmds.some(c=>c.type==='favorite-artist'&&normalizeVoiceText(favoriteRequestTarget(message,normalizeVoiceText)?.target||'')!==normalizeVoiceText(c.name)))return '¿Qué artista quieres guardar como favorito?';
           if(cmds.some(c=>c.type==='favorite-track'&&favoriteRequestTarget(message,normalizeVoiceText)&&!normalizeVoiceText(favoriteRequestTarget(message,normalizeVoiceText).target).includes(normalizeVoiceText(c.title))))return '¿Te refieres al artista o a una canción concreta?';
           if(cmds.some(c=>c.type==='favorite-track')&&!favoriteMutationAllowed(message,generalTurns))return '¿Quieres que marque o quite esa canción de favoritas? Dímelo explícitamente.';
@@ -2996,6 +3022,46 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return {track:tracks[best.index],index:best.index};
       }
       async function executeVoiceCommand(cmd) {
+        if(cmd.type==='collection-action'){
+          const q=cmd.query;
+          const needsMemory=['heard','unheard','skipped'].includes(q.source)||['most_played','least_played','recent','most_skipped'].includes(q.sort);
+          if(needsMemory&&!musicMemoryEnabled)return 'La memoria musical está en pausa. Actívala para usar tus estadísticas.';
+          const memory=musicMemoryEnabled?(typeof memoryOther!=='undefined'?combinedMusicMemory():musicMemory):{tracks:{}};
+          const result=queryMusicCollection(tracks,memory,playlists,{...q,limit:q.operation==='play_one'?1:q.limit||30},normalizeVoiceText,memoryTrackKey);
+          if(result.error)return result.error;
+          const rows=collectionActionSelection(result.rows,q.maxTotalSeconds);
+          if(!rows.length)return 'No encontré canciones disponibles que cumplan todos esos criterios. No cambié nada.';
+          const ids=[...new Set(rows.map(r=>r.track.id))];
+          const seconds=rows.reduce((n,r)=>n+(r.duration||0),0);
+          const durationNote=Number.isFinite(q.maxTotalSeconds)?' Duración seleccionada: '+durationText(seconds)+'.':'';
+          if(q.operation==='queue_append'){
+            const fresh=ids.filter(id=>!queue.includes(id));
+            queue.push(...fresh);renderQueue();
+            return 'Añadí '+fresh.length+' canciones a la cola; '+(ids.length-fresh.length)+' ya estaban en ella.'+durationNote;
+          }
+          if(q.operation==='playlist_create'||q.operation==='playlist_add'){
+            const name=q.name.trim();
+            const matches=playlists.filter(p=>normalizeVoiceText(p.name)===normalizeVoiceText(name));
+            if(q.operation==='playlist_create'){
+              if(matches.length)return 'Ya existe una lista llamada «'+name+'». No la sobrescribí.';
+              playlists.push({id:crypto.randomUUID?.()||String(Date.now()),name,ids});
+              savePlaylists();renderPlaylistSelect();
+              return 'Creé «'+name+'» con '+ids.length+' canciones.'+durationNote;
+            }
+            if(matches.length!==1)return matches.length?'Hay varias listas con ese nombre. No cambié ninguna.':'No encontré la lista «'+name+'». No cambié ninguna.';
+            const fresh=ids.filter(id=>!matches[0].ids.includes(id));
+            matches[0].ids.push(...fresh);savePlaylists();renderTracks();
+            return 'Añadí '+fresh.length+' canciones a «'+matches[0].name+'»; '+(ids.length-fresh.length)+' ya estaban.'+durationNote;
+          }
+          const first=rows[0],started=(activeIndex===first.index&&!audio.paused)||await playTrack(first.index);
+          if(!started)return 'Seleccioné '+labelOf(first.track)+', pero no pude iniciar la reproducción. No cambié la cola.';
+          if(q.operation==='play_set'){
+            const next=ids.filter(id=>id!==first.track.id);
+            queue=[...next,...queue.filter(id=>!next.includes(id)&&id!==first.track.id)];renderQueue();
+            return 'Reproduciendo '+labelOf(first.track)+'. Preparé '+next.length+' canciones más antes de la cola anterior.'+durationNote;
+          }
+          return 'Reproduciendo '+labelOf(first.track)+'.';
+        }
         if(cmd.type==='query-tracks'){
           const q=cmd.query;
           const needsMemory=['heard','unheard','skipped'].includes(q.source)||['most_played','least_played','recent','most_skipped'].includes(q.sort);

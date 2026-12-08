@@ -194,3 +194,23 @@ assert.equal(findQuery({source:'favorites',sort:'title',position:10}).rows.lengt
 assert.equal(queryTracks[0].favorite,true);
 assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_query_tracks',args:{source:'favorites',sort:'least_played',operation:'list'}}]}).intent,'query-tracks');
 console.log('Woodstock unified collection query checks passed');
+
+assert.equal(Array.from(queryCtx.collectionActionSelection([{duration:120},{duration:NaN},{duration:250},{duration:60}],180),r=>r.duration).join(','),'120,60');
+assert.equal(queryCtx.collectionActionSelection([{duration:300}],120).length,0);
+assert.equal(queryCtx.collectionActionAllowed('crea una lista con mis favoritas',norm),true);
+assert.equal(queryCtx.collectionActionAllowed('podrías agregar mis canciones más escuchadas a estudio',norm),true);
+assert.equal(queryCtx.collectionActionAllowed('no reproduzcas mis favoritas',norm),false);
+assert.equal(queryCtx.collectionActionAllowed('cómo puedo crear una lista',norm),false);
+assert.equal(optsCtx.decodeGeminiRoute({calls:[{name:'player_collection_action',args:{source:'favorites',sort:'least_played',operation:'play_set'}}]}).intent,'collection-action');
+const contractStart=script.indexOf('function playerFunctionDeclarations('),contractEnd=script.indexOf('const readOnlyPlayerActions=',contractStart);
+const contractCtx=vm.createContext({});
+vm.runInContext(script.slice(contractStart,contractEnd),contractCtx);
+const actionArgs={source:'favorites',sort:'least_played',operation:'playlist_create',name:'Estudio',limit:5,maxTotalSeconds:3600};
+assert.equal(contractCtx.decodePlayerCall({name:'player_collection_action',args:actionArgs}).type,'collection-action');
+assert.equal(contractCtx.decodePlayerCall({name:'player_collection_action',args:{...actionArgs,name:undefined}}),null);
+assert.equal(contractCtx.decodePlayerCall({name:'player_collection_action',args:{...actionArgs,limit:101}}),null);
+assert.equal(contractCtx.decodePlayerCall({name:'player_collection_action',args:{...actionArgs,maxTotalSeconds:-1}}),null);
+assert.equal(contractCtx.decodePlayerCall({name:'player_query_tracks',args:{source:'all',sort:'title',operation:'list',limit:31}}),null);
+assert.ok(script.includes('No la sobrescribí.'));
+assert.ok(script.includes('No cambié la cola.'));
+console.log('Woodstock collection action checks passed');
