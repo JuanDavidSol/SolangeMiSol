@@ -104,6 +104,44 @@ async function download(res,id,reply){
   res.writeHead(200,{'Content-Type':track.mime,'Content-Length':track.size,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
   await pipeline(Readable.fromWeb(response.body),res);
 }
+function sanitizeMetadata(data){
+  if(!data||typeof data!=='object'||Array.isArray(data))return null;
+  const clean=(v,n)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,n):'';
+  const result={};
+  for(const key of ['title','artist','album','genre','year','source'])if(data[key])result[key]=clean(data[key],180);
+  const validId=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
+  for(const key of ['recordingId','releaseId'])if(validId(data[key]))result[key]=data[key];
+  if(result.releaseId)result.coverReference='https://coverartarchive.org/release/'+result.releaseId+'/front-250';
+  if(Array.isArray(data.composers))result.composers=data.composers.slice(0,20).map(x=>clean(x,180)).filter(Boolean);
+  if(Number.isSafeInteger(data.lyricsId)&&data.lyricsId>0)result.lyricsId=data.lyricsId;
+  if(typeof data.lyricsAvailable==='boolean')result.lyricsAvailable=data.lyricsAvailable;
+  if(typeof data.instrumental==='boolean')result.instrumental=data.instrumental;
+  if(typeof data.lyrics==='string'&&data.lyrics.length<=200000)result.lyrics=data.lyrics;
+  return result;
+}
+async function metadata(req,res,id,reply){
+  const key='metadata/'+id+'.json';
+  if(req.method==='GET'){
+    try{const r=await r2('GET',key);if(Number(r.headers.get('content-length'))>900000){await r.body?.cancel();throw Error('metadata too large');}return reply(res,200,sanitizeMetadata(await r.json())||{});}
+    catch(e){if(e.upstream===404)return reply(res,200,{});throw e;}
+  }
+  if(req.method!=='PUT')return false;
+  const chunks=[];let bytes=0;
+  for await(const chunk of req){bytes+=chunk.length;if(bytes>900000)return reply(res,413,{error:'Metadatos demasiado grandes.'});chunks.push(chunk);}
+  let data;try{data=sanitizeMetadata(JSON.parse(Buffer.concat(chunks).toString('utf8')));}catch{}
+  if(!data)return reply(res,400,{error:'Metadatos no válidos.'});
+  return serialize(async()=>{
+    const all=await inventory();
+    if(!all.map(objectTrack).filter(Boolean).some(t=>t.id===id))return reply(res,404,{error:'No encontré el audio asociado.'});
+    let previous={};
+    if(all.some(o=>o.key===key)){const old=await r2('GET',key);previous=sanitizeMetadata(await old.json())||{};}
+    const merged={...previous,...data};
+    const payload=Buffer.from(JSON.stringify(merged));
+    if(!checkQuota(all.filter(o=>o.key!==key),payload.length))return reply(res,507,{error:'Límite de almacenamiento alcanzado.'});
+    const r=await r2('PUT',key,{},payload,{'content-type':'application/json'});await r.body?.cancel();
+    return reply(res,200,{ok:true});
+  });
+}
 async function handle(req,res,url,reply){
   if(!enabled)return reply(res,503,{error:'El almacén Woodstock R2 aún no está configurado.'});
   try{
@@ -112,6 +150,8 @@ async function handle(req,res,url,reply){
     }
     if(url.pathname==='/api/sonora/r2/tracks'&&req.method==='GET')return reply(res,200,(await inventory()).map(objectTrack).filter(Boolean).sort((a,b)=>a.added-b.added).map(visible));
     if(url.pathname==='/api/sonora/r2/tracks'&&req.method==='POST')return await upload(req,res,url,reply);
+    const meta=/^\/api\/sonora\/r2\/tracks\/([a-f0-9]{64})\/metadata$/.exec(url.pathname);
+    if(meta&&['GET','PUT'].includes(req.method))return await metadata(req,res,meta[1],reply);
     const m=/^\/api\/sonora\/r2\/tracks\/([a-f0-9]{64})\/audio$/.exec(url.pathname);
     if(m&&req.method==='GET')return await download(res,m[1],reply);
     return false;
@@ -124,4 +164,4 @@ async function verify(){
   catch(e){health={verified:false};console.warn('[Woodstock R2] No se pudo verificar el inventario'+(e.upstream?' (HTTP '+e.upstream+')':'')+'.');}
   return health;
 }
-module.exports={enabled,quota,MAX_BYTES,handle,verify,health:()=>health,sign,parsePage,objectTrack,checkQuota,safeName};
+module.exports={enabled,quota,MAX_BYTES,handle,verify,health:()=>health,sign,parsePage,objectTrack,checkQuota,safeName,sanitizeMetadata};
