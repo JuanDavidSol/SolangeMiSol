@@ -2854,6 +2854,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const panel = document.querySelector('#queue-panel');
         const items = queue.map(id => tracks.find(track => track.id === id)).filter(Boolean);
         queue = items.map(track => track.id);
+        if(connectLocalReady)saveSetting('woodstock-connect-local-queue',JSON.stringify(queue));
         panel.hidden = !items.length; panel.replaceChildren();
         if (!items.length) return;
         const head = document.createElement('div'); head.className = 'queue-head';
@@ -5453,7 +5454,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       const connectToggle=document.querySelector('#connect-enabled'),connectStatus=document.querySelector('#connect-status'),connectResume=document.querySelector('#connect-resume'),connectConflictBox=document.querySelector('#connect-conflicts');
       connectToggle.checked=readSetting('woodstock-connect-enabled')!=='false';
       let connectState=(()=>{try{const v=JSON.parse(readSetting(CONNECT_LOCAL)||'null');if(v&&v.base&&v.pending&&v.versions&&v.conflicts)return v;}catch{}return {base:{},pending:{},versions:{},conflicts:{},initialized:false};})();
-      let connectBusy=false,connectRemote={},connectTimer=null,connectLastPull=0,connectHasRemote=false;
+      let connectBusy=false,connectRemote={},connectTimer=null,connectLastPull=0,connectHasRemote=false,connectLocalReady=false;
       const connectEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
       const connectClone=v=>JSON.parse(JSON.stringify(v));
       const sharedId=t=>t&&!t.cloudMissing&&/^[a-f0-9]{64}$/.test(t.cloudId||'')?t.cloudId:null;
@@ -5476,7 +5477,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return out;
       }
       function connectCapture(){
-        if(!connectToggle.checked)return;
+        if(!connectToggle.checked||!connectLocalReady)return;
+        saveSetting('woodstock-connect-local-queue',JSON.stringify(queue));
         const current=connectSnapshot(),base=connectState.base;
         for(const [key,value] of Object.entries(current)){
           if(!Object.prototype.hasOwnProperty.call(base,key)){
@@ -5526,12 +5528,12 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const count=Object.keys(connectState.conflicts).length;
         connectConflictBox.hidden=!count;
         connectStatus.textContent=message+(count?' · '+count+' conflictos: tus cambios locales siguen guardados.':'');
-        const resume=connectRemote.resume?.value,t=resume&&connectTrack(resume.id);
+        const resume=connectRemote.resume?.value||connectState.lastResume,t=resume&&connectTrack(resume.id);
         connectResume.hidden=!connectToggle.checked||!t;
         if(t)connectResume.textContent='Continuar: '+labelOf(t)+' · '+durationText(resume.position);
       }
       async function syncConnect(force=false){
-        if(!connectToggle.checked||!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false||connectBusy)return;
+        if(!connectLocalReady||!connectToggle.checked||!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false||connectBusy)return;
         if(!force&&Date.now()-connectLastPull<12000)return;
         connectCapture();connectBusy=true;const token=cloudToken;
         try{
@@ -5543,14 +5545,15 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           if(cloudToken!==token||!connectToggle.checked||cloudProvider.value!=='r2')return;
           if(!data.entries||typeof data.entries!=='object'||!Array.isArray(data.conflicts))throw Error('Estado Connect inválido');
           connectCapture();connectRemote=data.entries;connectHasRemote=true;connectLastPull=Date.now();
-          let changed=false;
+          if(data.entries.resume?.value)connectState.lastResume=connectClone(data.entries.resume.value);
+          const localSnapshot=connectSnapshot();let changed=false;
           for(const [key,entry] of Object.entries(data.entries)){
             if(!entry||!Number.isSafeInteger(entry.version)||entry.version<1)continue;
             connectState.versions[key]=entry.version;
             const pending=connectState.pending[key],sent=ops.find(op=>op.key===key);
             if(pending){
               if(connectEqual(pending.value,entry.value)){delete connectState.pending[key];delete connectState.conflicts[key];}
-              else if(initial&&pending.base===0&&!connectState.initialized&&key==='resume'){delete connectState.pending[key];}
+              else if(initial&&pending.base===0&&!connectState.initialized&&key==='resume'){connectState.conflicts[key]=true;}
               else if(data.conflicts.includes(key)||pending.base!==entry.version){
                 // If a newer local edit arrived during the successful request, rebase only that edit.
                 if(sent&&!data.conflicts.includes(key)&&connectEqual(sent.value,entry.value))pending.base=entry.version;
@@ -5558,7 +5561,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
               }
             }
             if(!connectState.pending[key]&&key!=='resume'){
-              const local=connectSnapshot()[key];
+              const local=localSnapshot[key];
               if(!connectEqual(local,entry.value)&&applyConnectEntry(key,entry.value)){connectState.base[key]=connectClone(entry.value);changed=true;}
             }
           }
@@ -5566,7 +5569,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             const current=connectSnapshot();
             for(const [key,value] of Object.entries(current))if(key.startsWith('pref:')&&!connectRemote[key]&&!connectState.pending[key])connectState.pending[key]={key,base:0,value:connectClone(value)};
           }
-          connectState.initialized=true;persistConnect();
+          connectState.initialized=true;saveSetting('woodstock-connect-local-queue',JSON.stringify(queue));persistConnect();
           if(changed){syncSettings();renderTracks();}
           updateConnectStatus('✓ Connect sincronizado'+(Object.keys(connectState.pending).some(k=>!connectState.conflicts[k])?' · guardando cambios pendientes':''));
           if(Object.keys(connectState.pending).some(k=>!connectState.conflicts[k])){clearTimeout(connectTimer);connectTimer=setTimeout(()=>syncConnect(true),1200);}
@@ -5589,12 +5592,13 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         persistConnect();syncSettings();renderTracks();updateConnectStatus('Versión compartida aplicada.');
       });
       connectResume.addEventListener('click',async()=>{
-        const resume=connectRemote.resume?.value,t=resume&&connectTrack(resume.id);
+        const resume=connectRemote.resume?.value||connectState.lastResume,t=resume&&connectTrack(resume.id);
         if(!t||!canPlayTrack(t)){showToast('La canción aún no está disponible.');return;}
         const playing=await playTrack(tracks.indexOf(t));if(playing&&tracks[activeIndex]===t&&Number.isFinite(audio.duration))audio.currentTime=Math.min(resume.position,Math.max(0,audio.duration-.1));
       });
       setInterval(()=>{if(!document.hidden&&connectToggle.checked){connectCapture();syncConnect();}},15000);
       window.addEventListener('pagehide',()=>connectCapture());
+      audio.addEventListener('pause',()=>{if(connectLocalReady)setTimeout(()=>{connectCapture();syncConnect(true);},250);});
       window.addEventListener('online',()=>syncConnect(true));
       const cloudAuth = () => ({ 'X-Sonora-Library-Token': cloudToken });
       function cloudMessage(message) { cloudStatus.textContent = message; }
@@ -5901,7 +5905,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
       syncSettings();
       applyAuroraSetting();
-      restoreLibrary().then(()=>{showOfflineStatus();return initServerLibrary();}).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
+      restoreLibrary().then(()=>{try{const saved=JSON.parse(readSetting('woodstock-connect-local-queue')||'[]');if(Array.isArray(saved))queue=saved.filter(id=>tracks.some(t=>t.id===id)).slice(0,500);}catch{}connectLocalReady=true;renderQueue();showOfflineStatus();updateConnectStatus('Connect · conecta tu biblioteca privada.');return initServerLibrary();}).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
       if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
     })();
   </script>
