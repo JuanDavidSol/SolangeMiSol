@@ -2857,7 +2857,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         list.replaceChildren();
         const visible = visibleTracks();
         document.querySelector('#library-count').textContent = `${tracks.length} ${tracks.length === 1 ? 'TEMA' : 'TEMAS'}`;
-        document.querySelector('#clear-library').disabled = tracks.length === 0;
+        document.querySelector('#clear-library').disabled = true;
+        document.querySelector('#clear-library').title='Vaciado masivo deshabilitado para proteger tus archivos';
         if (!visible.length) {
           const empty = document.createElement('div'); empty.className = 'empty-library';
           empty.textContent = currentPlaylist && tracks.length ? 'Esta playlist está vacía. Vuelve a “Toda la biblioteca” y usa ⋯ en una canción para añadirla.' : tracks.length ? 'No hay coincidencias en tu biblioteca.' : 'Elige archivos MP3, FLAC, WAV u otro audio. También puedes arrastrarlos aquí.';
