@@ -2,8 +2,9 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const app=(process.env.WOODSTOCK_ACOUSTID_APP_KEY||'').trim();
-const user=(process.env.WOODSTOCK_ACOUSTID_USER_KEY||'').trim();
-const enabled=Boolean(app&&user);
+const manualUser=(process.env.WOODSTOCK_ACOUSTID_USER_KEY||'').trim();
+const enabled=Boolean(app);
+const store=require('./woodstock-r2');
 const engineRoot=path.resolve(__dirname,'../node_modules/rusty-chromaprint-wasm/dist');
 const files={'rusty_chromaprint_wasm_bg.js':'text/javascript; charset=utf-8','rusty_chromaprint_wasm_bg.wasm':'application/wasm'};
 const engineReady=()=>Object.keys(files).every(name=>fs.existsSync(path.join(engineRoot,name)));
@@ -34,6 +35,76 @@ function selectAcoustic(data,duration){
   if(close.length>1){const {recordingId,...identity}=top;return {status:'matched',metadata:identity};}
   return {status:'matched',metadata:top};
 }
+const validKey=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{8,128}$/.test(v);
+const states=new Set(['pending','approved','declined','expired','revoked','unknown']);
+let cachedLink,cacheUntil=0,linkChain=Promise.resolve();
+async function readLink(){
+  if(Date.now()<cacheUntil)return cachedLink;
+  cachedLink=store.enabled?await store.readAcoustidLink():null;
+  cacheUntil=Date.now()+5000;return cachedLink;
+}
+async function saveLink(record){
+  await store.writeAcoustidLink(record);cachedLink=record;cacheUntil=Date.now()+5000;
+}
+let apiChain=Promise.resolve(),lastRequest=0;
+function provider(route,params={},user=''){
+  const task=apiChain.then(async()=>{
+    const pause=Math.max(0,400-(Date.now()-lastRequest));if(pause)await new Promise(r=>setTimeout(r,pause));lastRequest=Date.now();
+    const res=await fetch('https://api.acoustid.org/v2/'+route,{method:'POST',redirect:'error',headers:{'Acoustid-App-Key':app,...(user?{'Acoustid-User-Key':user}:{}),'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body:new URLSearchParams(params),signal:AbortSignal.timeout(12000)});
+    const data=await res.json().catch(()=>null);
+    if(!res.ok||data?.status!=='ok')throw Object.assign(Error('AcoustID no disponible'),{code:Number(data?.error?.code)||res.status});
+    return data;
+  });
+  apiChain=task.catch(()=>{});return task;
+}
+function safeLink(record){
+  const out={state:record?.state||'unknown'};
+  if(out.state==='pending'){
+    if(Date.parse(record.expires)<=Date.now())return {state:'expired'};
+    return {...out,code:record.code,url:record.url,expires:record.expires};
+  }
+  return out;
+}
+function parseLink(data){
+  const u=data?.user,link=u?.link,expires=Date.parse(link?.expires);
+  if(!validKey(u?.apikey)||!Number.isFinite(expires)||expires<=Date.now()||!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(link?.code||''))throw Error('Invalid link response');
+  const url=new URL(link.url);
+  if(url.origin!=='https://acoustid.org'||url.pathname!=='/link'||url.searchParams.get('code')!==link.code||url.username||url.password)throw Error('Invalid link URL');
+  return {key:u.apikey,state:'pending',code:link.code,url:url.href,expires:link.expires};
+}
+async function linkStatus(){
+  const record=await readLink();
+  if(!record?.key)return {state:record?.state||'unknown'};
+  if(record.state==='pending'&&Date.parse(record.expires)<=Date.now()){
+    await saveLink({state:'expired'});return {state:'expired'};
+  }
+  const data=await provider('user/link_status',{},record.key);
+  const state=data.key?.state;
+  if(!states.has(state))throw Error('Unknown link state');
+  if(state!==record.state)await saveLink(['approved','pending'].includes(state)?{...record,state}:{state});
+  return safeLink({...record,state});
+}
+async function handleLink(req,res,url,reply){
+  if(!enabled||!store.enabled)return reply(res,503,{error:'Vinculación no configurada.'});
+  const task=linkChain.then(async()=>{
+    if(req.method==='GET')return reply(res,200,await linkStatus());
+    if(req.method!=='POST')return reply(res,405,{error:'Método no permitido.'});
+    const current=await linkStatus();
+    if(['pending','approved'].includes(current.state))return reply(res,200,current);
+    const data=await provider('user/request_link',{device:'Woodstock Music'});
+    const record=parseLink(data);
+    await saveLink(record);
+    return reply(res,200,safeLink(record));
+  });
+  linkChain=task.catch(()=>{});
+  try{return await task;}catch(e){return reply(res,503,{error:'No se pudo vincular con AcoustID.',code:Number(e.code)||0});}
+}
+async function activeUser(){
+  const record=await readLink();
+  if(record?.state==='approved'&&validKey(record.key))return record.key;
+  // Do not reuse a known revoked or expired linked identity.
+  return manualUser;
+}
 let chain=Promise.resolve(),last=0,pending=0;
 async function lookup(data){
   if(!enabled)return {status:'not-configured'};
@@ -42,6 +113,8 @@ async function lookup(data){
   pending++;
   const task=chain.then(async()=>{
     const pause=Math.max(0,400-(Date.now()-last));if(pause)await new Promise(r=>setTimeout(r,pause));last=Date.now();
+    const user=await activeUser();
+    if(!user)return {status:'link-required'};
     const request=async(legacy=false)=>{
       const body=new URLSearchParams({format:'json',meta:'recordings',duration:String(data.duration),fingerprint:data.fingerprint});
       if(legacy){body.set('client',app);body.set('user',user);}
@@ -86,4 +159,4 @@ async function handle(req,res,url,reply){
   if(!validFingerprint(data))return reply(res,400,{error:'Huella no válida.'});
   return reply(res,200,await lookup(data));
 }
-module.exports={enabled,engineReady,serveEngine,handle,validFingerprint,selectAcoustic,lookup};
+module.exports={enabled,engineReady,serveEngine,handle,handleLink,validFingerprint,selectAcoustic,lookup,parseLink,safeLink};
