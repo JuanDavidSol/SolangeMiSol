@@ -66,3 +66,17 @@ assert.ok(script.includes('reply=await routeGeminiRequest(message)'));
 console.log('Woodstock semantic routing contract checks passed');
 
 assert.ok(script.includes("generalTurns,geminiRequestOptions(false,false).timeout,'route'"));
+
+const fallbackStart=script.indexOf('function isGeminiCapacityError('),fallbackEnd=script.indexOf('function showGeminiActive(',fallbackStart);
+assert.ok(fallbackStart>=0&&fallbackEnd>fallbackStart);
+const fallbackCtx=vm.createContext({});
+vm.runInContext(script.slice(fallbackStart,fallbackEnd),fallbackCtx);
+assert.equal(fallbackCtx.isGeminiCapacityError(503),true);
+assert.equal(fallbackCtx.isGeminiCapacityError(429),false);
+assert.equal(fallbackCtx.isGeminiCapacityError(403),false);
+const models=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.7-flash','gemini-3.7-pro','gemini-3.7-flash-preview','gemini-2.5-flash-tts','gemini-2.5-flash-lite'];
+assert.equal(Array.from(fallbackCtx.chooseGeminiFallbacks(models[0],models,new Map(),0)).join(','),'gemini-3.1-flash-lite,gemini-2.5-flash-lite');
+assert.equal(Array.from(fallbackCtx.chooseGeminiFallbacks(models[0],models,new Map([['gemini-3.1-flash-lite',30000]]),0)).join(','),'gemini-2.5-flash-lite,gemini-3.7-flash');
+assert.ok(script.includes('for(let attempt=0;attempt<3;attempt++)'));
+assert.ok(script.includes('availableGeminiFallbacks(key,preferred,controller.signal)'));
+console.log('Woodstock Gemini capacity failover checks passed');
