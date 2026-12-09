@@ -111,8 +111,9 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
       try{const rows=await Promise.all([directory(1,true),directory(2,true)]);return respond(res,200,{enabled:true,profiles:rows.map(r=>({slot:r.slot,displayName:r.display_name,avatar:typeof r.avatar_jpeg==='string'&&r.avatar_jpeg.length<=180000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.avatar_jpeg)?r.avatar_jpeg:null}))});}catch{return respond(res,200,{enabled:false});}
     }
     if(!enabled)return respond(res,503,{error:'Acceso de cuentas aún no configurado.'});
-    // Browser mutations require exact trusted origin and JSON, not cross-site forms.
-    if(req.method!=='GET'&&(req.headers.origin!==origin||!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')))return respond(res,403,{error:'Origen no permitido.'});
+    // Account mutations require exact trusted origin and JSON; only the authenticated audio upload accepts binary.
+    const binaryUpload=action==='library/tracks'&&req.method==='POST'&&/^application\/octet-stream(?:;|$)/i.test(req.headers['content-type']||'');
+    if(!['GET','HEAD'].includes(req.method)&&(req.headers.origin!==origin||(!binaryUpload&&!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))))return respond(res,403,{error:'Origen no permitido.'});
     try{
       if(action==='login'&&req.method==='POST'){
         const b=await body(req,4096),slot=slotOf(b.slot);
@@ -152,11 +153,13 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
       if(action.startsWith('library/')){
         const target=action.slice('library/'.length);
         const allowed=(/^(tracks|usage)$/.test(target)||/^tracks\/[a-f0-9]{64}\/metadata$/.test(target))&&req.method==='GET';
+        const mutation=(target==='tracks'&&req.method==='POST'&&binaryUpload)||(/^tracks\/[a-f0-9]{64}$/.test(target)&&req.method==='DELETE')||(/^tracks\/[a-f0-9]{64}\/metadata$/.test(target)&&req.method==='PUT');
         const media=/^stream\/([a-f0-9]{64})$/.test(target)&&['GET','HEAD'].includes(req.method);
-        if(!allowed&&!media)throw fail(404,'Ruta de biblioteca no disponible.');
+        if(!allowed&&!media&&!mutation)throw fail(404,'Ruta de biblioteca no disponible.');
         if(media?url.searchParams.get('slot')!==String(row.slot):req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
         if(!library?.enabled)throw fail(503,'Biblioteca compartida no disponible.');
         const upstream=new URL('/api/sonora/r2/'+target,'http://localhost');
+        if(mutation){if(!security.limit('woodstock-library-write:'+row.user_id,240,600000))throw fail(429,'Demasiadas operaciones de biblioteca. Intenta más tarde.');if(binaryUpload)upstream.searchParams.set('name',url.searchParams.get('name')||'');}
         return await library.handle(req,res,upstream,respond);
       }
       if(req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
