@@ -806,7 +806,7 @@
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
       const privateSettings=new Map(),privateRecords=[];
-      let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false;
+      let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
       async function accountRequest(action,slot=privateSlot,body){
         const headers={'X-Woodstock-Slot':String(slot)};if(body!==undefined)headers['Content-Type']='application/json';
         const r=await fetch('/api/woodstock-account/'+action,{headers,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
@@ -829,7 +829,7 @@
             const record={id:'r2-'+t.id,cloudId:t.id,name:t.name,file:{name:t.name,size:t.size,type:t.mime||'audio/mpeg'},added:t.added||0,favorite:favorites.has(t.id),remoteOnly:true,tagged:2};
             privateRecords.push(record);byId.set(t.id,record);privateDesiredFavorites.set(t.id,record.favorite);
           }
-          privateSettings.set('sonora-playlists',JSON.stringify(collection.collection.playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.filter(id=>byId.has(id)).map(id=>'r2-'+id)}))));
+          privateSettings.set('sonora-playlists',JSON.stringify(collection.collection.playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.map(id=>'r2-'+id)}))));
           const memory={tracks:{},recent:[],preferences:taste.preferences.terms};
           for(const event of history.history.events){
             const t=byId.get(event.trackId);if(!t)continue;
@@ -3335,7 +3335,7 @@
           if(cmd.operation==='playlist'){
             if(playlists.some(p=>normalizeVoiceText(p.name)===normalizeVoiceText(cmd.name)))return 'Ya existe una lista llamada «'+cmd.name+'». No la sobrescribí.';
             const id=crypto.randomUUID?.()||String(Date.now());
-            playlists.push({id,name:cmd.name,ids:result.ids.slice()});savePlaylists();renderPlaylistSelect();
+            playlists.push({id,name:cmd.name,ids:result.ids.slice()});if(!await savePlaylists())return 'No pude confirmar el guardado de la lista.';renderPlaylistSelect();
             const saved=playlists.find(p=>p.id===id);
             if(!saved||JSON.stringify(saved.ids)!==JSON.stringify(result.ids))return 'No pude verificar la lista creada.';
             return 'Creé «'+cmd.name+'» con '+result.ids.length+' canciones. Duración seleccionada: '+durationText(result.seconds)+' de '+durationText(cmd.maxTotalSeconds)+' como máximo. Lista verificada.'+note;
@@ -3585,7 +3585,7 @@
         const ids=items.map(t=>t.id);
         if(operation==='save'){
           const name='AI DJ '+new Date().toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'});
-          playlists.push({id:crypto.randomUUID?.()||String(Date.now()),name,ids});savePlaylists();renderTracks();return 'Guardé la playlist '+name+' con '+ids.length+' canciones.';
+          playlists.push({id:crypto.randomUUID?.()||String(Date.now()),name,ids});if(!await savePlaylists())return 'No pude confirmar el guardado de la lista.';renderTracks();return 'Guardé la playlist '+name+' con '+ids.length+' canciones.';
         }
         if(operation==='queue'){queue=[...queue,...ids.filter(id=>!queue.includes(id)&&id!==tracks[activeIndex]?.id)];renderQueue();return 'Añadí la sesión DJ a la cola sin duplicados.';}
         if(operation==='play'){
@@ -3846,7 +3846,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           if (reply.accion === 'playlist' && chosen.length) {
             const name = String(reply.nombre || 'Mezcla de Woodstock').slice(0, 50);
             const created = { id: crypto.randomUUID?.() || String(Date.now()), name, ids: chosen.map(track => track.id) };
-            playlists.push(created); savePlaylists();
+            playlists.push(created); if(!await savePlaylists())return 'No pude confirmar el guardado de la lista.';
             document.querySelector('#show-all').click(); currentPlaylist = created.id; queue = []; renderTracks();
             await playTrack(tracks.indexOf(chosen[0]));
             message = message || `Creé la playlist ${name}.`;
@@ -4417,11 +4417,27 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         extrasFor = key; renderLyrics(track); applyAccent(track); renderStats(track);
       }
 
-      function savePlaylists() { saveSetting('sonora-playlists', JSON.stringify(playlists)); }
+      function savePlaylists() {
+        if(typeof privateMode==='undefined'||!privateMode){saveSetting('sonora-playlists',JSON.stringify(playlists));return Promise.resolve(true);}
+        // Capture each edit before queuing it; preserve unavailable library IDs.
+        const snapshot=playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.map(id=>String(id).replace(/^r2-/,''))}));
+        const task=privateWrite('collection',{type:'replace-playlists',playlists:snapshot}).then(()=>{
+          saveSetting('sonora-playlists',JSON.stringify(playlists));
+          return true;
+        }).catch(()=>{
+          if(!privateLeaving&&privateCollectionState){
+            playlists=privateCollectionState.playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.map(id=>'r2-'+id)}));
+            saveSetting('sonora-playlists',JSON.stringify(playlists));renderTracks();
+          }
+          return false;
+        });
+        privatePlaylistSave=task;
+        return task;
+      }
 
-      function addToPlaylist(playlist, track) {
+      async function addToPlaylist(playlist, track) {
         if (!playlist.ids.includes(track.id)) playlist.ids.push(track.id);
-        savePlaylists(); showToast(`Añadida a «${playlist.name}».`); renderTracks();
+        if(!await savePlaylists())return; showToast(`Añadida a «${playlist.name}».`); renderTracks();
       }
 
       function renderPlaylistSelect() {
@@ -5828,7 +5844,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             const id=selected.track.id,existing=p.ids.includes(id);
             if(cmd.action==='remove'){if(!existing)return 'Esa canción no está en '+p.name+'.';p.ids=p.ids.filter(x=>x!==id);}
             else {if(existing)return 'Esa canción ya está en '+p.name+'.';p.ids.push(id);}
-            savePlaylists();renderTracks();return (cmd.action==='remove'?'Quité ':'Añadí ')+labelOf(selected.track)+(cmd.action==='remove'?' de ':' a ')+p.name+'.';
+            if(!await savePlaylists())return 'No pude confirmar el cambio de lista.';renderTracks();return (cmd.action==='remove'?'Quité ':'Añadí ')+labelOf(selected.track)+(cmd.action==='remove'?' de ':' a ')+p.name+'.';
           }
           case 'group-smart': {
             const q=normalizeVoiceText(cmd.value.replace(/^(?:artista|album|genero)\s+/, ''));
@@ -5921,7 +5937,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           if(cmd.operation==='playlist'){
             const name=cmd.name.trim();
             if(playlists.some(p=>normalizeVoiceText(p.name)===normalizeVoiceText(name)))return 'Ya existe una lista llamada «'+name+'». No la sobrescribí.';
-            playlists.push({id:crypto.randomUUID?.()||String(Date.now()),name,ids:rows.map(r=>r.track.id)});savePlaylists();renderPlaylistSelect();
+            playlists.push({id:crypto.randomUUID?.()||String(Date.now()),name,ids:rows.map(r=>r.track.id)});if(!await savePlaylists())return 'No pude confirmar el guardado de la lista.';renderPlaylistSelect();
             return 'Creé «'+name+'» con '+rows.length+' canciones seleccionadas según tu memoria musical.'+note;
           }
           const first=rows[0],started=await playTrack(first.index);
@@ -5971,12 +5987,12 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             if(q.operation==='playlist_create'){
               if(matches.length)return 'Ya existe una lista llamada «'+name+'». No la sobrescribí.';
               playlists.push({id:crypto.randomUUID?.()||String(Date.now()),name,ids});
-              savePlaylists();renderPlaylistSelect();
+              if(!await savePlaylists())return 'No pude confirmar el guardado de la lista.';renderPlaylistSelect();
               return 'Creé «'+name+'» con '+ids.length+' canciones.'+durationNote;
             }
             if(matches.length!==1)return matches.length?'Hay varias listas con ese nombre. No cambié ninguna.':'No encontré la lista «'+name+'». No cambié ninguna.';
             const fresh=ids.filter(id=>!matches[0].ids.includes(id));
-            matches[0].ids.push(...fresh);savePlaylists();renderTracks();
+            matches[0].ids.push(...fresh);if(!await savePlaylists())return 'No pude confirmar el cambio de lista.';renderTracks();
             return 'Añadí '+fresh.length+' canciones a «'+matches[0].name+'»; '+(ids.length-fresh.length)+' ya estaban.'+durationNote;
           }
           const first=rows[0],started=(activeIndex===first.index&&!audio.paused)||await playTrack(first.index);
@@ -6101,7 +6117,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
         if(cmd.type==='volume-step')cmd={type:'volume-set',value:Math.max(0,Math.min(MAX_VOLUME,playerVolume+cmd.value))};
         if(cmd.type==='volume-set')cmd={...cmd,value:Math.max(0,Math.min(MAX_VOLUME,cmd.value))};
-        return runExtendedCommand(cmd)||runCommand(cmd);
+        const before=typeof privateMode!=='undefined'&&privateMode?privatePlaylistSave:null;
+        const response=runExtendedCommand(cmd)||runCommand(cmd);
+        if(typeof privateMode!=='undefined'&&privateMode&&privatePlaylistSave!==before&&!await privatePlaylistSave)return 'No pude confirmar el guardado de la lista.';
+        return response;
       }
 
       // Comandos ampliados: no dependen de Gemini y sirven por escrito o por voz.
@@ -6725,17 +6744,17 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if (document.visibilityState !== 'hidden') resumeWoodstockFromTab();
       });
       document.querySelector('#playlist-select').addEventListener('change', event => { currentPlaylist = event.target.value; renderTracks(); });
-      document.querySelector('#new-playlist').addEventListener('click', () => {
+      document.querySelector('#new-playlist').addEventListener('click', async () => {
         const name = (window.prompt('Nombre de la nueva playlist') || '').trim();
         if (!name) return;
         const created = { id: crypto.randomUUID?.() || String(Date.now()), name, ids: [] };
-        playlists.push(created); savePlaylists(); currentPlaylist = created.id; renderTracks();
+        playlists.push(created); if(!await savePlaylists())return; currentPlaylist = created.id; renderTracks();
         showToast('Playlist creada. Añade canciones con ⋯ desde “Toda la biblioteca”.');
       });
-      document.querySelector('#rename-playlist').addEventListener('click', () => {
+      document.querySelector('#rename-playlist').addEventListener('click', async () => {
         const target = playlists.find(item => item.id === currentPlaylist);
         const name = target && (window.prompt('Nuevo nombre', target.name) || '').trim();
-        if (name) { target.name = name; savePlaylists(); renderTracks(); }
+        if (name) { target.name = name; if(await savePlaylists())renderTracks(); }
       });
       document.querySelector('#play-playlist').addEventListener('click', () => {
         const first = visibleTracks()[0];
@@ -6747,10 +6766,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         shuffleOn = true; saveSetting('sonora-shuffle', 'true'); shufflePlayed = new Set();
         playTrack(items[Math.floor(Math.random() * items.length)].index);
       });
-      document.querySelector('#delete-playlist').addEventListener('click', () => {
+      document.querySelector('#delete-playlist').addEventListener('click', async () => {
         const target = playlists.find(item => item.id === currentPlaylist);
         if (!target || !window.confirm(`¿Eliminar la playlist «${target.name}»? Las canciones no se borran.`)) return;
-        playlists = playlists.filter(item => item !== target); currentPlaylist = ''; savePlaylists(); renderTracks();
+        playlists = playlists.filter(item => item !== target); currentPlaylist = ''; if(await savePlaylists())renderTracks();
       });
       filterInput.addEventListener('input', renderTracks);
       document.querySelector('#set-crossfade').addEventListener('input', event => {
@@ -7636,7 +7655,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       autoIdentify.addEventListener('change',()=>{if(autoIdentify.checked)reviewPendingMusic();});
       if(!privateMode&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
       if(privateMode){
-        const banner=document.createElement('div');banner.style.cssText='padding:12px;margin:12px;border:1px solid #aaa;border-radius:12px;background:#eee5f5;color:#443653;font:14px system-ui';const text=document.createElement('p');text.textContent='Vista privada de prueba · '+privateProfile.displayName+'. Música compartida; tus favoritas, listas y ajustes se cargan de tu perfil. Las favoritas y nuevas reproducciones se guardan en tu cuenta. Los cambios de listas, gustos y ajustes todavía duran solo esta sesión; edítalos permanentemente desde tu cuenta.';const back=document.createElement('button');back.textContent='Volver a mi cuenta';back.onclick=async()=>{back.disabled=true;await privateWrites;location.replace('/woodstock-account-preview.html');};banner.append(text,back);document.body.prepend(banner);
+        const banner=document.createElement('div');banner.style.cssText='padding:12px;margin:12px;border:1px solid #aaa;border-radius:12px;background:#eee5f5;color:#443653;font:14px system-ui';const text=document.createElement('p');text.textContent='Vista privada de prueba · '+privateProfile.displayName+'. Música compartida; tus favoritas, listas y ajustes se cargan de tu perfil. Las favoritas, listas y nuevas reproducciones se guardan en tu cuenta. Los cambios de gustos y otros ajustes todavía duran solo esta sesión; edítalos permanentemente desde tu cuenta.';const back=document.createElement('button');back.textContent='Volver a mi cuenta';back.onclick=async()=>{back.disabled=true;await privateWrites;location.replace('/woodstock-account-preview.html');};banner.append(text,back);document.body.prepend(banner);
         for(const id of ['cloud-library','cloud-access-prompt','file-picker','folder-picker','connect-enabled','memory-sync-now','memory-clear-cloud','cloud-auto-upload','cloud-auto-offline','set-remember-key','cloud-connect','cloud-upload','cloud-download']){const el=document.getElementById(id);if(el){el.hidden=true;el.disabled=true;}}
         const leave=()=>{if(privateLeaving)return;privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
         const check=async()=>{try{const me=await accountRequest('me');if(me.profile?.slot!==privateSlot)leave();}catch{leave();}};
