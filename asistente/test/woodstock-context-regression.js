@@ -160,4 +160,53 @@ for(const phrase of ['No vuelvas a ponerla','Sí pero no la pongas','Sí dale po
  check(()=>assert.equal(intent(phrase,norm,num),null,phrase));
  check(()=>assert.equal(accept(phrase,offer,norm,now),null,phrase));
 }
+
+// 7.3.7: compositional contextual language, verified identity and adversarial boundaries.
+const before737=count;
+const commands737=[
+ ['ponla','play'],['reprodúcela','play'],['vuelve a ponerla','play'],['pon esa misma canción','play'],['repite ese mismo tema','play'],['escucha la misma pista','play'],['reproduce esa que acabas de mencionar','play'],['ponlo','play'],['repítelo nuevamente','play'],['regresa a reproducir esa canción','play'],
+ ['guárdala','favorite'],['marca esa misma canción como favorita','favorite'],['ponlo como favorito','favorite'],['guárdalo en mis favoritos','favorite'],
+ ['ponla al final de la cola','queue'],['añade ese mismo tema a mi cola','queue'],['incluye esa canción en mi cola de reproducción','queue'],['encólalo','queue'],
+ ['quítala de mis favoritas','unfavorite'],['retira ese mismo tema de mis favoritos','unfavorite']
+];
+for(const [command,operation] of commands737)for(const prefix of ['','Sí, ','Claro, ','Dale, ','Ya pues, ','De una, ','Sí, por supuesto, ','Listo, '])for(const suffix of ['',' por favor',' gracias']){
+ const phrase=prefix+command+suffix;
+ check(()=>assert.deepEqual(intent(phrase,norm,num),{kind:'track',operation},phrase));
+ check(()=>assert.deepEqual(run(phrase,offer),{type:'context-track',id:'b',operation},phrase));
+ check(()=>assert.equal(run(phrase,offer,state,now+600001).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,offer,{...state,trackIds:['a','c']}).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,offer,{...state,trackIds:['a','b','b']}).type,'context-invalid',phrase));
+}
+for(const [command] of commands737)for(const prefix of ['No ','Nunca ','No quiero que ','Cómo ','Imagina que ','Sí, pero no '])for(const suffix of ['',' por favor',' y borra todo']){
+ const phrase=prefix+command+suffix;
+ check(()=>assert.equal(intent(phrase,norm,num),null,phrase));
+ check(()=>assert.equal(accept(phrase,offer,norm,now),null,phrase));
+}
+for(const [command] of commands737)for(const suffix of [' y borra todo',' pero no la pongas',' después baja el volumen',' en mi otra cuenta']){
+ check(()=>assert.equal(intent(command+suffix,norm,num),null,command+suffix));
+}
+const list737={kind:'list',items:[{id:'b',position:1},{id:'a',position:2},{id:'c',position:3}],reference:'query',at:now};
+for(const verb of ['pon','reproduce','repite','escucha','elige','coloca'])for(const marker of ['la número','la opción','número','opción','la canción número','la pista número','el tema número'])for(const [word,position] of [['1',1],['dos',2],['3',3],['cuatro',4],['veinte',20],['0',0],['101',101]]){
+ const phrase=verb+' '+marker+' '+word,p=ordinal(phrase,norm),id=list737.items.find(row=>row.position===position)?.id;
+ check(()=>assert.equal(p?.position??null,position>=1&&position<=100?position:null,phrase));
+ check(()=>assert.equal(resolve(p,list737,state,now).id||resolve(p,list737,state,now).type,id||'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,list737,state,now+600001).type,'context-invalid',phrase));
+ if(id){
+  check(()=>assert.equal(resolve(p,list737,{...state,trackIds:state.trackIds.filter(t=>t!==id)},now).type,'context-invalid',phrase));
+  check(()=>assert.equal(resolve(p,{...list737,items:[...list737.items,{id:'a',position}]},state,now).type,'context-invalid',phrase));
+  check(()=>assert.equal(resolve(p,list737,{...state,trackIds:[...state.trackIds,id]},now).type,'context-invalid',phrase));
+ }
+}
+for(const phrase of ['No pongas la opción dos','Elige la número 2 y borra todo','Pon la opción 2 de la película','¿Cómo elijo la opción 2?','Reproduce la canción número 2 y baja el volumen'])check(()=>assert.equal(ordinal(phrase,norm),null,phrase));
+for(const noun of ['canción','tema','pista'])for(const verb of ['escuchamos','escuché','oímos','reprodujimos','sonó','estaba sonando','estaba puesta','estaba reproduciéndose','se estaba reproduciendo'])for(const when of ['anteriormente','previamente','justo antes','antes de la actual','hace un momento','hace un rato','hace poquito'])for(const lead of ['Qué ','Dime qué ','Recuérdame qué ','Me puedes recordar qué ','Recuerdas qué ']){
+ const phrase=lead+noun+' '+verb+' '+when;
+ check(()=>assert.equal(question(phrase,norm),'previous',phrase));
+}
+for(const phrase of ['¿Qué fue lo último que escuchamos?','¿Qué canción estaba puesta antes?','¿Qué canción estaba reproduciéndose antes?','¿Recuerdas qué tema escuchamos antes?','¿Me puedes recordar qué canción escuché hace un rato?'])check(()=>assert.equal(question(phrase,norm),'previous',phrase));
+for(const lead of ['Qué canción escuchamos hace un rato','Qué canción estaba puesta antes','Qué canción estaba reproduciéndose antes','Qué fue lo último que escuchamos'])for(const tail of [' en la película',' y ponla',' en mi otra cuenta',' de viajar'])check(()=>assert.equal(question(lead+tail,norm),null,lead+tail));
+for(const phrase of ['Ya','Ya pues','Listo','Perfecto','De una','Sí pero no','Sí si está disponible y borra todo']){
+ check(()=>assert.equal(intent(phrase,norm,num),null,phrase));
+ check(()=>assert.equal(accept(phrase,offer,norm,now),null,phrase));
+}
+console.log('Additional 7.3.7 compositional checks: '+(count-before737));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
