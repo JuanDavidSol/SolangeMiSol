@@ -54,6 +54,20 @@ function validLegacyHistory(value){
   if(!value||typeof value!=='object'||!value.tracks||typeof value.tracks!=='object'||Array.isArray(value.tracks)||!Array.isArray(value.recent)||Object.keys(value.tracks).length>350||value.recent.length>60)return false;
   return Object.entries(value.tracks).every(([key,r])=>validKey(key)&&r&&validText(r.title)&&validText(r.artist)&&validText(r.genre)&&[r.plays,r.finished,r.skipped,r.last].every(count))&&value.recent.every(r=>r&&validKey(r.key)&&validText(r.title)&&validText(r.artist)&&validText(r.genre)&&count(r.at));
 }
+function cleanPlayback(v){
+  if(!v||typeof v!=='object'||Array.isArray(v))return null;
+  const out={};const bool=['sonora-shuffle','sonora-skipsilence','sonora-accent','sonora-replies','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation'];
+  const ranges={'sonora-volume':[0,1],'sonora-rate':[.5,2],'sonora-crossfade':[0,15],'sonora-voice-rate':[.5,2],'sonora-last-volume':[0,1]};
+  for(const [k,x] of Object.entries(v)){
+    if(k==='queue'){if(!Array.isArray(x)||x.length>500||x.some(id=>!trackIdOk(id)))return null;out[k]=x.slice();}
+    else if(k==='resume'){if(x===null){out[k]=null;continue;}if(!x||!trackIdOk(x.id)||!Number.isFinite(x.position)||x.position<0||x.position>3600)return null;out[k]={id:x.id,position:x.position};}
+    else if(bool.includes(k)&&['true','false'].includes(x))out[k]=x;
+    else if(Object.hasOwn(ranges,k)&&typeof x==='string'&&x.trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=ranges[k][0]&&Number(x)<=ranges[k][1])out[k]=x;
+    else if(k==='sonora-repeat'&&['off','all','one'].includes(x))out[k]=x;
+    else if(k==='sonora-eq'&&typeof x==='string'){let a;try{a=JSON.parse(x)}catch{return null}if(!Array.isArray(a)||a.length!==5||a.some(n=>!Number.isFinite(n)||Math.abs(n)>15))return null;out[k]=JSON.stringify(a);}
+    else return null;
+  }return out;
+}
 function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,library=null){
   const base=env.WOODSTOCK_ACCOUNT_URL||env.WOODSTOCK_MEMORY_URL||'',key=env.WOODSTOCK_ACCOUNT_PUBLIC_KEY||'';
   const directoryKey=env.WOODSTOCK_MEMORY_STORE_KEY||'';
@@ -220,6 +234,23 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         const rows=await request('/rest/v1/woodstock_accounts?user_id=eq.'+row.user_id,'PATCH',{display_name:name,avatar_jpeg:avatar},s.token,'return=representation');
         if(!Array.isArray(rows)||rows.length!==1)throw fail(403,'No se pudo actualizar el perfil.');
         return respond(res,200,{profile:profile(rows[0])});
+      }
+      if(action==='playback'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.playback';
+        const rows=await request(query+'&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Ajustes no disponibles.');
+        const old=rows[0]?.payload;
+        if(rows.length&&(!old||!listIdOk(old.revision)||!cleanPlayback(old.values)))throw fail(409,'Ajustes existentes no válidos; se conservan.');
+        const state=old||{revision:null,values:{}};
+        if(req.method==='GET')return respond(res,200,{playback:state});
+        const b=await body(req,48000),patch=cleanPlayback(b.patch);
+        if(!patch||!Object.keys(patch).length)throw fail(400,'Ajustes no válidos.');
+        if(b.revision!==state.revision)throw fail(409,'Los ajustes cambiaron en otro dispositivo.');
+        const prior=state.revision;state.revision=crypto.randomUUID();state.values={...state.values,...patch};
+        const record={payload:state,updated_at:new Date(clock()).toISOString()};
+        const saved=prior===null?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'playback'},s.token,'return=representation'):await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'Los ajustes cambiaron en otro dispositivo.');
+        return respond(res,200,{playback:state});
       }
       if(action==='preferences'&&['GET','POST'].includes(req.method)){
         const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.preferences';
