@@ -467,9 +467,11 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('incorrecta'));
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
  await page.waitForURL('**/woodstock-private.html?slot=*');
+ await page.goto(origin+'/woodstock-account-preview.html',{waitUntil:'domcontentloaded'});
+ await page.waitForURL('**/woodstock-private.html?slot=1');
  await page.locator('#private-profile-menu > summary').click();
  await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
- await page.waitForURL('**/woodstock-account-preview.html');
+ await page.waitForURL('**/woodstock-account-preview.html?view=profile');
  await page.locator('#open-conversation').click();
  await page.waitForFunction(()=>document.querySelector('#conversation-status').textContent.includes('disponible'));
  assert.equal(await page.locator('#conversation-add').isDisabled(),true);
@@ -553,7 +555,7 @@ const server=http.createServer((req,res)=>{
  await page.waitForURL('**/woodstock-private.html?slot=*');
  await page.locator('#private-profile-menu > summary').click();
  await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
- await page.waitForURL('**/woodstock-account-preview.html');
+ await page.waitForURL('**/woodstock-account-preview.html?view=profile');
  await page.locator('#open-conversation').click();
  await page.waitForFunction(()=>document.querySelector('#conversation-status').textContent.includes('disponible'));
  assert.equal(await page.locator('#conversation-enabled').isChecked(),false);
@@ -646,7 +648,7 @@ const server=http.createServer((req,res)=>{
  assert.equal(histories[1].events.length,0);
  await page.locator('#private-profile-menu > summary').click();
  await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
- await page.waitForURL('**/woodstock-account-preview.html');
+ await page.waitForURL('**/woodstock-account-preview.html?view=profile');
  await page.goto(origin+'/woodstock-private.html?slot=2',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
  assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),1);
@@ -661,7 +663,7 @@ const server=http.createServer((req,res)=>{
  assert.deepEqual(tastes[2].terms,[]);
  assert.deepEqual(tastes[1].terms,['Shared B']);
  await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
- await page.waitForURL('**/woodstock-account-preview.html');
+ await page.waitForURL('**/woodstock-account-preview.html?view=profile');
  assert.equal(errors.length,0,errors.join('\n'));
  // A fresh device context can save shared audio, then reopen a private URL with no network.
  // Real private player auto-download, no manual click, followed by no duplicate download.
