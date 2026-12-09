@@ -118,7 +118,13 @@ async function testAccounts(){
  assert.equal((await changeTaste(a.cookie,1,null,{type:'add',term:'Rock'})).status,409);
  assert.equal((await changeTaste(b.cookie,2,null,{type:'add',term:'  '})).status,400);
  assert.equal((await call('preferences','GET',undefined,b.cookie,1)).status,409);
- assert.deepEqual((await changeTaste(a.cookie,1,t.revision,{type:'remove',term:'jazz'})).output.preferences.terms,[]);
+ const changedTaste=await changeTaste(a.cookie,1,t.revision,{type:'replace',term:'Jazz',next:'Me gusta el rock'});
+ assert.equal(changedTaste.status,200);
+ assert.deepEqual(changedTaste.output.preferences.terms,['Me gusta el rock']);
+ assert.equal((await changeTaste(a.cookie,1,t.revision,{type:'replace',term:'Jazz',next:'Pop'})).status,409);
+ assert.equal((await changeTaste(a.cookie,1,changedTaste.output.preferences.revision,{type:'replace',term:'Me gusta el rock',next:'x'.repeat(81)})).status,400);
+ assert.deepEqual((await taste(b.cookie,2)).terms,[]);
+ assert.deepEqual((await changeTaste(a.cookie,1,changedTaste.output.preferences.revision,{type:'remove',term:'me gusta el rock'})).output.preferences.terms,[]);
  assert.equal((await call('memory?kind=preferences','DELETE',{},a.cookie,1)).status,404);
  assert.equal((await call('library/tracks')).status,401);
  assert.equal((await call('library/tracks','GET',undefined,a.cookie,2)).status,409);
