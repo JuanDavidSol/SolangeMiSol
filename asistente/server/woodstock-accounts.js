@@ -56,7 +56,7 @@ function validLegacyHistory(value){
 }
 function cleanPlayback(v){
   if(!v||typeof v!=='object'||Array.isArray(v))return null;
-  const out={};const bool=['sonora-ai-enabled','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-skipsilence','sonora-accent','sonora-replies','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation'];
+  const out={};const bool=['sonora-ai-enabled','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-skipsilence','sonora-accent','sonora-replies','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-duck','woodstock-mic-isolation'];
   const ranges={'sonora-volume':[0,1],'sonora-rate':[.5,2],'sonora-crossfade':[0,15],'sonora-voice-rate':[.5,2],'sonora-last-volume':[0,1]};
   for(const [k,x] of Object.entries(v)){
     if(k==='queue'){if(!Array.isArray(x)||x.length>500||x.some(id=>!trackIdOk(id)))return null;out[k]=x.slice();}
@@ -66,6 +66,8 @@ function cleanPlayback(v){
       const times=x.times;if(times!==null&&(!Array.isArray(times)||!times.length||times.length>180||!times.every((v,i)=>Number.isFinite(v)&&v>=0&&v<=3600&&(i===0||v>=times[i-1]))))return null;
       out[k]={signature:x.signature,delay:Math.round(x.delay*10)/10,times:times===null?null:times.slice()};
     }
+    else if(k==='woodstock-mic-language'&&['es-PE','es-MX','es-ES','es-US','en-US'].includes(x))out[k]=x;
+    else if(k==='woodstock-mic-review'&&['smart','always'].includes(x))out[k]=x;
     else if(bool.includes(k)&&['true','false'].includes(x))out[k]=x;
     else if(Object.hasOwn(ranges,k)&&typeof x==='string'&&x.trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=ranges[k][0]&&Number(x)<=ranges[k][1])out[k]=x;
     else if(k==='sonora-ai-model'&&typeof x==='string'&&/^gemini-[A-Za-z0-9._-]{1,93}$/.test(x))out[k]=x;

@@ -988,7 +988,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       const privateSettings=new Map(),privateRecords=[];let privateCachedMetadata=new Map();
       const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
-      const privatePlaybackKeys=new Set(['sonora-ai-enabled','sonora-ai-model','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-duck','woodstock-mic-isolation']);
+      const privatePlaybackKeys=new Set(['sonora-ai-enabled','sonora-ai-model','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-language','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation']);
       let privatePlaybackState=null,privatePlaybackReady=false,privatePlaybackDirty=new Map(),privatePlaybackTimer=null,privatePlaybackTask=null,privatePlaybackResume=null,privatePlaybackQueueKey='',privatePlaybackStatus=null,privatePlaybackButton=null,privatePlaybackError=false;
       function privatePlaybackAllowed(){return privateMode&&!offlineLocal&&!privateLeaving&&navigator.onLine!==false;}
       async function accountRequest(action,slot=privateSlot,body){
@@ -6997,7 +6997,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const conflict=others.some(a=>close(a)&&a.semantic!==top.semantic&&(a.semantic||top.semantic));
         const lexicalUncertainty=others.some(a=>close(a)&&a.key!==top.key&&(!top.semantic&&!a.semantic));
         const agreement=!!top.semantic&&others.some(a=>a.semantic===top.semantic&&a.confidence!==null&&a.confidence>=.62);
-        const needsReview=mode==='always'||top.confidence!==null&&top.confidence<.62&&!agreement||conflict||lexicalUncertainty&&top.confidence!==null&&top.confidence<.8;
+        const needsReview=mode==='always'||top.confidence!==null&&top.confidence<.62&&!agreement||conflict||lexicalUncertainty&&(top.confidence===null||top.confidence<.8);
         return {action:needsReview?'review':'send',text:top.text,candidates,reason:mode==='always'?'Revisión activada.':conflict?'Detecté interpretaciones distintas.':needsReview?'No estoy seguro de haber escuchado bien.':''};
       }
       function classifyVoiceTranscript(message){

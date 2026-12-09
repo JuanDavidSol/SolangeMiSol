@@ -46,4 +46,18 @@ check(()=>assert(session.phrases.every(p=>p.boost<=2)));
 check(()=>assert.equal(hints({},Phrase),false));
 check(()=>assert.equal(hints({phrases:[]},undefined),false));
 check(()=>assert.equal(hints({phrases:[]},class{constructor(){throw Error('unsupported')}}),false));
+
+check(()=>assert.equal(decide([a('pon Mockingbird',0),a('pon otra canción',0)],norm,classify).action,'review'));
+check(()=>assert.equal(decide([a('pon Mockingbird',undefined),a('pon otra canción',undefined)],norm,classify).action,'review'));
+check(()=>assert.equal(decide([a('hola',0)],norm,classify).action,'send'));
+const accounts=fs.readFileSync(path.join(__dirname,'../server/woodstock-accounts.js'),'utf8');
+const cleanPlayback=new Function(accounts.slice(accounts.indexOf('function cleanPlayback('),accounts.indexOf('function validGeminiKey('))+';return cleanPlayback;')();
+const playbackKeys=new Function(html.match(/const privatePlaybackKeys=new Set\(\[[^\n]+\]\);/)[0]+';return privatePlaybackKeys;')();
+for(const key of ['woodstock-mic-language','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation'])check(()=>assert.equal(playbackKeys.has(key),true));
+for(const locale of ['es-PE','es-MX','es-ES','es-US','en-US'])check(()=>assert.equal(cleanPlayback({'woodstock-mic-language':locale})['woodstock-mic-language'],locale));
+for(const mode of ['smart','always'])check(()=>assert.equal(cleanPlayback({'woodstock-mic-review':mode})['woodstock-mic-review'],mode));
+for(const invalid of ['true','false','invalid',true,null])check(()=>assert.equal(cleanPlayback({'woodstock-mic-review':invalid}),null));
+for(const invalid of ['xx-XX','es',true,null])check(()=>assert.equal(cleanPlayback({'woodstock-mic-language':invalid}),null));
+check(()=>assert.deepEqual(cleanPlayback({'woodstock-mic-language':'es-PE','woodstock-mic-review':'always','woodstock-mic-duck':'true','woodstock-mic-isolation':'false'}),{'woodstock-mic-language':'es-PE','woodstock-mic-review':'always','woodstock-mic-duck':'true','woodstock-mic-isolation':'false'}));
+
 console.log('Voice transcription: '+n+' checks passed; confidence, alternatives, contradictory commands and review mode');
