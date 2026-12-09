@@ -1549,6 +1549,13 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         if(/^(?:olvida|borra|elimina) (?:mis gustos musicales|mis preferencias musicales|mi memoria musical)$/.test(t))return {type:'memory-clear-help'};
         return null;
       }
+      // Explicit private memory requests use the account-backed local controller.
+      // Do not send the request or its private response as a later Gemini chat turn.
+      function privateMusicMemoryIntent(message,isPrivate,parse){
+        if(!isPrivate)return null;
+        const cmd=parse(message);
+        return cmd&&['memory-summary','memory-top','memory-recent','memory-remember','memory-clear-help','memory-last','memory-play'].includes(cmd.type)?cmd:null;
+      }
       async function savePrivateTaste(operation){
         if(!privatePreferencesState)return false;
         try{
@@ -3929,6 +3936,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           const intelligenceCommand=audioSequence||(!/;|\by luego\b|\bdespu[eé]s\b/i.test(message)?preciseFadeIntent(message,normalizeControlIntent,voiceNumbers)||intelligenceIntent(message,normalizeControlIntent,voiceNumbers):null);
           const protectedAudio=cognitiveScopeForRequest(message,normalizeControlIntent).length>0&&/\b(?:sin cambiar|sin modificar|sin tocar|no actives|no desactives|no cambies|no subas|no bajes)\b/.test(normalizeControlIntent(message));
           const privateConversation=parsePrivateConversation(message);
+          const privateMemory=privateMusicMemoryIntent(message,privateMode,parseMusicMemoryCommand);
           if(privateConversation){woodstockContext.route('private-conversation');reply=await executePrivateConversation(privateConversation);}
           else if(pending&&confirmation==='yes'&&!confirmed){
             woodstockContext.route('confirmation-expired');woodstockContext.resolved('rejected');
@@ -4007,6 +4015,9 @@ if(document.documentElement.classList.contains('woodstock-booting')){
             reply=await executeVoiceCommand(favoriteIntent);
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:String(reply||'')}]});
             if(generalTurns.length>16)generalTurns.splice(0,generalTurns.length-16);
+          } else if(privateMemory){
+            woodstockContext.route('private-musical-memory');
+            reply=await executeVoiceCommand(privateMemory);
           } else if(aiSettings().enabled){
             woodstockContext.route('gemini');
             try {
@@ -6309,7 +6320,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
         const track=tracks[activeIndex];
         if(woodstockContext.recording&&track&&!sequenceStepBlocked(reply,normalizeVoiceText)){
-          const play=['play','play-query','next','previous','choice','artist-playback'].includes(cmd.type)||cmd.type==='selection-action'&&cmd.operation==='play'||cmd.type==='collection-action'&&['play_one','play_set'].includes(cmd.query?.operation)||cmd.type==='personal-recommendation'&&cmd.operation==='play';
+          const play=['play','play-query','next','previous','choice','artist-playback','memory-last','memory-play-rank'].includes(cmd.type)||cmd.type==='selection-action'&&cmd.operation==='play'||cmd.type==='collection-action'&&['play_one','play_set'].includes(cmd.query?.operation)||cmd.type==='personal-recommendation'&&cmd.operation==='play';
           if(play&&!audio.paused&&/^Reproduciendo\b/.test(String(reply))&&(!['next','previous'].includes(cmd.type)||track.id!==before))conversationMark({kind:'track',trackId:track.id});
           else if(cmd.type==='now'&&track.id===before)conversationMark({kind:'track',trackId:track.id});
         }

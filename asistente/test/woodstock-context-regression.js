@@ -358,4 +358,20 @@ for(const invalid of [null,{}, {...auditPending,expires:Infinity},{...auditPendi
 console.log('Additional 7.4.0 audit checks: '+(count-beforeAudit740));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
 
+
+const privateMemoryIntent=new Function(slice('function privateMusicMemoryIntent(','async function savePrivateTaste(')+';return privateMusicMemoryIntent;')();
+const parseMemory=new Function('tracks','normalizeVoiceText','memoryClean',slice('function cleanVoiceCommand(','function semanticMusicIntent(')+slice('function parseMemoryRank(','function musicMemorySummary(')+slice('function parseMusicMemoryCommand(','// Explicit private memory requests')+';return parseMusicMemoryCommand;')([],norm,s=>String(s).trim());
+const startPrivateMemory=count;
+for(const [phrase,type] of [['Qué recuerdas de mis gustos musicales','memory-summary'],['Qué canciones escucho más','memory-top'],['Recuerda que me gusta escuchar jazz','memory-remember'],['Olvida mi memoria musical','memory-clear-help'],['Pon la última canción que escuché','memory-last'],['Pon algo que me guste','memory-play']]){
+ check(()=>assert.equal(privateMemoryIntent(phrase,true,parseMemory)?.type,type,phrase));
+ check(()=>assert.equal(privateMemoryIntent(phrase,false,parseMemory),null,phrase));
+}
+for(const phrase of ['No recuerdes que me gusta escuchar jazz','Qué es el jazz','Pon una canción de jazz','Recuerda que me gusta escuchar jazz y mi correo es a@b.com','Pon la primera canción más escuchada','Hola Woodstock'])check(()=>assert.equal(privateMemoryIntent(phrase,true,parseMemory),null,phrase));
+const dispatchMemoryBranch=html.slice(html.indexOf('} else if(privateMemory){'),html.indexOf("woodstockContext.route('gemini');",html.indexOf('} else if(privateMemory){')));
+check(()=>assert(dispatchMemoryBranch.includes('await executeVoiceCommand(privateMemory)')));
+check(()=>assert(!dispatchMemoryBranch.includes('generalTurns.push')));
+check(()=>assert(dispatchMemoryBranch.includes('} else if(aiSettings().enabled)')));
+for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(script[1].trim())new Function(script[1]);
+console.log('Private musical memory routing: '+(count-startPrivateMemory)+' checks passed');
+
 require('./woodstock-account-regression')().catch(e=>{console.error(e);process.exitCode=1;});
