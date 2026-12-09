@@ -26,9 +26,10 @@ async function testAccounts(){
     if(o.method==='PATCH')Object.assign(profiles[i],b);return response([profiles[i]]);
   }
   if(p.pathname==='/rest/v1/woodstock_private_memory'){
-    if(o.method==='POST'){assert.equal(b.user_id,ids[i]);rows=rows.filter(r=>r.user_id!==b.user_id||r.kind!==b.kind);rows.push(b);return response([b]);}
+    if(o.method==='POST'){assert.equal(b.user_id,ids[i]);const exists=rows.some(r=>r.user_id===b.user_id&&r.kind===b.kind);if(exists&&!p.searchParams.has('on_conflict'))return response(null,409);rows=rows.filter(r=>r.user_id!==b.user_id||r.kind!==b.kind);rows.push(b);return response([b]);}
     assert.equal(p.searchParams.get('user_id'),'eq.'+ids[i]);
     const kind=p.searchParams.get('kind').slice(3);
+    if(o.method==='PATCH'){const row=rows.find(r=>r.user_id===ids[i]&&r.kind===kind&&r.payload.revision===p.searchParams.get('payload->>revision')?.slice(3));if(!row)return response([]);Object.assign(row,b);return response([row]);}
     if(o.method==='DELETE'){rows=rows.filter(r=>r.user_id!==ids[i]||r.kind!==kind);return response(null,204);}
     return response(rows.filter(r=>r.user_id===ids[i]&&r.kind===kind));
   }
@@ -57,6 +58,33 @@ async function testAccounts(){
  assert(!JSON.stringify(a.output).includes('mock-token'));assert.equal(a.output.profile.slot,1);
  const b=await call('login','POST',{slot:2,password:passwords[1]});assert.equal(b.status,200);
  assert.notEqual(a.cookie,b.cookie);
+ assert.equal((await call('collection')).status,401);
+ assert.equal((await call('collection','GET',undefined,a.cookie,2)).status,409);
+ const getCollection=async(cookie,slot)=>(await call('collection','GET',undefined,cookie,slot)).output.collection;
+ const change=async(cookie,slot,revision,operation)=>call('collection','POST',{revision,operation},cookie,slot);
+ let ca=await getCollection(a.cookie,1),cb=await getCollection(b.cookie,2);
+ assert.deepEqual(ca,{revision:null,favorites:[],playlists:[]});
+ assert.deepEqual(cb,ca);
+ const first=await change(a.cookie,1,null,{type:'favorite',trackId,value:true});
+ assert.equal(first.status,200);ca=first.output.collection;assert.deepEqual(ca.favorites,[trackId]);
+ assert.equal((await change(a.cookie,1,null,{type:'create',name:'Stale'})).status,409);
+ assert.deepEqual(await getCollection(b.cookie,2),cb);
+ assert.equal((await change(b.cookie,2,null,{type:'favorite',trackId:'not-a-track',value:true})).status,400);
+ ca=(await change(a.cookie,1,ca.revision,{type:'create',name:'David list'})).output.collection;
+ const listId=ca.playlists[0].id;
+ ca=(await change(a.cookie,1,ca.revision,{type:'add',listId,trackId})).output.collection;
+ assert.deepEqual(ca.playlists[0].ids,[trackId]);
+ assert.equal((await change(b.cookie,2,null,{type:'delete',listId})).status,400);
+ cb=(await change(b.cookie,2,null,{type:'create',name:'Solange list'})).output.collection;
+ assert.notEqual(cb.playlists[0].id,listId);
+ ca=(await change(a.cookie,1,ca.revision,{type:'rename',listId,name:'Renamed'})).output.collection;
+ assert.equal(ca.playlists[0].name,'Renamed');
+ ca=(await change(a.cookie,1,ca.revision,{type:'remove',listId,trackId})).output.collection;
+ assert.equal(ca.playlists[0].ids.length,0);
+ ca=(await change(a.cookie,1,ca.revision,{type:'delete',listId})).output.collection;
+ assert.equal(ca.playlists.length,0);assert.deepEqual(ca.favorites,[trackId]);
+ assert.equal((await getCollection(b.cookie,2)).playlists[0].name,'Solange list');
+ assert.equal((await call('memory?kind=personal_playlists','DELETE',{},a.cookie,1)).status,400);
  assert.equal((await call('library/tracks')).status,401);
  assert.equal((await call('library/tracks','GET',undefined,a.cookie,2)).status,409);
  assert.equal((await call('library/tracks','GET',undefined,a.cookie,1)).output[0].id,trackId);
