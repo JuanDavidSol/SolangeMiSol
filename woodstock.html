@@ -7797,21 +7797,21 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const openOffline=document.createElement('button');openOffline.type='button';openOffline.textContent='Abrir modo sin conexión';openOffline.disabled=true;
         const controls=document.createElement('div');controls.className='cloud-actions';controls.append(openOffline);offlineBody.append(offlineHelp,controls,offlineStatus);offlinePanel.append(offlineHeading,offlineBody);document.querySelector('#cloud-library').after(offlinePanel);
         let offlineShellReady=false,downloading=false,offlineLibraryReady=false,offlineDownloadTimer=null,offlineRetryAt=0;const failedOfflineCopies=new Map();
-        const refreshOffline=()=>{const ready=tracks.filter(t=>!t.remoteOnly&&t.file instanceof Blob).length;offlineStatus.textContent=ready+' de '+tracks.length+' canciones descargadas. '+(offlineShellReady?'Interfaz sin conexión preparada.':'Interfaz sin conexión aún no confirmada.');openOffline.disabled=!offlineShellReady;};
+        const refreshOffline=()=>{const ready=tracks.filter(t=>!t.remoteOnly&&t.file instanceof Blob).length;offlineHeading.textContent='↓ Música sin conexión · '+ready+'/'+tracks.length;offlineStatus.textContent=ready+' de '+tracks.length+' canciones descargadas. '+(offlineShellReady?'Interfaz sin conexión preparada.':'Interfaz sin conexión aún no confirmada.');openOffline.disabled=!offlineShellReady;};
         const ensureShell=async()=>{try{if(!('serviceWorker' in navigator))throw Error('Sin Service Worker');const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-private.html'});navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-account-preview.html'}).catch(()=>{});if(!reg.active)await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Instalación pendiente')),12000))]);const cache=await caches.open('woodstock-private-offline-shell-v3');offlineShellReady=Boolean(reg.active&&await cache.match('/woodstock-offline.html')&&await cache.match('/woodstock-offline-store.js'));}catch{offlineShellReady=false;}if(!downloading)refreshOffline();schedulePrivateOffline();};
         function schedulePrivateOffline(delay=1200){
           clearTimeout(offlineDownloadTimer);
-          if(offlineLocal||!offlineLibraryReady||!offlineShellReady||downloading||privateLeaving||navigator.onLine===false||!tracks.some(t=>t.remoteOnly&&/^[a-f0-9]{64}$/.test(t.cloudId||'')))return;
+          if(offlineLocal||!offlineLibraryReady||downloading||privateLeaving||navigator.onLine===false||!tracks.some(t=>t.remoteOnly&&/^[a-f0-9]{64}$/.test(t.cloudId||'')))return;
           offlineDownloadTimer=setTimeout(runPrivateOffline,Math.max(delay,offlineRetryAt-Date.now(),0));
         }
         async function runPrivateOffline(){
-          if(downloading||privateLeaving||!offlineShellReady||navigator.onLine===false)return;
+          if(offlineLocal||downloading||privateLeaving||navigator.onLine===false)return;
           downloading=true;let failed=0,quota=false;
           try{
             const pending=tracks.filter(t=>t.remoteOnly&&/^[a-f0-9]{64}$/.test(t.cloudId||'')&&(failedOfflineCopies.get(t.cloudId)||0)<=Date.now());
             for(let i=0;i<pending.length;i++){
               const t=pending[i];if(privateLeaving||navigator.onLine===false)break;
-              offlineStatus.textContent='Descarga automática '+(i+1)+' de '+pending.length+'…';
+              offlineHeading.textContent='↓ Descargando música · '+(i+1)+'/'+pending.length;offlineStatus.textContent='Descarga automática '+(i+1)+' de '+pending.length+'…';
               try{
                 if(navigator.storage?.estimate){const {quota:q,usage:u}=await navigator.storage.estimate();if(Number.isFinite(q)&&Number.isFinite(u)&&q-u<t.file.size+1048576){quota=true;break;}}
                 const r=await fetch('/api/woodstock-account/library/stream/'+t.cloudId+'?slot='+privateSlot,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(90000)});
