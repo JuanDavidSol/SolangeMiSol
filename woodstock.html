@@ -2607,7 +2607,7 @@
       // Compositional grammar: consent/politeness + action + verified reference + optional modifier.
       // Every pattern is anchored; no unknown words, conjunctions or negations are discarded.
       function contextualReferenceIntent(t){
-        const command=t.replace(/^(?:(?:si|claro|dale|ya|ya pues|de una|por supuesto|desde luego|listo|por favor|porfa) ){1,3}/,'');
+        const command=t.replace(/^(?:(?:ya pues|de una|por supuesto|desde luego|por favor|si|claro|dale|ya|listo|porfa) ){1,3}/,'');
         const ref='(?:esa|ese|esa misma|ese mismo|la misma|el mismo|esa (?:misma )?(?:cancion|pista)|ese (?:mismo )?tema|la misma (?:cancion|pista)|el mismo tema|(?:esa|la) que (?:acabas de mencionar|me dijiste|me acabas de decir))';
         const play='(?:pon|ponme|coloca|colocame|reproduce|reproduceme|escucha|repite)';
         const attached='(?:ponla|ponmela|colocala|colocamela|reproducela|reproducemela|escuchala|repitela|ponlo|ponmelo|reproducelo|repitelo|escuchalo|colocalo)';
