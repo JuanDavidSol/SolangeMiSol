@@ -81,12 +81,13 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now){
         return respond(res,200,{ok:true,sessionsRevoked:revoked});
       }
       if(action==='logout'&&req.method==='POST'){
-        const s=session(req);drop(req,res);if(s){try{await request('/auth/v1/logout?scope=local','POST',undefined,s.token);}catch{}}
+        const s=session(req);if(s&&req.headers['x-woodstock-slot']!==String(s.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');drop(req,res);if(s){try{await request('/auth/v1/logout?scope=local','POST',undefined,s.token);}catch{}}
         return respond(res,200,{ok:true});
       }
       const s=session(req);if(!s)throw fail(401,'Inicia sesión.');
       const row=await identity(s.token,s.slot);if(row.user_id!==s.userId)throw fail(403,'Sesión no válida.');
       if(action==='me'&&req.method==='GET')return respond(res,200,{profile:profile(row)});
+      if(req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
       if(action==='profile'&&req.method==='POST'){
         const b=await body(req),name=typeof b.displayName==='string'?b.displayName.trim():'',avatar=b.avatar;
         if(!name||name.length>32||/[\u0000-\u001f\u007f]/.test(name)||!(avatar===null||typeof avatar==='string'&&avatar.length<=180000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(avatar)))throw fail(400,'Nombre o foto no válidos.');
