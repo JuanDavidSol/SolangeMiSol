@@ -108,6 +108,23 @@ async function testAccounts(){
  assert.equal((await call('history','GET',undefined,b.cookie,1)).status,409);
  ha=(await historyChange(a.cookie,1,ha.revision,{type:'clear'})).output.history;
  assert.equal(ha.events.length,0);assert.equal((await history(b.cookie,2)).enabled,false);
+ const legacyKey='file:Old song.mp3|100',legacy={tracks:{[legacyKey]:{title:'Old song',artist:'Artist',genre:'Rock',plays:12,finished:9,skipped:2,last:now-1000}},recent:[{key:legacyKey,title:'Old song',artist:'Artist',genre:'Rock',at:now-1000}]};
+ const imported=rows.find(r=>r.user_id===ids[0]&&r.kind==='music');imported.payload.legacy=legacy;
+ assert.deepEqual((await history(a.cookie,1)).legacy,legacy);
+ assert.equal((await history(b.cookie,2)).legacy,undefined);
+ ha=(await historyChange(a.cookie,1,ha.revision,{...event,id:'55555555-5555-4555-8555-555555555555'})).output.history;
+ assert.deepEqual(ha.legacy,legacy);assert.equal(ha.events.length,1);
+ ha=(await historyChange(a.cookie,1,ha.revision,{type:'clear'})).output.history;
+ assert.equal(ha.legacy,undefined);assert.equal(ha.events.length,0);
+ const savedFlag=process.env.WOODSTOCK_PRIVATE_ONLY;
+ try{
+   process.env.WOODSTOCK_PRIVATE_ONLY='true';
+   const handleSonora=require('../server/sonora-store');
+   for(const pathname of ['/api/sonora/memory','/api/sonora/r2/connect'])for(const method of ['GET','POST','DELETE']){
+     let status;const req={method,headers:{}},res={writeHead(s){status=s;},end(){}};
+     await handleSonora(req,res,new URL(pathname,origin));assert.equal(status,410);
+   }
+ }finally{if(savedFlag===undefined)delete process.env.WOODSTOCK_PRIVATE_ONLY;else process.env.WOODSTOCK_PRIVATE_ONLY=savedFlag;}
  assert.equal((await call('memory?kind=music','DELETE',{},a.cookie,1)).status,404);
  const taste=async(cookie,slot)=>(await call('preferences','GET',undefined,cookie,slot)).output.preferences;
  const changeTaste=async(cookie,slot,revision,operation)=>call('preferences','POST',{revision,operation},cookie,slot);
