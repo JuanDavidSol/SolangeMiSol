@@ -155,10 +155,13 @@ async function testAccounts(){
  assert.equal((await call('library/stream/'+trackId+'?slot=1','GET',undefined,a.cookie)).status,200);
  assert.equal((await call('library/stream/'+trackId+'?slot=1','HEAD',undefined,b.cookie)).status,409);
  assert.equal((await call('library/stream/'+trackId+'?slot=2','HEAD',undefined,b.cookie)).status,200);
+ assert.equal((await call('library/tracks/'+trackId+'/metadata')).status,401);
+ assert.equal((await call('library/tracks/'+trackId+'/metadata','GET',undefined,a.cookie,2)).status,409);
+ assert.equal((await call('library/tracks/'+trackId+'/metadata','GET',undefined,b.cookie,2)).status,200);
  for(const [route,method] of [['library/connect','GET'],['library/memory','GET'],['library/tracks','POST'],['library/tracks/'+trackId,'DELETE'],['library/tracks/'+trackId+'/metadata','PUT']]){
    assert.equal((await call(route,method,method==='GET'?undefined:{},a.cookie,1)).status,404);
  }
- assert.deepEqual(libraryCalls.map(x=>x.path),['/api/sonora/r2/tracks','/api/sonora/r2/tracks','/api/sonora/r2/stream/'+trackId,'/api/sonora/r2/stream/'+trackId]);
+ assert.deepEqual(libraryCalls.map(x=>x.path),['/api/sonora/r2/tracks','/api/sonora/r2/tracks','/api/sonora/r2/stream/'+trackId,'/api/sonora/r2/stream/'+trackId,'/api/sonora/r2/tracks/'+trackId+'/metadata']);
  assert(libraryCalls.every(x=>x.query===''));
  assert.equal((await call('profile','POST',{displayName:'Invalid cross-tab',avatar:null},b.cookie,1)).status,409);
  assert.equal((await call('profile','POST',{displayName:'My profile',avatar:null,user_id:ids[1]},a.cookie,1)).output.profile.displayName,'My profile');
