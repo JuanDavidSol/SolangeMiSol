@@ -837,7 +837,7 @@
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="/woodstock-offline-store.js"></script>
+  <script src="/woodstock-offline-store.js?v=4"></script>
   <script>
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
@@ -7798,7 +7798,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const controls=document.createElement('div');controls.className='cloud-actions';controls.append(openOffline);offlineBody.append(offlineHelp,controls,offlineStatus);offlinePanel.append(offlineHeading,offlineBody);document.querySelector('#cloud-library').after(offlinePanel);
         let offlineShellReady=false,downloading=false,offlineLibraryReady=false,offlineDownloadTimer=null,offlineRetryAt=0;const failedOfflineCopies=new Map();
         const refreshOffline=()=>{const ready=tracks.filter(t=>!t.remoteOnly&&t.file instanceof Blob).length;offlineHeading.textContent='↓ Música sin conexión · '+ready+'/'+tracks.length;offlineStatus.textContent=ready+' de '+tracks.length+' canciones descargadas. '+(offlineShellReady?'Interfaz sin conexión preparada.':'Interfaz sin conexión aún no confirmada.');openOffline.disabled=!offlineShellReady;};
-        const ensureShell=async()=>{try{if(!('serviceWorker' in navigator))throw Error('Sin Service Worker');const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-private.html'});navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-account-preview.html'}).catch(()=>{});if(!reg.active)await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Instalación pendiente')),12000))]);const cache=await caches.open('woodstock-private-offline-shell-v3');offlineShellReady=Boolean(reg.active&&await cache.match('/woodstock-offline.html')&&await cache.match('/woodstock-offline-store.js'));}catch{offlineShellReady=false;}if(!downloading)refreshOffline();schedulePrivateOffline();};
+        const ensureShell=async()=>{try{offlineShellReady=await WoodstockOffline.prepareShell();}catch{offlineShellReady=false;}if(!downloading)refreshOffline();schedulePrivateOffline();};
         function schedulePrivateOffline(delay=1200){
           clearTimeout(offlineDownloadTimer);
           if(offlineLocal||!offlineLibraryReady||downloading||privateLeaving||navigator.onLine===false||!tracks.some(t=>t.remoteOnly&&/^[a-f0-9]{64}$/.test(t.cloudId||'')))return;
@@ -7840,7 +7840,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(!offlineLocal)accountRequest('status').then(data=>{if(data.enabled&&Array.isArray(data.profiles))WoodstockOffline.rememberProfiles(data.profiles);}).catch(()=>{});
         window.addEventListener('online',()=>{offlineRetryAt=0;failedOfflineCopies.clear();refreshOffline();schedulePrivateOffline();});
         window.addEventListener('offline',()=>{clearTimeout(offlineDownloadTimer);refreshOffline();});
-        openOffline.onclick=()=>{location.assign('/woodstock-private.html?slot='+privateSlot+'&offline=1');};
+        openOffline.onclick=()=>{if(offlineShellReady)location.assign('/woodstock-private.html?slot='+privateSlot+'&offline=1');};
         window.addEventListener('load',()=>{if(!downloading)refreshOffline();});
         window.addEventListener('woodstock-library-ready',()=>{offlineLibraryReady=true;refreshOffline();schedulePrivateOffline();});
         if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
