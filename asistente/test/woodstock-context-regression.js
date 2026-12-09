@@ -374,4 +374,35 @@ check(()=>assert(dispatchMemoryBranch.includes('} else if(aiSettings().enabled)'
 for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(script[1].trim())new Function(script[1]);
 console.log('Private musical memory routing: '+(count-startPrivateMemory)+' checks passed');
 
+
+const syncParts=html.slice(html.indexOf('function privateResumeObservation('),html.indexOf('      async function flushPrivatePlayback('));
+const {privateResumeObservation:observe,privateResumeKey:resumeKey,privatePlaybackPullPlan:pullPlan}=new Function(syncParts+';return {privateResumeObservation,privateResumeKey,privatePlaybackPullPlan};')();
+const cloudA='a'.repeat(64),cloudB='b'.repeat(64),cloudC='c'.repeat(64);
+const syncLibrary=[{id:'one',cloudId:cloudA},{id:'two',cloudId:cloudB}];
+const syncKeys=new Set(['sonora-volume','woodstock-smart-mix-style']);
+const syncSettings=new Map([['sonora-volume','0.5'],['woodstock-smart-mix-style','short']]);
+const syncBefore=count;
+for(const [position,ready,expected] of [[12.8,1,12],[0,2,0],[3600,1,3600],[-1,1,null],[3601,1,null],[NaN,1,null],[8,0,null]])check(()=>assert.deepEqual(observe(syncLibrary[0],position,ready),expected===null?null:{id:cloudA,position:expected}));
+check(()=>assert.equal(observe({id:'local'},2,2),null));
+check(()=>assert.equal(resumeKey({id:cloudA,position:4}),cloudA+':4'));
+check(()=>assert.equal(resumeKey(null),''));
+const snapshotSync={revision:'r1',values:{queue:[cloudB,cloudC,cloudA,cloudB],resume:{id:cloudB,position:55},'sonora-volume':'0.5','woodstock-smart-mix-style':'long'}};
+check(()=>assert.deepEqual(pullPlan(snapshotSync,syncLibrary,syncSettings,syncKeys),{queue:['two','one','two'],resume:{id:cloudB,position:55},settingsChanged:true}));
+check(()=>assert.deepEqual(pullPlan({revision:null,values:{}},syncLibrary,syncSettings,syncKeys),{queue:[],resume:null,settingsChanged:false}));
+for(const bad of [null,{}, {revision:3,values:{}},{revision:null,values:[]},{revision:'x',values:{queue:['bad']}},{revision:'x',values:{resume:{id:cloudA,position:-1}}},{revision:'x',values:{resume:{id:'bad',position:1}}}])check(()=>assert.equal(pullPlan(bad,syncLibrary,syncSettings,syncKeys),null));
+check(()=>assert.equal(pullPlan({revision:'x',values:{'sonora-volume':'0.5'}},syncLibrary,syncSettings,syncKeys).settingsChanged,false));
+const captureHarness=new Function('tracks','audio','initial','markPrivatePlayback', 'let privatePlaybackReady=true,offlineLocal=false,privateLeaving=false,activeIndex=0,privatePlaybackObservedResumeKey=initial,privatePlaybackResume={id:"'+cloudB+'",position:55};'+syncParts+';return {capturePrivateResume,read:()=>privatePlaybackResume};');
+const writesSync=[],syncAudio={currentTime:12,readyState:2};
+const harnessSync=captureHarness(syncLibrary,syncAudio,cloudA+':12',(k,v)=>writesSync.push([k,v]));
+harnessSync.capturePrivateResume();check(()=>assert.equal(writesSync.length,0));check(()=>assert.equal(harnessSync.read().id,cloudB));
+syncAudio.currentTime=13;harnessSync.capturePrivateResume();check(()=>assert.deepEqual(writesSync,[['resume',{id:cloudA,position:13}]]));
+harnessSync.capturePrivateResume();check(()=>assert.equal(writesSync.length,1));
+const pullSource=syncParts.slice(syncParts.indexOf('async function pullPrivatePlayback('));
+check(()=>assert(pullSource.includes('!audio.paused||privatePlaybackDirty.size||privatePlaybackTask')));
+check(()=>assert(pullSource.includes('privatePlaybackState!==before')));
+check(()=>assert(!pullSource.includes('playTrack(')&&!pullSource.includes('audio.currentTime=')));
+check(()=>assert(pullSource.includes('privatePlaybackQueueKey=JSON.stringify')));
+for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))if(script[1].trim())new Function(script[1]);
+console.log('Private playback synchronization: '+(count-syncBefore)+' checks passed');
+
 require('./woodstock-account-regression')().catch(e=>{console.error(e);process.exitCode=1;});

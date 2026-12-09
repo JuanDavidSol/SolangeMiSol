@@ -989,7 +989,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
       const privatePlaybackKeys=new Set(['sonora-ai-enabled','sonora-ai-model','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-smart-mix-style','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-language','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation']);
-      let privatePlaybackState=null,privatePlaybackReady=false,privatePlaybackDirty=new Map(),privatePlaybackTimer=null,privatePlaybackTask=null,privatePlaybackResume=null,privatePlaybackQueueKey='',privatePlaybackStatus=null,privatePlaybackButton=null,privatePlaybackError=false;
+      let privatePlaybackState=null,privatePlaybackReady=false,privatePlaybackDirty=new Map(),privatePlaybackTimer=null,privatePlaybackTask=null,privatePlaybackResume=null,privatePlaybackQueueKey='',privatePlaybackStatus=null,privatePlaybackButton=null,privatePlaybackError=false,privatePlaybackPullTask=null,privatePlaybackObservedResumeKey='',privatePlaybackRemoteSettings=false;
       function privatePlaybackAllowed(){return privateMode&&!offlineLocal&&!privateLeaving&&navigator.onLine!==false;}
       async function accountRequest(action,slot=privateSlot,body){
         if(offlineLocal)throw Error('Los datos privados requieren iniciar sesión con Internet.');
@@ -8134,13 +8134,53 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const ids=queue.map(id=>tracks.find(t=>t.id===id)?.cloudId).filter(id=>/^[a-f0-9]{64}$/.test(id||'')).slice(0,500),key=JSON.stringify(ids);
         if(key!==privatePlaybackQueueKey){privatePlaybackQueueKey=key;markPrivatePlayback('queue',ids);}
       }
-      function capturePrivateResume(){
+      function privateResumeObservation(track,position,ready){
+        return ready>=1&&/^[a-f0-9]{64}$/.test(track?.cloudId||'')&&Number.isFinite(position)&&position>=0&&position<=3600?{id:track.cloudId,position:Math.floor(position)}:null;
+      }
+      function privateResumeKey(resume){return resume?resume.id+':'+resume.position:'';}
+      function capturePrivateResume(force=false){
         if(!privatePlaybackReady||offlineLocal||privateLeaving)return;
-        const t=tracks[activeIndex],p=audio.currentTime;
-        if(!t?.cloudId||!Number.isFinite(p)||p<0||p>3600||audio.readyState<1)return;
-        const next={id:t.cloudId,position:Math.floor(p)};
-        if(privatePlaybackResume?.id===next.id&&privatePlaybackResume.position===next.position)return;
+        const next=privateResumeObservation(tracks[activeIndex],audio.currentTime,audio.readyState);
+        if(!next)return;
+        const key=privateResumeKey(next);
+        if(!force&&key===privatePlaybackObservedResumeKey)return;
+        privatePlaybackObservedResumeKey=key;
+        if(privateResumeKey(privatePlaybackResume)===key)return;
         privatePlaybackResume=next;markPrivatePlayback('resume',next);
+      }
+      function privatePlaybackPullPlan(state,library,settings,allowed){
+        if(!state||!state.values||typeof state.values!=='object'||Array.isArray(state.values)||!(state.revision===null||typeof state.revision==='string'))return null;
+        const v=state.values;
+        if(Object.hasOwn(v,'queue')&&(!Array.isArray(v.queue)||v.queue.length>500||v.queue.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))))return null;
+        const resume=v.resume??null;
+        if(resume!==null&&(!/^[a-f0-9]{64}$/.test(resume?.id||'')||!Number.isFinite(resume.position)||resume.position<0||resume.position>3600))return null;
+        const ids=new Map(library.filter(t=>t.cloudId).map(t=>[t.cloudId,t.id]));
+        return {queue:(v.queue||[]).map(id=>ids.get(id)).filter(Boolean),resume,settingsChanged:[...allowed].some(key=>typeof v[key]==='string'&&v[key]!==settings.get(key))};
+      }
+      async function pullPrivatePlayback(){
+        if(!privatePlaybackReady||!privatePlaybackAllowed()||!audio.paused||privatePlaybackDirty.size||privatePlaybackTask)return;
+        if(privatePlaybackPullTask)return privatePlaybackPullTask;
+        const before=privatePlaybackState;
+        privatePlaybackPullTask=(async()=>{
+          try{
+            const result=await accountRequest('playback');
+            if(!privatePlaybackAllowed()||!audio.paused||privatePlaybackDirty.size||privatePlaybackTask||privatePlaybackState!==before)return;
+            const state=result.playback,plan=privatePlaybackPullPlan(state,tracks,privateSettings,privatePlaybackKeys);
+            if(!plan)throw Error('Ajustes remotos no válidos');
+            const changed=before?.revision!==state.revision||privatePlaybackError||privatePlaybackRemoteSettings!==plan.settingsChanged;
+            privatePlaybackState=state;privatePlaybackError=false;privatePlaybackRemoteSettings=plan.settingsChanged;
+            const queueChanged=JSON.stringify(queue)!==JSON.stringify(plan.queue);
+            if(queueChanged){
+              queue=plan.queue;privatePlaybackQueueKey=JSON.stringify(queue.map(id=>tracks.find(t=>t.id===id)?.cloudId).filter(Boolean));renderQueue();
+            }
+            const resumeChanged=privateResumeKey(privatePlaybackResume)!==privateResumeKey(plan.resume);
+            privatePlaybackResume=plan.resume;
+            // Do not turn an unchanged paused local position into a new cloud write.
+            privatePlaybackObservedResumeKey=privateResumeKey(privateResumeObservation(tracks[activeIndex],audio.currentTime,audio.readyState));
+            if(changed||queueChanged||resumeChanged)updatePrivatePlaybackUI(privatePlaybackRemoteSettings?'Cola y punto de continuación actualizados. Vuelve a abrir Woodstock para aplicar los ajustes de otro dispositivo.':'✓ Reproducción sincronizada con tu perfil.');
+          }catch{privatePlaybackError=true;updatePrivatePlaybackUI('No se pudo consultar la reproducción de tu cuenta. Se reintentará al reconectar.');}
+        })();
+        try{await privatePlaybackPullTask;}finally{privatePlaybackPullTask=null;}
       }
       async function flushPrivatePlayback(){
         clearTimeout(privatePlaybackTimer);
@@ -8164,11 +8204,17 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(!privateMode||offlineLocal)return;
         if(Array.isArray(privatePlaybackState?.values?.queue))queue=privatePlaybackState.values.queue.map(id=>tracks.find(t=>t.cloudId===id)?.id).filter(Boolean);
         privatePlaybackQueueKey=JSON.stringify(queue.map(id=>tracks.find(t=>t.id===id)?.cloudId).filter(Boolean));
+        privatePlaybackObservedResumeKey=privateResumeKey(privateResumeObservation(tracks[activeIndex],audio.currentTime,audio.readyState));
         privatePlaybackReady=true;renderQueue();
         updatePrivatePlaybackUI(privatePlaybackError?'No se pudieron recuperar los ajustes. Los cambios se guardarán al reconectar.':'♡ Reproducción y ajustes independientes de tu perfil.');
-        setInterval(()=>{if(!document.hidden){capturePrivateResume();capturePrivateQueue();if(privatePlaybackDirty.size)flushPrivatePlayback();}},15000);
+        const exchange=async()=>{if(document.hidden||!privatePlaybackAllowed())return;if(!audio.paused)capturePrivateResume();capturePrivateQueue();if(privatePlaybackDirty.size)await flushPrivatePlayback();await pullPrivatePlayback();};
+        setInterval(exchange,15000);
+        audio.addEventListener('playing',()=>capturePrivateResume(true));
+        audio.addEventListener('seeked',()=>capturePrivateResume());
         audio.addEventListener('pause',()=>{capturePrivateResume();flushPrivatePlayback();});
-        window.addEventListener('online',flushPrivatePlayback);
+        window.addEventListener('online',exchange);
+        window.addEventListener('focus',exchange);
+        document.addEventListener('visibilitychange',()=>{if(!document.hidden)exchange();});
         window.addEventListener('pagehide',()=>{capturePrivateResume();capturePrivateQueue();if(privatePlaybackAllowed()&&privatePlaybackState&&privatePlaybackDirty.size&&!privatePlaybackTask){const payload=JSON.stringify({revision:privatePlaybackState.revision,patch:Object.fromEntries(privatePlaybackDirty)});if(payload.length<48000)fetch('/api/woodstock-account/playback',{method:'POST',headers:{'Content-Type':'application/json','X-Woodstock-Slot':String(privateSlot)},credentials:'same-origin',keepalive:true,body:payload}).catch(()=>{});}});
       }
       if(privateMode){
@@ -8190,10 +8236,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         profileMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){profileMenu.open=false;summary.focus();}});
         const accountGroup=document.createElement('details');accountGroup.className='settings-group';const accountHeading=document.createElement('summary');accountHeading.textContent='♡ Mi cuenta';const accountBody=document.createElement('div');accountBody.className='settings-group-body';const accountLink=document.createElement('button');accountLink.type='button';accountLink.textContent='Administrar perfil y seguridad';accountLink.onclick=()=>navigateAccount('/woodstock-account-preview.html?view=profile');accountBody.append(accountLink);accountGroup.append(accountHeading,accountBody);document.querySelector('#settings-title').after(accountGroup);if(offlineLocal){accountGroup.hidden=true;const notice=document.createElement('p');notice.className='settings-note';notice.textContent='Sin conexión · Los cambios de cuenta y Gemini no están disponibles.';document.querySelector('#settings-title').after(notice);}
         if(!offlineLocal){
-          const panel=document.createElement('details');panel.className='cloud-library';const title=document.createElement('summary');title.textContent='↻ Woodstock Connect · Mi reproducción';const content=document.createElement('div');content.className='cloud-content';const note=document.createElement('p');note.className='cloud-help';note.textContent='Tu cola, última posición y ajustes de sonido se guardan en tu cuenta para recuperarlos al entrar desde otro dispositivo. No se mezclan con el otro perfil.';
+          const panel=document.createElement('details');panel.className='cloud-library';const title=document.createElement('summary');title.textContent='↻ Woodstock Connect · Mi reproducción';const content=document.createElement('div');content.className='cloud-content';const note=document.createElement('p');note.className='cloud-help';note.textContent='Tu cola y punto de continuación se actualizan entre dispositivos del mismo perfil cuando el reproductor está en pausa. Los ajustes de sonido se recuperan al volver a abrir Woodstock. Nunca se inicia ni interrumpe música a distancia.';
           privatePlaybackStatus=document.createElement('p');privatePlaybackStatus.className='cloud-status';privatePlaybackStatus.setAttribute('role','status');privatePlaybackButton=document.createElement('button');privatePlaybackButton.type='button';privatePlaybackButton.hidden=true;
           privatePlaybackButton.onclick=async()=>{const resume=privatePlaybackResume,t=resume&&tracks.find(x=>x.cloudId===resume.id);if(!t||!canPlayTrack(t)){showToast('La canción ya no está disponible.');return;}const position=resume.position,playing=await playTrack(tracks.indexOf(t));if(playing&&tracks[activeIndex]===t&&Number.isFinite(audio.duration))audio.currentTime=Math.min(position,Math.max(0,audio.duration-.1));};
-          const sync=document.createElement('button');sync.type='button';sync.textContent='Guardar ahora';sync.onclick=()=>finishPrivatePlayback();const controls=document.createElement('div');controls.className='cloud-actions';controls.append(privatePlaybackButton,sync);content.append(note,controls,privatePlaybackStatus);panel.append(title,content);document.querySelector('#drop-zone').before(panel);
+          const sync=document.createElement('button');sync.type='button';sync.textContent='Sincronizar ahora';sync.onclick=async()=>{await finishPrivatePlayback();await pullPrivatePlayback();};const controls=document.createElement('div');controls.className='cloud-actions';controls.append(privatePlaybackButton,sync);content.append(note,controls,privatePlaybackStatus);panel.append(title,content);document.querySelector('#drop-zone').before(panel);
         }
         const offlinePanel=document.createElement('details');offlinePanel.className='cloud-library';offlinePanel.id='private-offline-panel';
         const offlineHeading=document.createElement('summary');offlineHeading.textContent='↓ Música sin conexión';
