@@ -3,7 +3,7 @@
 // Feature stays disabled until two account emails, an HTTPS origin and a public Auth key are configured.
 const crypto=require('node:crypto');
 const security=require('./security');
-const kinds=new Set(['music','conversation','preferences']);
+const kinds=new Set(['conversation','preferences']);
 const trackIdOk=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const listIdOk=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v);
 function cleanCollection(value){
@@ -189,6 +189,35 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         const rows=await request('/rest/v1/woodstock_accounts?user_id=eq.'+row.user_id,'PATCH',{display_name:name,avatar_jpeg:avatar},s.token,'return=representation');
         if(!Array.isArray(rows)||rows.length!==1)throw fail(403,'No se pudo actualizar el perfil.');
         return respond(res,200,{profile:profile(rows[0])});
+      }
+      if(action==='history'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.music';
+        const rows=await request(query+'&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Historial no disponible.');
+        const old=rows[0]?.payload;
+        if(rows.length&&(!old||!listIdOk(old.revision)||typeof old.enabled!=='boolean'||!Array.isArray(old.events)||old.events.length>200||old.events.some(e=>!e||!listIdOk(e.id)||!trackIdOk(e.trackId)||typeof e.name!=='string'||e.name.length>180||!Number.isSafeInteger(e.at))))throw fail(409,'Historial existente no válido; se conserva intacto.');
+        const state=old||{revision:null,enabled:true,events:[]};
+        if(req.method==='GET')return respond(res,200,{history:state});
+        const b=await body(req,4096),op=b.operation;
+        if(!op||typeof op!=='object')throw fail(400,'Operación no válida.');
+        if(op.type==='play'&&state.events.some(e=>e.id===op.id))return respond(res,200,{history:state});
+        if(b.revision!==state.revision)throw fail(409,'El historial cambió en otro dispositivo. Actualiza y vuelve a intentar.');
+        if(op.type==='play'){
+          if(!state.enabled)return respond(res,200,{history:state});
+          if(!listIdOk(op.id)||!trackIdOk(op.trackId)||typeof op.name!=='string')throw fail(400,'Reproducción no válida.');
+          const name=op.name.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,180);
+          if(!name)throw fail(400,'Nombre no válido.');
+          state.events=[{id:op.id,trackId:op.trackId,name,at:clock()},...state.events].slice(0,200);
+        }else if(op.type==='enable'&&typeof op.value==='boolean')state.enabled=op.value;
+        else if(op.type==='clear')state.events=[];
+        else throw fail(400,'Operación no válida.');
+        const prior=state.revision;state.revision=crypto.randomUUID();
+        const record={payload:state,updated_at:new Date(clock()).toISOString()};
+        const saved=prior===null
+          ?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'music'},s.token,'return=representation')
+          :await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'El historial cambió. Actualiza antes de continuar.');
+        return respond(res,200,{history:state});
       }
       if(action==='collection'&&['GET','POST'].includes(req.method)){
         const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.personal_playlists';
