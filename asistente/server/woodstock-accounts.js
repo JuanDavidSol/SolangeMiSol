@@ -4,7 +4,7 @@
 const crypto=require('node:crypto');
 const security=require('./security');
 const kinds=new Set(['music','conversation','preferences','favorites','personal_playlists']);
-function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now){
+function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,library=null){
   const base=env.WOODSTOCK_ACCOUNT_URL||env.WOODSTOCK_MEMORY_URL||'',key=env.WOODSTOCK_ACCOUNT_PUBLIC_KEY||'';
   const directoryKey=env.WOODSTOCK_MEMORY_STORE_KEY||'';
   const origin=env.WOODSTOCK_ACCOUNT_ORIGIN||'';
@@ -97,6 +97,18 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now){
       const s=session(req);if(!s)throw fail(401,'Inicia sesión.');
       const row=await identity(s.token,s.slot);if(row.user_id!==s.userId)throw fail(403,'Sesión no válida.');
       if(action==='me'&&req.method==='GET')return respond(res,200,{profile:profile(row),email:row.email});
+      // Audio uses a native HTML audio element (no custom headers). Bind its URL to the
+      // selected slot and validate the authenticated session on every range request.
+      if(action.startsWith('library/')){
+        const target=action.slice('library/'.length);
+        const allowed=/^(tracks|usage)$/.test(target)&&req.method==='GET';
+        const media=/^stream\/([a-f0-9]{64})$/.test(target)&&['GET','HEAD'].includes(req.method);
+        if(!allowed&&!media)throw fail(404,'Ruta de biblioteca no disponible.');
+        if(media?url.searchParams.get('slot')!==String(row.slot):req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
+        if(!library?.enabled)throw fail(503,'Biblioteca compartida no disponible.');
+        const upstream=new URL('/api/sonora/r2/'+target,'http://localhost');
+        return await library.handle(req,res,upstream,respond);
+      }
       if(req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
       if(['password-change','email-change','email-verify'].includes(action)&&req.method==='POST'){
         if(!security.limit('woodstock-security:'+security.ip(req),12,600000)||!security.limit('woodstock-security-user:'+row.user_id,10,600000))throw fail(429,'Demasiadas solicitudes.');
@@ -158,5 +170,5 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now){
   }
   return {enabled,handle};
 }
-const gateway=createAccountGateway();
+const gateway=createAccountGateway(process.env,fetch,Date.now,require('./woodstock-r2'));
 module.exports={...gateway,createAccountGateway};
