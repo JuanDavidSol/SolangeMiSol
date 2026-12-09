@@ -53,6 +53,7 @@ async function testAccounts(){
  const selector=(await call('status')).output;
  assert.deepEqual(selector,{enabled:true,profiles:[{slot:1,displayName:'User 1',avatar:'data:image/jpeg;base64,YQ=='},{slot:2,displayName:'User 2',avatar:null}]});
  profiles[0].avatar_jpeg=null;
+ assert.equal(calls.length,2);assert(calls.every(c=>c.path==='/rest/v1/woodstock_account_directory'));calls.length=0;
  assert.equal((await call('me')).status,401);
  assert.equal((await call('login','POST',{slot:1,password:passwords[0]},'',undefined,'https://evil.test')).status,403);
  assert.equal(calls.length,0);
