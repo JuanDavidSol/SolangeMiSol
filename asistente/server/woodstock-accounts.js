@@ -20,7 +20,13 @@ function collectionChange(state,op,newId){
   if(!op||typeof op!=='object')bad('Operación no válida.');
   const name=typeof op.name==='string'?op.name.trim():'';
   const validName=()=>name&&name.length<=60&&!/[\u0000-\u001f\u007f]/.test(name);
-  if(op.type==='favorite'){
+  if(op.type==='replace-playlists'){
+    // Replace only the authenticated account's playlists, never its favorites.
+    // The caller's revision is checked before this operation and by the database CAS.
+    const next=cleanCollection({revision:state.revision||newId(),favorites:state.favorites,playlists:op.playlists});
+    if(!next)bad('Listas no válidas o límite alcanzado.');
+    state.playlists=next.playlists;
+  }else if(op.type==='favorite'){
     if(!trackIdOk(op.trackId)||typeof op.value!=='boolean')bad('Favorita no válida.');
     state.favorites=state.favorites.filter(id=>id!==op.trackId);
     if(op.value){if(state.favorites.length>=1000)bad('Límite de favoritas alcanzado.');state.favorites.push(op.trackId);}
@@ -252,7 +258,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         if(rows.length&&!previous)throw fail(409,'Colección existente no válida; se conserva intacta.');
         const state=previous||{revision:null,favorites:[],playlists:[]};
         if(req.method==='GET')return respond(res,200,{collection:state});
-        const b=await body(req,12000);
+        const b=await body(req,260000);
         if(b.revision!==state.revision)throw fail(409,'La colección cambió en otro dispositivo. Actualiza y vuelve a intentar.');
         collectionChange(state,b.operation,()=>crypto.randomUUID());
         const prior=state.revision;
