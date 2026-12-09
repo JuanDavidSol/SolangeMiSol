@@ -957,6 +957,9 @@
       const privateSettings=new Map(),privateRecords=[];let privateCachedMetadata=new Map();
       const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
+      const privatePlaybackKeys=new Set(['sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-duck','woodstock-mic-isolation']);
+      let privatePlaybackState=null,privatePlaybackReady=false,privatePlaybackDirty=new Map(),privatePlaybackTimer=null,privatePlaybackTask=null,privatePlaybackResume=null,privatePlaybackQueueKey='',privatePlaybackStatus=null,privatePlaybackButton=null,privatePlaybackError=false;
+      function privatePlaybackAllowed(){return privateMode&&!offlineLocal&&!privateLeaving&&navigator.onLine!==false;}
       async function accountRequest(action,slot=privateSlot,body){
         if(offlineLocal)throw Error('Los datos privados requieren iniciar sesión con Internet.');
         const headers={'X-Woodstock-Slot':String(slot)};if(body!==undefined)headers['Content-Type']='application/json';
@@ -981,6 +984,7 @@
           const me=await accountRequest('me');
           if(me.profile?.slot!==privateSlot)throw Error('Perfil incorrecto');
           privateProfile=me.profile;
+          try{const response=await accountRequest('playback');const state=response.playback;if(state&&state.values&&typeof state.values==='object'){privatePlaybackState=state;for(const [key,value] of Object.entries(state.values))if(privatePlaybackKeys.has(key)&&typeof value==='string')privateSettings.set(key,value);privatePlaybackResume=state.values.resume||null;}}catch{privatePlaybackError=true;}
           const [inventory,collection,history,taste,conversation]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),accountRequest('history'),accountRequest('preferences'),accountRequest('conversation')]);
           if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists)||!Array.isArray(history.history?.events)||!Array.isArray(taste.preferences?.terms)||typeof conversation.conversation?.enabled!=='boolean'||!Array.isArray(conversation.conversation?.notes))throw Error('Datos privados no válidos');
           privateCollectionState=collection.collection;privateHistoryState=history.history;privatePreferencesState=taste.preferences;privateConversationState=conversation.conversation;
@@ -1305,7 +1309,7 @@
       }
 
       function saveSetting(key, value) {
-        if(typeof privateMode!=='undefined'&&privateMode){privateSettings.set(key,String(value));return;}
+        if(typeof privateMode!=='undefined'&&privateMode){const next=String(value),previous=privateSettings.get(key);privateSettings.set(key,next);if(privatePlaybackReady&&!offlineLocal&&privatePlaybackKeys.has(key)&&previous!==next)markPrivatePlayback(key,next);return;}
         try { localStorage.setItem(key, value); } catch {}
       }
 
@@ -4689,6 +4693,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const items = queue.map(id => tracks.find(track => track.id === id)).filter(Boolean);
         queue = items.map(track => track.id);
         if(connectLocalReady)saveSetting('woodstock-connect-local-queue',JSON.stringify(queue));
+        if(privatePlaybackReady&&!offlineLocal)capturePrivateQueue();
         panel.hidden = !items.length; panel.replaceChildren();
         if (!items.length) return;
         const head = document.createElement('div'); head.className = 'queue-head';
@@ -8009,6 +8014,57 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)reviewPendingMusic();});
       autoIdentify.addEventListener('change',()=>{if(autoIdentify.checked)reviewPendingMusic();});
       if(!privateMode&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
+
+      function updatePrivatePlaybackUI(message){
+        if(privatePlaybackStatus)privatePlaybackStatus.textContent=message;
+        if(privatePlaybackButton){const t=privatePlaybackResume&&tracks.find(x=>x.cloudId===privatePlaybackResume.id);privatePlaybackButton.hidden=!t;if(t)privatePlaybackButton.textContent='▶ Continuar: '+labelOf(t)+' · '+durationText(privatePlaybackResume.position);}
+      }
+      function markPrivatePlayback(key,value){
+        if(!privatePlaybackReady||offlineLocal||privateLeaving)return;
+        privatePlaybackDirty.set(key,value);clearTimeout(privatePlaybackTimer);privatePlaybackTimer=setTimeout(flushPrivatePlayback,900);
+        updatePrivatePlaybackUI('Cambios personales pendientes de guardar…');
+      }
+      function capturePrivateQueue(){
+        const ids=queue.map(id=>tracks.find(t=>t.id===id)?.cloudId).filter(id=>/^[a-f0-9]{64}$/.test(id||'')).slice(0,500),key=JSON.stringify(ids);
+        if(key!==privatePlaybackQueueKey){privatePlaybackQueueKey=key;markPrivatePlayback('queue',ids);}
+      }
+      function capturePrivateResume(){
+        if(!privatePlaybackReady||offlineLocal||privateLeaving)return;
+        const t=tracks[activeIndex],p=audio.currentTime;
+        if(!t?.cloudId||!Number.isFinite(p)||p<0||p>3600||audio.readyState<1)return;
+        const next={id:t.cloudId,position:Math.floor(p)};
+        if(privatePlaybackResume?.id===next.id&&privatePlaybackResume.position===next.position)return;
+        privatePlaybackResume=next;markPrivatePlayback('resume',next);
+      }
+      async function flushPrivatePlayback(){
+        clearTimeout(privatePlaybackTimer);
+        if(!privatePlaybackReady||!privatePlaybackAllowed()||!privatePlaybackDirty.size)return;
+        if(privatePlaybackTask)return privatePlaybackTask;
+        privatePlaybackTask=(async()=>{
+          const patch=Object.fromEntries(privatePlaybackDirty);
+          try{
+            if(!privatePlaybackState){const r=await accountRequest('playback');privatePlaybackState=r.playback;}
+            let result;try{result=await accountRequest('playback',privateSlot,{revision:privatePlaybackState.revision,patch});}
+            catch(e){if(e.status!==409)throw e;const r=await accountRequest('playback');privatePlaybackState=r.playback;result=await accountRequest('playback',privateSlot,{revision:privatePlaybackState.revision,patch});}
+            privatePlaybackState=result.playback;privatePlaybackError=false;
+            for(const [key,value] of Object.entries(patch))if(privatePlaybackDirty.get(key)===value)privatePlaybackDirty.delete(key);
+            updatePrivatePlaybackUI(privatePlaybackDirty.size?'Guardando cambios nuevos…':'✓ Cola y ajustes guardados en tu cuenta.');
+          }catch{privatePlaybackError=true;updatePrivatePlaybackUI('No se confirmó el guardado. Se reintentará mientras esté abierta la sesión.');}
+        })();
+        try{await privatePlaybackTask;}finally{privatePlaybackTask=null;if(privatePlaybackDirty.size&&privatePlaybackAllowed()){clearTimeout(privatePlaybackTimer);privatePlaybackTimer=setTimeout(flushPrivatePlayback,privatePlaybackError?15000:900);}}
+      }
+      async function finishPrivatePlayback(){if(!privatePlaybackReady||offlineLocal)return;capturePrivateResume();capturePrivateQueue();if(privatePlaybackTask)await privatePlaybackTask;await flushPrivatePlayback();}
+      function initializePrivatePlayback(){
+        if(!privateMode||offlineLocal)return;
+        if(Array.isArray(privatePlaybackState?.values?.queue))queue=privatePlaybackState.values.queue.map(id=>tracks.find(t=>t.cloudId===id)?.id).filter(Boolean);
+        privatePlaybackQueueKey=JSON.stringify(queue.map(id=>tracks.find(t=>t.id===id)?.cloudId).filter(Boolean));
+        privatePlaybackReady=true;renderQueue();
+        updatePrivatePlaybackUI(privatePlaybackError?'No se pudieron recuperar los ajustes. Los cambios se guardarán al reconectar.':'♡ Reproducción y ajustes independientes de tu perfil.');
+        setInterval(()=>{if(!document.hidden){capturePrivateResume();capturePrivateQueue();if(privatePlaybackDirty.size)flushPrivatePlayback();}},15000);
+        audio.addEventListener('pause',()=>{capturePrivateResume();flushPrivatePlayback();});
+        window.addEventListener('online',flushPrivatePlayback);
+        window.addEventListener('pagehide',()=>{capturePrivateResume();capturePrivateQueue();if(privatePlaybackAllowed()&&privatePlaybackState&&privatePlaybackDirty.size&&!privatePlaybackTask){const payload=JSON.stringify({revision:privatePlaybackState.revision,patch:Object.fromEntries(privatePlaybackDirty)});if(payload.length<48000)fetch('/api/woodstock-account/playback',{method:'POST',headers:{'Content-Type':'application/json','X-Woodstock-Slot':String(privateSlot)},credentials:'same-origin',keepalive:true,body:payload}).catch(()=>{});}});
+      }
       if(privateMode){
         const profileMenu=document.createElement('details');profileMenu.className='private-profile';profileMenu.id='private-profile-menu';
         const summary=document.createElement('summary');summary.setAttribute('aria-label','Mi perfil: '+privateProfile.displayName);
@@ -8016,17 +8072,23 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(typeof privateProfile.avatar==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(privateProfile.avatar)){const img=document.createElement('img');img.src=privateProfile.avatar;img.alt='';avatar.append(img);}else avatar.textContent=Array.from(privateProfile.displayName)[0]?.toUpperCase()||'♡';
         const label=document.createElement('span');label.className='private-profile-label';const name=document.createElement('strong');name.textContent=privateProfile.displayName;const sub=document.createElement('small');sub.textContent='Mi perfil ▾';label.append(name,sub);summary.append(avatar,label);
         const menu=document.createElement('div');menu.className='private-profile-menu';const status=document.createElement('p');status.className='private-profile-status';status.setAttribute('role','status');status.textContent='♡ Tus recuerdos son solo tuyos';
-        const navigateAccount=async(url)=>{await privateWrites;location.replace(url);};
+        const navigateAccount=async(url)=>{await finishPrivatePlayback();await privateWrites;location.replace(url);};
         const menuHead=document.createElement('div');menuHead.className='profile-menu-header';const menuAvatar=avatar.cloneNode(true);const headText=document.createElement('div');const headName=document.createElement('strong');headName.textContent=privateProfile.displayName;const headSub=document.createElement('small');headSub.textContent='Tu espacio musical privado';headText.append(headName,headSub);menuHead.append(menuAvatar,headText);menu.append(menuHead);
         const iconPaths={profile:['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2','M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0'],security:['M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11','m9 12 2 2 4-4'],switch:['M3 7h16m-4-4 4 4-4 4','M21 17H5m4-4-4 4 4 4'],logout:['M10 17l5-5-5-5','M15 12H3','M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4']};
         const menuButton=(text,action,kind,tone)=>{const button=document.createElement('button');button.type='button';button.dataset.tone=tone||'lilac';const icon=document.createElement('span');icon.className='profile-menu-icon';icon.setAttribute('aria-hidden','true');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');for(const d of iconPaths[kind]){const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);svg.append(path);}icon.append(svg);const caption=document.createElement('span');caption.textContent=text;button.append(icon,caption);button.onclick=async()=>{button.disabled=true;try{await action();}catch{status.textContent='No se pudo completar la acción. Intenta nuevamente.';}finally{button.disabled=false;}};menu.append(button);return button;};
         menuButton('Volver a mi cuenta',()=>navigateAccount('/woodstock-account-preview.html?view=profile'),'profile','mint');
         menuButton('Correo y contraseña',()=>navigateAccount('/woodstock-account-preview.html?view=security'),'security');
-        const signOut=async()=>{await privateWrites;await accountRequest('logout',privateSlot,{});privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
+        const signOut=async()=>{await finishPrivatePlayback();await privateWrites;await accountRequest('logout',privateSlot,{});privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
         const divider=document.createElement('div');divider.className='profile-menu-divider';menu.append(divider);if(offlineLocal){for(const b of menu.querySelectorAll('button'))b.remove();menuButton('Cambiar de perfil',()=>location.assign('/woodstock-account-preview.html?offline=1'),'switch');menuButton('Entrar a mi cuenta con Internet',()=>location.assign('/woodstock-account-preview.html'),'profile','mint');status.textContent='Modo sin conexión · solo música local';}else{menuButton('Cambiar de usuario',signOut,'switch');menuButton('Cerrar sesión',signOut,'logout','rose');}menu.append(status);profileMenu.append(summary,menu);document.querySelector('.topbar').prepend(profileMenu);
         document.addEventListener('click',e=>{if(!profileMenu.contains(e.target))profileMenu.open=false;});
         profileMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){profileMenu.open=false;summary.focus();}});
         const accountGroup=document.createElement('details');accountGroup.className='settings-group';const accountHeading=document.createElement('summary');accountHeading.textContent='♡ Mi cuenta';const accountBody=document.createElement('div');accountBody.className='settings-group-body';const accountLink=document.createElement('button');accountLink.type='button';accountLink.textContent='Administrar perfil y seguridad';accountLink.onclick=()=>navigateAccount('/woodstock-account-preview.html?view=profile');accountBody.append(accountLink);accountGroup.append(accountHeading,accountBody);document.querySelector('#settings-title').after(accountGroup);if(offlineLocal){accountGroup.hidden=true;const notice=document.createElement('p');notice.className='settings-note';notice.textContent='Sin conexión · Los cambios de cuenta y Gemini no están disponibles.';document.querySelector('#settings-title').after(notice);}
+        if(!offlineLocal){
+          const panel=document.createElement('details');panel.className='cloud-library';const title=document.createElement('summary');title.textContent='↻ Woodstock Connect · Mi reproducción';const content=document.createElement('div');content.className='cloud-content';const note=document.createElement('p');note.className='cloud-help';note.textContent='Tu cola, última posición y ajustes de sonido se guardan en tu cuenta para recuperarlos al entrar desde otro dispositivo. No se mezclan con el otro perfil.';
+          privatePlaybackStatus=document.createElement('p');privatePlaybackStatus.className='cloud-status';privatePlaybackStatus.setAttribute('role','status');privatePlaybackButton=document.createElement('button');privatePlaybackButton.type='button';privatePlaybackButton.hidden=true;
+          privatePlaybackButton.onclick=async()=>{const resume=privatePlaybackResume,t=resume&&tracks.find(x=>x.cloudId===resume.id);if(!t||!canPlayTrack(t)){showToast('La canción ya no está disponible.');return;}const position=resume.position,playing=await playTrack(tracks.indexOf(t));if(playing&&tracks[activeIndex]===t&&Number.isFinite(audio.duration))audio.currentTime=Math.min(position,Math.max(0,audio.duration-.1));};
+          const sync=document.createElement('button');sync.type='button';sync.textContent='Guardar ahora';sync.onclick=()=>finishPrivatePlayback();const controls=document.createElement('div');controls.className='cloud-actions';controls.append(privatePlaybackButton,sync);content.append(note,controls,privatePlaybackStatus);panel.append(title,content);document.querySelector('#drop-zone').before(panel);
+        }
         const offlinePanel=document.createElement('details');offlinePanel.className='cloud-library';offlinePanel.id='private-offline-panel';
         const offlineHeading=document.createElement('summary');offlineHeading.textContent='↓ Música sin conexión';
         const offlineBody=document.createElement('div');offlineBody.className='cloud-content';
@@ -8126,7 +8188,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       syncSettings();
       applyAuroraSetting();
-      restoreLibrary().then(()=>{try{const saved=JSON.parse(readSetting('woodstock-connect-local-queue')||'[]');if(Array.isArray(saved))queue=saved.filter(id=>tracks.some(t=>t.id===id)).slice(0,500);}catch{}connectLocalReady=true;renderQueue();showOfflineStatus();if(privateMode)window.dispatchEvent(new Event('woodstock-library-ready'));updateConnectStatus('Connect · conecta tu biblioteca privada.');return initServerLibrary();}).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
+      restoreLibrary().then(()=>{try{const saved=JSON.parse(readSetting('woodstock-connect-local-queue')||'[]');if(Array.isArray(saved))queue=saved.filter(id=>tracks.some(t=>t.id===id)).slice(0,500);}catch{}connectLocalReady=true;if(privateMode)initializePrivatePlayback();renderQueue();showOfflineStatus();if(privateMode)window.dispatchEvent(new Event('woodstock-library-ready'));updateConnectStatus('Connect · conecta tu biblioteca privada.');return initServerLibrary();}).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
       if(!privateMode&&navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
     })();
   </script>
