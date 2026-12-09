@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 7.3.8 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 7.3.9 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -2106,11 +2106,25 @@
       function musicSelectionSnapshot(result,query,now){
         return {items:result.rows.map((r,i)=>({id:r.track.id,position:result.start+i+1})),query:{...query},total:result.total,expires:now+10*60*1000};
       }
+      function musicSelectionAnchor(selection,now){
+        if(!selection||!Array.isArray(selection.items)||!selection.items.length||!Number.isFinite(selection.expires)||selection.expires<now||selection.expires>now+600000)return null;
+        const positions=new Set();
+        const items=[];
+        for(const row of selection.items){
+          if(!Number.isInteger(row.position)||row.position<1||positions.has(row.position)||typeof row.id!=='string'||!row.id)return null;
+          positions.add(row.position);items.push({id:row.id,position:row.position});
+        }
+        return {kind:'list',reference:'query',items,...(items.length===1?{trackId:items[0].id}:{})};
+      }
+      function musicSelectionMatchesAnchor(selection,anchor,now){
+        const expected=musicSelectionAnchor(selection,now);
+        return !!expected&&contextFresh(anchor,now)&&Array.isArray(anchor.items)&&expected.items.length===anchor.items.length&&expected.items.every((row,i)=>row.id===anchor.items[i]?.id&&row.position===anchor.items[i]?.position);
+      }
       function resolveMusicSelection(selection,library,position,limit,now){
-        if(!selection||selection.expires<now)return {error:'No tengo una búsqueda reciente. Primero consulta canciones.'};
+        if(!musicSelectionAnchor(selection,now))return {error:'No tengo una búsqueda reciente. Primero consulta canciones.'};
         const selected=selection.items.filter(r=>r.position>=position&&r.position<position+limit);
         if(selected.length!==limit)return {error:'Esa posición no está entre los resultados mostrados. Consulta más resultados primero.'};
-        const rows=selected.map(r=>({position:r.position,index:library.findIndex(t=>t.id===r.id)}));
+        const rows=selected.map(r=>({position:r.position,index:library.filter(t=>t.id===r.id).length===1?library.findIndex(t=>t.id===r.id):-1}));
         if(rows.some(r=>r.index<0))return {error:'Alguna canción de esa selección ya no está en la biblioteca. No cambié nada.'};
         return {rows:rows.map(r=>({...r,track:library[r.index]}))};
       }
@@ -3465,6 +3479,7 @@
         chatStatus.textContent = source === 'voice' ? 'Te escuché. Procesando…' : 'Procesando…';
         let reply = '';
         const previousContext=conversationAnchor;
+        if(!musicSelectionMatchesAnchor(lastMusicSelection,previousContext,Date.now()))lastMusicSelection=null;
         conversationAnchor=null;conversationDraft=null;conversationRecording=true;
         const instant=instantPlayerCommand(message);
         try {
@@ -3566,6 +3581,7 @@
             if(mentions)conversationMark({kind:'list',items:mentions,reference:'query'});
           }
           if(conversationRecording&&conversationDraft&&!sequenceStepBlocked(reply,normalizeVoiceText)&&!voiceChoiceState.items.length)conversationAnchor=conversationDraft;
+          if(!musicSelectionMatchesAnchor(lastMusicSelection,conversationAnchor,Date.now()))lastMusicSelection=null;
           appendChat('WOODSTOCK', reply);
           voiceStatus.textContent = reply.length > 200 ? reply.slice(0,197) + '…' : reply;
           chatStatus.textContent = source === 'voice' ? 'Respuesta recibida por voz y escrita en el chat.' : 'Respuesta lista.';
@@ -5676,8 +5692,13 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return {track:tracks[best.index],index:best.index};
       }
       async function executeVoiceCommand(cmd){
-        const before=tracks[activeIndex]?.id;
+        const before=tracks[activeIndex]?.id,selectionBefore=lastMusicSelection;
         const reply=await executeVoiceCommandNative(cmd);
+        // Every numbered list produced by the verified library tools shares the same context.
+        if(conversationRecording&&lastMusicSelection!==selectionBefore&&!sequenceStepBlocked(reply,normalizeVoiceText)){
+          const listAnchor=musicSelectionAnchor(lastMusicSelection,Date.now());
+          if(listAnchor)conversationMark(listAnchor);
+        }
         const track=tracks[activeIndex];
         if(conversationRecording&&track&&!sequenceStepBlocked(reply,normalizeVoiceText)){
           const play=['play','play-query','next','previous','choice','artist-playback'].includes(cmd.type)||cmd.type==='selection-action'&&cmd.operation==='play'||cmd.type==='collection-action'&&['play_one','play_set'].includes(cmd.query?.operation)||cmd.type==='personal-recommendation'&&cmd.operation==='play';
