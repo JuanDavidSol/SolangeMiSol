@@ -407,7 +407,7 @@ const server=http.createServer((req,res)=>{
  }
  // Simulate authenticated account UI independently of real credentials and SMTP.
  let activeAccount=0,pendingEmail=false,oldConfirmed=false,activeEmail='david@example.invalid',resetRequested=false;
- const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};
+ const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};const tastes={1:{revision:null,terms:[]},2:{revision:null,terms:[]}};
  await page.route('**/api/woodstock-account/**',async route=>{
    const req=route.request(),action=new URL(req.url()).pathname.split('/').at(-1),b=req.method()==='POST'?req.postDataJSON():{};
    const profile=()=>({slot:activeAccount,displayName:activeAccount===1?'David':'Solange',avatar:null});
@@ -415,6 +415,11 @@ const server=http.createServer((req,res)=>{
    if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David'},{slot:2,displayName:'Solange'}]});
    if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
    if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3'},{id:'b'.repeat(64),name:'Shared B.mp3'}]);}
+   if(action==='preferences'){
+     assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const p=tastes[activeAccount];
+     if(req.method()==='POST'){assert.equal(b.revision,p.revision);const op=b.operation;p.terms=p.terms.filter(t=>t!==op.term);if(op.type==='add')p.terms.push(op.term);p.revision='rev-'+(++revision);}
+     return reply({preferences:p});
+   }
    if(action==='history'){
      assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const h=histories[activeAccount];
      if(req.method()==='POST'){assert.equal(b.revision,h.revision);const op=b.operation;if(op.type==='enable')h.enabled=op.value;if(op.type==='clear')h.events=[];if(op.type==='play'&&h.enabled)h.events.unshift({id:op.id,trackId:op.trackId,name:op.name,at:Date.now()});h.revision='rev-'+(++revision);}
@@ -453,6 +458,13 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('disponibles'));
  assert.equal(await page.locator('#private-library-items > div').count(),2);
  await page.waitForFunction(()=>document.querySelector('#private-history-status').textContent.includes('disponible'));
+ await page.waitForFunction(()=>document.querySelector('#private-taste-status').textContent.includes('disponibles'));
+ await page.locator('#private-taste-panel summary').click();
+ await page.locator('#private-taste-input').fill('Shared B');
+ await page.locator('#private-taste-add').click();
+ await page.waitForFunction(()=>document.querySelector('#private-taste-status').textContent.includes('actualizado'));
+ assert.match(await page.locator('#private-recommendations').textContent(),/Shared B.mp3.*Coincide con tus gustos/);
+ assert.deepEqual(tastes[2].terms,[]);
  await page.locator('#private-history-panel summary').click();
  assert.equal(await page.locator('#private-history-enabled').isChecked(),true);
  await page.locator('#private-history-enabled').uncheck();
@@ -497,6 +509,10 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#private-history-status').textContent.includes('disponible'));
  assert.equal(await page.locator('#private-history-enabled').isChecked(),true);
  assert.equal(histories[1].enabled,false);
+ await page.waitForFunction(()=>document.querySelector('#private-taste-status').textContent.includes('disponibles'));
+ assert.equal(await page.locator('#private-taste-items button').count(),0);
+ assert.doesNotMatch(await page.locator('#private-recommendations').textContent(),/Shared B.mp3/);
+ assert.deepEqual(tastes[1].terms,['Shared B']);
  assert.deepEqual(personal[1].favorites,['a'.repeat(64)]);
  assert.deepEqual(personal[1].playlists[0].ids,['b'.repeat(64)]);
  await page.locator('#back').click();
