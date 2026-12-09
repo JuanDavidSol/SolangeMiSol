@@ -595,7 +595,7 @@
       <p id="chat-status" role="status" aria-live="polite"></p>
       <details id="woodstock-diagnostics" style="margin-top:10px">
         <summary style="cursor:pointer;font-weight:600">Diagnóstico de Woodstock · local</summary>
-        <p class="settings-note">Resumen técnico de los últimos 100 turnos de esta pestaña. No guarda mensajes, títulos, identificadores, claves ni archivos. No se envía a Gemini.</p>
+        <p class="settings-note">Vista de los últimos 12 turnos; puedes copiar hasta 100 de esta pestaña. No guarda mensajes, títulos, identificadores, claves ni archivos. No se envía a Gemini.</p>
         <pre id="woodstock-diagnostics-output" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;font-size:.82rem" aria-live="off">Todavía no hay peticiones.</pre>
         <button id="woodstock-diagnostics-copy" type="button">Copiar diagnóstico</button>
       </details>
@@ -1903,12 +1903,13 @@
       // Ephemeral, verified conversation context; never persisted or sent to a model.
       function createWoodstockContext(){
         const core={
-          anchor:null,draft:null,recording:false,selection:null,choices:{items:[],expires:0},pending:null,trace:null,history:[],serial:0,
+          anchor:null,draft:null,recording:false,selection:null,choices:{items:[],expires:0},pending:null,trace:null,history:[],serial:0,priorChoices:null,
           begin(now,source,matches){
             const previous=this.anchor&&now>=this.anchor.at&&now-this.anchor.at<=600000?this.anchor:null;
             if(!matches(this.selection,previous,now))this.selection=null;
             if(this.choices.expires<now)this.choices={items:[],expires:0};
-            if(this.pending&&this.pending.expires<now)this.pending=null;
+            // An expired confirmation is consumed by dispatch, never revived from prose.
+            this.priorChoices=this.choices.items;
             this.anchor=null;this.draft=null;this.recording=true;
             this.trace={turn:++this.serial,source:source==='voice'?'voice':'text',started:now,route:'interpretation',inputReference:previous?.kind||'none',inputCount:previous?.items?.length||0,resolution:'not-required',marks:0};
             return previous;
@@ -1919,11 +1920,13 @@
             if(!this.recording||this.draft===false)return;
             if(this.trace)this.trace.marks++;
             if(this.draft){this.draft=false;return;}
-            this.draft={...anchor,at:now};
+            this.draft={...anchor,...(Array.isArray(anchor.items)?{items:anchor.items.map(row=>({...row}))}:{}),at:now};
           },
           finish(now,blocked,matches,exception=false){
             if(!this.recording)return;
-            if(!exception&&!blocked&&this.draft&&!this.choices.items.length)this.anchor=this.draft;
+            if(exception||this.choices.items===this.priorChoices)this.choices={items:[],expires:0};
+            this.priorChoices=null;
+            if(!exception&&!blocked&&this.draft&&!this.choices.items.length&&now>=this.draft.at&&now-this.draft.at<=600000)this.anchor=this.draft;
             if(!matches(this.selection,this.anchor,now))this.selection=null;
             const trace=this.trace;
             if(trace){
@@ -1934,7 +1937,7 @@
             this.recording=false;this.draft=null;this.trace=null;
           },
           reset(){
-            this.anchor=null;this.draft=null;this.recording=false;this.selection=null;this.choices={items:[],expires:0};this.pending=null;this.trace=null;this.history=[];this.serial=0;
+            this.anchor=null;this.draft=null;this.recording=false;this.selection=null;this.choices={items:[],expires:0};this.pending=null;this.trace=null;this.history=[];this.serial=0;this.priorChoices=null;
           }
         };
         return core;
