@@ -11,7 +11,7 @@ No publicar como sustituto de Woodstock 7.4.0 hasta completar el aislamiento del
    - WOODSTOCK_MEMORY_STORE_KEY: secreto existente del servidor para el directorio privado. El correo ya no se obtiene de variables fijas, sino del directorio vinculado a auth.users y actualizado solo tras confirmación.
 4. La ruta /woodstock-account-preview.html solo habilita los controles reales cuando /api/woodstock-account/status informa enabled. Se usa cookie opaca HttpOnly, Secure, SameSite=Strict y sesión de servidor de máximo una hora, sin refresh token. Un reinicio del servidor obliga a entrar de nuevo. Las fotos reales se ven y editan tras iniciar sesión; las tarjetas sin autenticar usan avatares genéricos, para no exponer perfiles privados.
 5. Probar contraseña incorrecta, acceso independiente, recuperación y código caducado, cierre de sesión, dos pestañas y edición propia. Las pruebas del repositorio simulan el proveedor; no sustituyen las pruebas de entrega y autenticación reales.
-6. Pendiente: integrar sesión con biblioteca compartida y reemplazar todas las rutas y claves locales de memoria global por datos individuales; migrar recuerdos antiguos únicamente tras confirmar su titular; bloquear acceso antiguo a memorias cuando se active multiusuario; probar reproductor real completo. No conectar ambas cuentas al flujo anterior mientras esto esté pendiente.
+6. La vista privada ya integra biblioteca de solo lectura, favoritas, listas, historial, gustos y recuerdos explícitos por cuenta. Pendiente: migrar recuerdos antiguos únicamente tras confirmar su titular; bloquear acceso antiguo a memorias cuando se active multiusuario; verificar autenticación, correo, R2 y reproductor con las dos cuentas reales. No conectar ambas cuentas al flujo anterior mientras esto esté pendiente.
 
 WhatsApp requiere otro proveedor de mensajería y verificación de números; no está habilitado.
 
@@ -21,4 +21,16 @@ Mantener Secure Email Change activado (confirmación del correo anterior y nuevo
 
 ## Primera integración R2
 
-La vista de cuenta autenticada puede consultar y reproducir los archivos comunes por /api/woodstock-account/library/tracks y /api/woodstock-account/library/stream/:id?slot=N. No necesita la contraseña antigua de la biblioteca, no crea cookies de streaming antiguas y revalida identidad en cada petición, incluida la lectura parcial de audio. Las rutas Connect, memoria global, escritura, eliminación y metadatos quedan fuera de la lista de rutas permitidas. La vista es deliberadamente de solo lectura; la integración completa con woodstock.html, las favoritas y preferencias privadas, el aislamiento de IndexedDB y la migración de memoria siguen pendientes. Los accesos históricos del reproductor estable siguen intactos; no afirmar que la memoria antigua sea privada por usuario hasta retirar esos accesos tras la migración.
+La vista de cuenta autenticada puede consultar y reproducir los archivos comunes por /api/woodstock-account/library/tracks y /api/woodstock-account/library/stream/:id?slot=N. No necesita la contraseña antigua de la biblioteca, no crea cookies de streaming antiguas y revalida identidad en cada petición, incluida la lectura parcial de audio. Las rutas Connect, memoria global, escritura, eliminación y metadatos quedan fuera de la lista de rutas permitidas. La escritura de archivos comunes permanece deshabilitada en la vista privada. El reproductor privado usa datos de cuenta para favoritas, listas, gustos e historial, no abre IndexedDB de la biblioteca anterior, y conserva los ajustes de sesión en memoria temporal. La migración de recuerdos antiguos sigue pendiente. Los accesos históricos del reproductor estable siguen intactos; no afirmar que la memoria antigua sea privada por usuario hasta retirar esos accesos tras la migración.
+
+## Validación previa a publicación
+
+GitHub Actions: [regresión integral](https://github.com/JuanDavidSol/SolangeMiSol/actions/runs/48220167553), sobre el commit fa79acb9877f757fd22cfd662e8094b4c46c5f16, completada correctamente. Incluye gateway con proveedor simulado, Chromium y regresiones del reproductor. No demuestra que el correo real llegue, que las credenciales reales funcionen ni que la configuración de producción esté lista.
+
+- [ ] Probar acceso, recuperación y cambio de correo con ambas cuentas reales sin compartir contraseñas.
+- [ ] Confirmar reproducción R2 con las dos cuentas y comprobar que un cambio de perfil bloquea las peticiones de la sesión anterior.
+- [ ] Confirmar titularidad y respaldo de la memoria anterior; migrar solo datos expresamente autorizados, sin duplicarlos en ambas cuentas.
+- [ ] Desactivar las rutas de memoria antiguas para el acceso multiusuario y comprobar que no queda una vía alternativa de acceso a memorias privadas.
+- [ ] Verificar en un entorno de pruebas HTTPS y mantener una vía de reversión antes de actualizar main.
+
+Mantener el PR en borrador y la versión 7.4.0 estable hasta completar estas verificaciones.
