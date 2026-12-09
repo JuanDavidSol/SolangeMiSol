@@ -56,7 +56,7 @@ function validLegacyHistory(value){
 }
 function cleanPlayback(v){
   if(!v||typeof v!=='object'||Array.isArray(v))return null;
-  const out={};const bool=['sonora-shuffle','sonora-skipsilence','sonora-accent','sonora-replies','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation'];
+  const out={};const bool=['woodstock-lyrics-ai-auto','sonora-shuffle','sonora-skipsilence','sonora-accent','sonora-replies','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation'];
   const ranges={'sonora-volume':[0,1],'sonora-rate':[.5,2],'sonora-crossfade':[0,15],'sonora-voice-rate':[.5,2],'sonora-last-volume':[0,1]};
   for(const [k,x] of Object.entries(v)){
     if(k==='queue'){if(!Array.isArray(x)||x.length>500||x.some(id=>!trackIdOk(id)))return null;out[k]=x.slice();}
