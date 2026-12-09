@@ -14,5 +14,25 @@ window.WoodstockOffline=(()=>{
   function cleanProfiles(value){if(!Array.isArray(value))return [];return [1,2].map(slot=>{const p=value.find(x=>x?.slot===slot);return {slot,displayName:typeof p?.displayName==='string'&&p.displayName.trim()?p.displayName.slice(0,32):'Perfil '+slot,avatar:validAvatar(p?.avatar)?p.avatar:null};});}
   function rememberProfiles(value){try{const cleaned=cleanProfiles(value);if(cleaned.length===2)localStorage.setItem(profileKey,JSON.stringify(cleaned));}catch{}}
   function profiles(){try{return cleanProfiles(JSON.parse(localStorage.getItem(profileKey)||'[]'));}catch{return [];}}
-  return {save,list,clear,rememberProfiles,profiles};
+  const shellVersion='woodstock-private-static-v4';
+  function workerVersion(worker){return new Promise(resolve=>{if(!worker)return resolve(null);const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();resolve(null)},1200);channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};try{worker.postMessage('woodstock-shell-version',[channel.port2]);}catch{clearTimeout(timer);channel.port1.close();resolve(null);}});}
+  let preparing=null;
+  function prepareShell(){if(preparing)return preparing;preparing=(async()=>{
+    if(!navigator.serviceWorker)return false;
+    const scopes=['/woodstock-private.html','/woodstock-account-preview.html'];
+    const regs=await Promise.all(scopes.map(scope=>navigator.serviceWorker.register('/woodstock-private-sw.js?v=4',{scope,updateViaCache:'none'})));
+    const deadline=Date.now()+25000;
+    while(Date.now()<deadline){
+      const versions=await Promise.all(regs.map(r=>workerVersion(r.active)));
+      const controller=await workerVersion(navigator.serviceWorker.controller);
+      if(versions.every(v=>v===shellVersion)&&controller===shellVersion){
+        const cache=await caches.open(shellVersion);
+        const files=['/woodstock.html','/woodstock-offline.html','/woodstock-offline-store.js?v=4','/solange-theme.js?v=1','/solange-theme.css?v=2'];
+        if((await Promise.all(files.map(p=>cache.match(p)))).every(Boolean))return true;
+      }
+      await new Promise(r=>setTimeout(r,350));
+    }
+    return false;
+  })().catch(()=>false).finally(()=>{preparing=null});return preparing;}
+  return {save,list,clear,rememberProfiles,profiles,prepareShell};
 })();
