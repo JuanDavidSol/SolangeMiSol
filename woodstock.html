@@ -806,7 +806,7 @@
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
       const privateSettings=new Map(),privateRecords=[];
-      let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false;
+      let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false;
       async function accountRequest(action,slot=privateSlot,body){
         const headers={'X-Woodstock-Slot':String(slot)};if(body!==undefined)headers['Content-Type']='application/json';
         const r=await fetch('/api/woodstock-account/'+action,{headers,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
@@ -827,7 +827,7 @@
           const favorites=new Set(collection.collection.favorites),byId=new Map();
           for(const t of inventory){
             const record={id:'r2-'+t.id,cloudId:t.id,name:t.name,file:{name:t.name,size:t.size,type:t.mime||'audio/mpeg'},added:t.added||0,favorite:favorites.has(t.id),remoteOnly:true,tagged:2};
-            privateRecords.push(record);byId.set(t.id,record);
+            privateRecords.push(record);byId.set(t.id,record);privateDesiredFavorites.set(t.id,record.favorite);
           }
           privateSettings.set('sonora-playlists',JSON.stringify(collection.collection.playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.filter(id=>byId.has(id)).map(id=>'r2-'+id)}))));
           const memory={tracks:{},recent:[],preferences:taste.preferences.terms};
@@ -1440,12 +1440,13 @@
           const id=record.cloudId,value=Boolean(record.favorite);
           try{
             // Serialize with history operations; preserve the revision read from this account.
-            if(privatePending||privateCollectionState.favorites.includes(id)!==value){
+            if(privateDesiredFavorites.get(id)!==value){
+              privateDesiredFavorites.set(id,value);
               await privateWrite('collection',{type:'favorite',trackId:id,value});
             }
           }catch(e){
             const track=tracks.find(t=>t.cloudId===id);
-            if(track&&track.favorite===value){track.favorite=privateCollectionState.favorites.includes(id);renderTracks();}
+            if(track&&track.favorite===value){track.favorite=privateCollectionState.favorites.includes(id);privateDesiredFavorites.set(id,track.favorite);renderTracks();}
             if(strict)throw e;
           }
           return;
