@@ -4,6 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#183c35">
+  <script>if(location.pathname==='/woodstock-private.html')document.documentElement.classList.add('woodstock-booting');</script>
+  <style>
+  #woodstock-boot-cover{display:none}
+  html.woodstock-booting{background:radial-gradient(ellipse at 82% 23%,#ffe0bf 0,transparent 40%),radial-gradient(ellipse at 16% 80%,#c5eee0 0,transparent 47%),linear-gradient(135deg,#c9cde7,#e5d3ec 49%,#f5cee0)}
+  html.woodstock-booting body{overflow:hidden;background:transparent}
+  html.woodstock-booting body> :not(#woodstock-boot-cover):not(script){visibility:hidden}
+  html.woodstock-booting #woodstock-boot-cover,#woodstock-boot-cover.revealing{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:radial-gradient(ellipse at 82% 23%,#ffe0bf 0,transparent 40%),radial-gradient(ellipse at 16% 80%,#c5eee0 0,transparent 47%),linear-gradient(135deg,#c9cde7,#e5d3ec 49%,#f5cee0);padding:24px;text-align:center;color:#372c45;font:400 15px/1.5 'DM Sans','Segoe UI',sans-serif;transition:opacity .36s ease}
+  #woodstock-boot-inner{display:grid;justify-items:center;gap:16px}
+  #woodstock-boot-avatar{display:grid;place-items:center;width:96px;height:96px;border:3px solid #fff9;border-radius:50%;overflow:hidden;background:linear-gradient(145deg,#c9e8ea,#bfcedf);font-size:34px;font-weight:700;color:#526377;box-shadow:0 4px 16px #675c8120}
+  #woodstock-boot-avatar.rose{background:linear-gradient(145deg,#f6c8d9,#d6c8f1);color:#875d83}
+  #woodstock-boot-avatar img{width:100%;height:100%;object-fit:cover}
+  #woodstock-boot-heading{font:600 clamp(25px,6vw,38px)/1.12 'Segoe UI',sans-serif;letter-spacing:-.035em;margin:0}
+  #woodstock-boot-note{color:#675b72;margin:0}
+  #woodstock-boot-wave{display:flex;align-items:center;gap:4px;height:32px;margin-top:8px}
+  #woodstock-boot-wave i{width:4px;border-radius:5px;background:linear-gradient(#a78bd6,#e397b8);animation:woodstockBootPulse 1.1s ease-in-out infinite alternate;animation-delay:calc(var(--i)*.09s)}
+  @keyframes woodstockBootPulse{from{transform:scaleY(.45);opacity:.65}to{transform:scaleY(1);opacity:1}}
+  @media(prefers-reduced-motion:reduce){#woodstock-boot-cover{transition:none!important}#woodstock-boot-wave i{animation:none}}
+  </style>
+
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
   <title>WOODSTOCK 7.5.0 | Música y asistente de Snoopy</title>
@@ -581,6 +600,18 @@
 <script src="/solange-theme.js?v=1" data-page="music"></script>
 </head>
 <body>
+<div id="woodstock-boot-cover" role="status" aria-live="polite"><div id="woodstock-boot-inner"><span id="woodstock-boot-avatar">♡</span><h2 id="woodstock-boot-heading">Woodstock</h2><p id="woodstock-boot-note">Tu pequeño universo musical te espera.</p><div id="woodstock-boot-wave" aria-hidden="true"><i style="height:7px;--i:0"></i><i style="height:16px;--i:1"></i><i style="height:25px;--i:2"></i><i style="height:32px;--i:3"></i><i style="height:25px;--i:4"></i><i style="height:16px;--i:5"></i><i style="height:7px;--i:6"></i></div></div></div>
+<script>
+if(document.documentElement.classList.contains('woodstock-booting')){
+  (()=>{const slot=Number(new URLSearchParams(location.search).get('slot'));let p=null;
+  const valid=x=>x&&x.slot===slot&&typeof x.displayName==='string'&&x.displayName.trim()&&x.displayName.length<=32;
+  try{const handoff=JSON.parse(sessionStorage.getItem('woodstock-welcome-handoff-v1')||'null');sessionStorage.removeItem('woodstock-welcome-handoff-v1');if(valid(handoff)&&Number.isFinite(handoff.at)&&Date.now()-handoff.at>=0&&Date.now()-handoff.at<30000)p=handoff;}catch{}
+  if(!p)try{const profiles=JSON.parse(localStorage.getItem('woodstock-offline-selector-v1')||'[]');if(Array.isArray(profiles))p=profiles.find(valid)||null;}catch{}
+  if(!p)return;const avatar=document.getElementById('woodstock-boot-avatar');avatar.classList.toggle('rose',slot===2);document.getElementById('woodstock-boot-heading').textContent='Hola, '+p.displayName+' ♡';avatar.textContent=Array.from(p.displayName)[0]||'♡';
+  if(typeof p.avatar==='string'&&p.avatar.length<=180000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.avatar)){const img=document.createElement('img');img.src=p.avatar;img.alt='';avatar.replaceChildren(img);}
+  })();
+}
+</script>
   <main class="page">
     <header class="topbar">
       <span class="brand-mark" aria-hidden="true"><img src="img/personajes/woodstock.png" alt=""></span>
@@ -971,20 +1002,13 @@
       function finishPrivateWelcome(){
         const cover=privateWelcomeCover;if(!cover)return;privateWelcomeCover=null;
         const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-        setTimeout(()=>{cover.style.opacity='0';cover.style.pointerEvents='none';setTimeout(()=>cover.remove(),reduced?0:380);},reduced?0:Math.max(0,350-(performance.now()-privateWelcomeStarted)));
+        setTimeout(()=>{cover.classList.add('revealing');document.documentElement.classList.remove('woodstock-booting');requestAnimationFrame(()=>{cover.style.opacity='0';cover.style.pointerEvents='none';setTimeout(()=>cover.remove(),reduced?0:380);});},reduced?0:Math.max(0,350-(performance.now()-privateWelcomeStarted)));
       }
       if(privateMode){
-        privateWelcomeStarted=performance.now();const cover=document.createElement('div');privateWelcomeCover=cover;
-        cover.style.cssText='position:fixed;inset:0;z-index:2147483647;background:radial-gradient(ellipse at 82% 23%,#ffe0bf 0,transparent 40%),radial-gradient(ellipse at 16% 80%,#c5eee0 0,transparent 47%),linear-gradient(135deg,#c9cde7,#e5d3ec 49%,#f5cee0);color:#443653;display:grid;place-items:center;font:600 18px system-ui;transition:opacity .36s ease;padding:24px;text-align:center';
-        cover.setAttribute('role','status');cover.setAttribute('aria-live','polite');
-        const welcome=document.createElement('div');welcome.style.cssText='display:grid;justify-items:center;gap:16px';
-        const avatar=document.createElement('span');avatar.style.cssText='display:grid;place-items:center;width:96px;height:96px;border:3px solid #fff9;border-radius:50%;overflow:hidden;background:linear-gradient(145deg,#c9e8ea,#bfcedf);font-size:34px;box-shadow:0 4px 16px #675c8120';avatar.textContent='♡';
-        const heading=document.createElement('div');heading.style.cssText='font:600 clamp(25px,6vw,38px)/1.2 system-ui;letter-spacing:-.035em';heading.textContent='Woodstock';
-        const note=document.createElement('div');note.style.cssText='font:400 15px system-ui;color:#675b72';note.textContent='Preparando tu pequeño universo musical…';
-        const wave=document.createElement('div');wave.setAttribute('aria-hidden','true');wave.style.cssText='display:flex;align-items:center;gap:4px;height:32px;margin-top:8px';
-        for(const [i,height] of [7,16,25,32,25,16,7].entries()){const bar=document.createElement('i');bar.style.cssText='width:4px;height:'+height+'px;border-radius:5px;background:linear-gradient(#a78bd6,#e397b8)';wave.append(bar);if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&bar.animate)bar.animate([{transform:'scaleY(.45)',opacity:.65},{transform:'scaleY(1)',opacity:1}],{duration:1100,delay:i*90,direction:'alternate',iterations:Infinity,easing:'ease-in-out'});}
-        welcome.append(avatar,heading,note,wave);cover.append(welcome);document.body.append(cover);
-        function welcomeProfile(p){if(!p)return;heading.textContent='Hola, '+p.displayName+' ♡';note.textContent='Tu pequeño universo musical te espera.';avatar.textContent=Array.from(p.displayName||'♡')[0]||'♡';if(p.slot===2)avatar.style.background='linear-gradient(145deg,#f6c8d9,#d6c8f1)';if(typeof p.avatar==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.avatar)){const img=document.createElement('img');img.alt='';img.src=p.avatar;img.style.cssText='width:100%;height:100%;object-fit:cover';avatar.replaceChildren(img);}}
+        privateWelcomeStarted=performance.now();const cover=document.getElementById('woodstock-boot-cover');privateWelcomeCover=cover;
+        const avatar=document.getElementById('woodstock-boot-avatar'),heading=document.getElementById('woodstock-boot-heading');
+        function welcomeProfile(p){if(!p)return;heading.textContent='Hola, '+p.displayName+' ♡';avatar.classList.toggle('rose',p.slot===2);
+          const old=avatar.querySelector('img');if(typeof p.avatar==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.avatar)){if(old?.getAttribute('src')!==p.avatar){const img=document.createElement('img');img.alt='';img.src=p.avatar;avatar.replaceChildren(img);}}else if(old||avatar.textContent!==(Array.from(p.displayName||'♡')[0]||'♡'))avatar.textContent=Array.from(p.displayName||'♡')[0]||'♡';}
 
         try{
           privateSlot=Number(new URLSearchParams(location.search).get('slot'));
