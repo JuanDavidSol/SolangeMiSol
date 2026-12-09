@@ -301,7 +301,9 @@ const server=http.createServer((req,res)=>{
  await send('Muéstrame cinco resultados ordenados por título','Hay más resultados disponibles.');
  const displayed=await page.locator('#chat-feed').evaluate(e=>e.lastElementChild.textContent);
  assert(displayed.includes('Encontré 14 canciones.'));
- assert(displayed.includes('3. Intelligence-c'));
+ const displayedRows=await page.locator('#chat-feed .chat-message').last().locator('ol li').evaluateAll(rows=>rows.map(r=>({number:r.value,text:r.textContent})));
+ assert.deepEqual(displayedRows.map(r=>r.number),[1,2,3,4,5],JSON.stringify(displayedRows));
+ assert.match(displayedRows[2].text,/Intelligence-c/i,JSON.stringify(displayedRows));
  const collectionCalls=calls;
  await send('Reproduce la opción 3','Referencia verificada');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-c'));
@@ -312,7 +314,10 @@ const server=http.createServer((req,res)=>{
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-e'));
  await send('Muéstrame los resultados del seis al diez','Hay más resultados disponibles.');
  const pageTwo=await page.locator('#chat-feed').evaluate(e=>e.lastElementChild.textContent);
- assert(pageTwo.includes('6. Intelligence-f')&&pageTwo.includes('8. Intelligence-h'));
+ const pageTwoRows=await page.locator('#chat-feed .chat-message').last().locator('ol li').evaluateAll(rows=>rows.map(r=>({number:r.value,text:r.textContent})));
+ assert.deepEqual(pageTwoRows.map(r=>r.number),[6,7,8,9,10],JSON.stringify(pageTwoRows));
+ assert.match(pageTwoRows[0].text,/Intelligence-f/i,JSON.stringify(pageTwoRows));
+ assert.match(pageTwoRows[2].text,/Intelligence-h/i,JSON.stringify(pageTwoRows));
  const pageTwoCalls=calls;
  await send('Reproduce la opción 8','Referencia verificada');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-h'));
