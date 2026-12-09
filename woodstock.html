@@ -806,10 +806,11 @@
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
       const privateSettings=new Map(),privateRecords=[];
-      let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false;
-      async function accountRequest(action,slot=privateSlot){
-        const r=await fetch('/api/woodstock-account/'+action,{headers:{'X-Woodstock-Slot':String(slot)},credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)});
-        if(!r.ok)throw Error('Sesión privada no disponible.');
+      let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false;
+      async function accountRequest(action,slot=privateSlot,body){
+        const headers={'X-Woodstock-Slot':String(slot)};if(body!==undefined)headers['Content-Type']='application/json';
+        const r=await fetch('/api/woodstock-account/'+action,{headers,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
+        if(!r.ok)throw Object.assign(Error('No se pudo confirmar la operación privada (HTTP '+r.status+').'),{status:r.status});
         return r.json();
       }
       if(privateMode){
@@ -822,6 +823,7 @@
           privateProfile=me.profile;
           const [inventory,collection,history,taste]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),accountRequest('history'),accountRequest('preferences')]);
           if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists)||!Array.isArray(history.history?.events)||!Array.isArray(taste.preferences?.terms))throw Error('Datos privados no válidos');
+          privateCollectionState=collection.collection;privateHistoryState=history.history;
           const favorites=new Set(collection.collection.favorites),byId=new Map();
           for(const t of inventory){
             const record={id:'r2-'+t.id,cloudId:t.id,name:t.name,file:{name:t.name,size:t.size,type:t.mime||'audio/mpeg'},added:t.added||0,favorite:favorites.has(t.id),remoteOnly:true,tagged:2};
@@ -1178,6 +1180,7 @@
         musicMemory.tracks[key]={...data,plays:(old?.plays||0)+1,finished:old?.finished||0,skipped:old?.skipped||0,last:now};
         musicMemory.recent.unshift({...data,key,at:now});
         memoryCounted=true;saveMusicMemory();
+        if(typeof privateMode!=='undefined'&&privateMode&&privateHistoryState?.enabled&&/^[a-f0-9]{64}$/.test(track.cloudId||''))privateWrite('history',{type:'play',id:crypto.randomUUID(),trackId:track.cloudId,name:track.file.name}).catch(()=>{});
       }
       // Only count an explicit early Next as a weak negative signal.
       function recordEarlySkip(track){
@@ -1379,9 +1382,10 @@
         }
         return null;
       }
-      document.querySelector('#memory-enabled').addEventListener('change',e=>{musicMemoryEnabled=e.target.checked;saveSetting('woodstock-memory-enabled',String(musicMemoryEnabled));renderMusicMemory();if(musicMemoryEnabled)scheduleMemorySync();});
+      document.querySelector('#memory-enabled').addEventListener('change',e=>{if(typeof privateMode!=='undefined'&&privateMode){const value=e.target.checked;e.target.disabled=true;privateWrite('history',{type:'enable',value}).then(state=>{musicMemoryEnabled=state.enabled;renderMusicMemory();}).catch(()=>renderMusicMemory()).finally(()=>{e.target.disabled=false;});return;}musicMemoryEnabled=e.target.checked;saveSetting('woodstock-memory-enabled',String(musicMemoryEnabled));renderMusicMemory();if(musicMemoryEnabled)scheduleMemorySync();});
       document.querySelector('#memory-share').addEventListener('change',e=>{musicMemoryShare=e.target.checked;saveSetting('woodstock-memory-share',String(musicMemoryShare));renderMusicMemory();});
       document.querySelector('#memory-clear').addEventListener('click',()=>{
+        if(typeof privateMode!=='undefined'&&privateMode){showToast('Borra el historial y los gustos desde tu pantalla de cuenta.');return;}
         if(!confirm('¿Borrar las reproducciones y preferencias de este dispositivo? Se sincronizará el borrado de este dispositivo si estás conectado. La memoria de otros dispositivos y tu biblioteca se conservarán.'))return;
         musicMemory=emptyMusicMemory();memoryCounted=!audio.paused;saveMusicMemory();showToast('Memoria musical borrada.');
       });
@@ -1416,8 +1420,36 @@
 
       const databasePromise = openLibraryDatabase();
 
+      function privateWrite(action,operation){
+        privatePending++;
+        const task=privateWrites.then(async()=>{
+          if(privateLeaving||privateWriteFailed)throw Error('Guardado detenido; vuelve a abrir tu cuenta.');
+          const state=action==='collection'?privateCollectionState:privateHistoryState;
+          if(!state)throw Error('No se cargaron los datos privados.');
+          const result=await accountRequest(action,privateSlot,{revision:state.revision,operation});
+          if(!result[action]||typeof result[action].revision!=='string'&&result[action].revision!==null)throw Error('Respuesta de guardado no válida.');
+          if(action==='collection')privateCollectionState=result.collection;else privateHistoryState=result.history;
+          return result[action];
+        });
+        privateWrites=task.catch(()=>{privateWriteFailed=true;showToast('Guardado privado no confirmado. Vuelve a abrir tu cuenta antes de realizar más cambios.');}).finally(()=>{privatePending--;});
+        return task;
+      }
       async function writeRecord(record,strict=false) {
-        if(typeof privateMode!=='undefined'&&privateMode)return;
+        if(typeof privateMode!=='undefined'&&privateMode){
+          if(!record||!/^[a-f0-9]{64}$/.test(record.cloudId||'')||!privateCollectionState)return;
+          const id=record.cloudId,value=Boolean(record.favorite);
+          try{
+            // Serialize with history operations; preserve the revision read from this account.
+            if(privatePending||privateCollectionState.favorites.includes(id)!==value){
+              await privateWrite('collection',{type:'favorite',trackId:id,value});
+            }
+          }catch(e){
+            const track=tracks.find(t=>t.cloudId===id);
+            if(track&&track.favorite===value){track.favorite=privateCollectionState.favorites.includes(id);renderTracks();}
+            if(strict)throw e;
+          }
+          return;
+        }
         const database = await databasePromise;
         if (!database) {if(strict)throw Error('Almacenamiento local no disponible');return;}
         await new Promise((resolve,reject) => {
@@ -5322,7 +5354,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function playTrack(index, remember = true) {
         const track = tracks[index];
         if (!track) return Promise.resolve(false);
-        if(track.remoteOnly&&(track.cloudMissing||!cloudToken||cloudProvider.value!=='r2'||navigator.onLine===false)){showToast('Conecta la biblioteca para escuchar esta canción o utiliza una copia descargada.');return Promise.resolve(false);}
+        if(track.remoteOnly&&!canPlayTrack(track)){showToast('Conecta la biblioteca para escuchar esta canción o utiliza una copia descargada.');return Promise.resolve(false);}
         if (remember && activeIndex !== index) {
           if (activeIndex >= 0) playHistory.push(activeIndex);
           forwardHistory = [];
@@ -5386,7 +5418,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         renderTracks();
       }
 
-      function canPlayTrack(t){return Boolean(t&&(!t.remoteOnly||!t.cloudMissing&&cloudToken&&cloudProvider.value==='r2'&&navigator.onLine!==false));}
+      function canPlayTrack(t){return Boolean(t&&(!t.remoteOnly||!t.cloudMissing&&(typeof privateMode!=='undefined'&&privateMode?!privateLeaving:cloudToken&&cloudProvider.value==='r2')&&navigator.onLine!==false));}
       function nextTrack(automatic = false) {
         if (!tracks.length) return false;
         if (automatic === true && repeatMode === 'one' && activeIndex >= 0) {
@@ -7603,7 +7635,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       autoIdentify.addEventListener('change',()=>{if(autoIdentify.checked)reviewPendingMusic();});
       if(!privateMode&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
       if(privateMode){
-        const banner=document.createElement('div');banner.style.cssText='padding:12px;margin:12px;border:1px solid #aaa;border-radius:12px;background:#eee5f5;color:#443653;font:14px system-ui';const text=document.createElement('p');text.textContent='Vista privada de prueba · '+privateProfile.displayName+'. Música compartida; tus favoritas, listas y ajustes se cargan de tu perfil. Los cambios hechos en este reproductor duran solo esta sesión. Guarda cambios permanentes en la pantalla de cuenta.';const back=document.createElement('button');back.textContent='Volver a mi cuenta';back.onclick=()=>location.replace('/woodstock-account-preview.html');banner.append(text,back);document.body.prepend(banner);
+        const banner=document.createElement('div');banner.style.cssText='padding:12px;margin:12px;border:1px solid #aaa;border-radius:12px;background:#eee5f5;color:#443653;font:14px system-ui';const text=document.createElement('p');text.textContent='Vista privada de prueba · '+privateProfile.displayName+'. Música compartida; tus favoritas, listas y ajustes se cargan de tu perfil. Las favoritas y nuevas reproducciones se guardan en tu cuenta. Los cambios de listas, gustos y ajustes todavía duran solo esta sesión; edítalos permanentemente desde tu cuenta.';const back=document.createElement('button');back.textContent='Volver a mi cuenta';back.onclick=async()=>{back.disabled=true;await privateWrites;location.replace('/woodstock-account-preview.html');};banner.append(text,back);document.body.prepend(banner);
         for(const id of ['cloud-library','cloud-access-prompt','file-picker','folder-picker','connect-enabled','memory-sync-now','memory-clear-cloud','cloud-auto-upload','cloud-auto-offline','set-remember-key','cloud-connect','cloud-upload','cloud-download']){const el=document.getElementById(id);if(el){el.hidden=true;el.disabled=true;}}
         const leave=()=>{if(privateLeaving)return;privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
         const check=async()=>{try{const me=await accountRequest('me');if(me.profile?.slot!==privateSlot)leave();}catch{leave();}};
