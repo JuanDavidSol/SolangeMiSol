@@ -3,7 +3,6 @@
 // Feature stays disabled until two account emails, an HTTPS origin and a public Auth key are configured.
 const crypto=require('node:crypto');
 const security=require('./security');
-const kinds=new Set(['conversation']);
 const trackIdOk=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const listIdOk=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v);
 function cleanCollection(value){
@@ -266,17 +265,33 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'La colección cambió. Actualiza antes de continuar.');
         return respond(res,200,{collection:state});
       }
-      if(action==='memory'){
-        const kind=url.searchParams.get('kind');if(!kinds.has(kind))throw fail(400,'Tipo de memoria no válido.');
-        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.'+kind;
-        if(req.method==='GET'){const rows=await request(query+'&select=payload,updated_at','GET',undefined,s.token);return respond(res,200,{memory:rows?.[0]||null});}
-        if(req.method==='POST'){
-          const b=await body(req);if(!b.payload||typeof b.payload!=='object'||Array.isArray(b.payload)||Buffer.byteLength(JSON.stringify(b.payload))>240000)throw fail(400,'Memoria no válida.');
-          const rows=await request('/rest/v1/woodstock_private_memory?on_conflict=user_id,kind','POST',{user_id:row.user_id,kind,payload:b.payload,updated_at:new Date(clock()).toISOString()},s.token,'resolution=merge-duplicates,return=representation');
-          if(!Array.isArray(rows)||rows.length!==1)throw fail(403,'No se pudo guardar la memoria.');
-          return respond(res,200,{ok:true});
-        }
-        if(req.method==='DELETE'){await request(query,'DELETE',undefined,s.token,'return=minimal');return respond(res,200,{ok:true});}
+      if(action==='conversation'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.conversation';
+        const rows=await request(query+'&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Memoria conversacional no disponible.');
+        const old=rows[0]?.payload,validText=v=>typeof v==='string'&&v.trim()===v&&v.length>0&&v.length<=600&&!/[\u0000-\u001f\u007f]/.test(v);
+        if(rows.length&&(!old||!listIdOk(old.revision)||typeof old.enabled!=='boolean'||!Array.isArray(old.notes)||old.notes.length>30||old.notes.some(n=>!n||!listIdOk(n.id)||!validText(n.text)||!Number.isSafeInteger(n.at))))throw fail(409,'Memoria existente no válida; se conserva intacta.');
+        const state=old||{revision:null,enabled:false,notes:[]};
+        if(req.method==='GET')return respond(res,200,{conversation:state});
+        const b=await body(req,4096),op=b.operation;
+        if(b.revision!==state.revision)throw fail(409,'La memoria cambió en otro dispositivo. Actualiza antes de continuar.');
+        if(!op||typeof op!=='object')throw fail(400,'Operación no válida.');
+        if(op.type==='enable'&&typeof op.value==='boolean')state.enabled=op.value;
+        else if(op.type==='clear')state.notes=[];
+        else if(op.type==='remove'&&listIdOk(op.id))state.notes=state.notes.filter(n=>n.id!==op.id);
+        else if(op.type==='note'){
+          if(!state.enabled)throw fail(403,'Activa tu memoria antes de guardar.');
+          const value=typeof op.text==='string'?op.text.trim():'';
+          if(!validText(value)||state.notes.length>=30)throw fail(400,'Escribe una nota de 1 a 600 caracteres y conserva hasta 30.');
+          state.notes.unshift({id:crypto.randomUUID(),text:value,at:clock()});
+        }else throw fail(400,'Operación no válida.');
+        const prior=state.revision;state.revision=crypto.randomUUID();
+        const record={payload:state,updated_at:new Date(clock()).toISOString()};
+        const saved=prior===null
+          ?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'conversation'},s.token,'return=representation')
+          :await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'La memoria cambió. Actualiza antes de continuar.');
+        return respond(res,200,{conversation:state});
       }
       return respond(res,404,{error:'Operación no disponible.'});
     }catch(e){return respond(res,e.status||502,{error:e.status?e.message:'Servicio de cuentas no disponible.'});}
