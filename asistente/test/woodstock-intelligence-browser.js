@@ -411,9 +411,9 @@ const server=http.createServer((req,res)=>{
  const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};const tastes={1:{revision:null,terms:[]},2:{revision:null,terms:[]}};const notes={1:{revision:null,enabled:false,notes:[]},2:{revision:null,enabled:false,notes:[]}};
  await page.route('**/api/woodstock-account/**',async route=>{
    const req=route.request(),action=new URL(req.url()).pathname.split('/').at(-1),b=req.method()==='POST'?req.postDataJSON():{};
-   const profile=()=>({slot:activeAccount,displayName:activeAccount===1?'David':'Solange',avatar:activeAccount===1?testAvatar:null});
+   const profile=()=>({slot:activeAccount,displayName:activeAccount===1?'David':'Solange',avatar:testAvatar});
    const reply=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
-   if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David'},{slot:2,displayName:'Solange'}]});
+   if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David',avatar:testAvatar},{slot:2,displayName:'Solange',avatar:testAvatar}]});
    if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
    if(new URL(req.url()).pathname.includes('/library/stream/')){
      assert.equal(new URL(req.url()).searchParams.get('slot'),String(activeAccount));
@@ -460,6 +460,8 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#mode-label').textContent.includes('ACCESO PRIVADO'));
  assert.equal(await page.locator('#name-0').textContent(),'David');
  assert.equal(await page.locator('#name-1').textContent(),'Solange');
+ assert.equal(await page.locator('#avatar-0 img').count(),1);
+ assert.equal(await page.locator('#avatar-1 img').count(),1);
  await page.locator('[data-slot="0"]').click();
  await page.locator('#login-password').fill('incorrect');await page.locator('#login-submit').click();
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('incorrecta'));
@@ -543,7 +545,7 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.locator('#name-0').textContent(),'David');
  assert.equal(await page.locator('#name-1').textContent(),'Solange');
  assert.equal(await page.locator('#avatar-0 img').count(),1);
- assert.equal(await page.locator('#avatar-1 img').count(),0);
+ assert.equal(await page.locator('#avatar-1 img').count(),1);
  await page.reload({waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('#avatar-0 img')?.src.startsWith('data:image/jpeg'));
  await page.locator('[data-slot="1"]').click();
