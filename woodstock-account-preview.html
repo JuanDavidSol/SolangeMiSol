@@ -69,12 +69,14 @@ function renderPrivateHistory(){
   const ready=Boolean(privateHistory)&&!historyBusy&&!busy;
   $('private-history-enabled').checked=historyTogglePending===null?Boolean(privateHistory?.enabled):historyTogglePending;
   $('private-history-enabled').disabled=!ready;
-  $('private-history-clear').disabled=!ready||!privateHistory?.events.length;
+  const oldRecent=privateHistory?.legacy?.recent||[];
+  $('private-history-clear').disabled=!ready||(!privateHistory?.events.length&&!oldRecent.length);
   const container=$('private-history-items');container.replaceChildren();
-  for(const event of (privateHistory?.events||[]).slice(0,30)){
+  const recent=[...(privateHistory?.events||[]),...oldRecent.map(r=>({name:[r.artist,r.title].filter(Boolean).join(' – '),at:r.at}))].sort((a,b)=>b.at-a.at);
+  for(const event of recent.slice(0,30)){
     const p=document.createElement('p');p.className='notice';p.textContent=event.name+' · '+new Date(event.at).toLocaleString('es');container.append(p);
   }
-  if(privateHistory&&!privateHistory.events.length)container.textContent='Todavía no hay reproducciones guardadas.';
+  if(privateHistory&&!recent.length)container.textContent='Todavía no hay reproducciones guardadas.';
   if(!privateHistory)$('private-history-status').textContent='';
 }
 function acceptHistory(data){const h=data?.history;if(!h||typeof h.enabled!=='boolean'||!Array.isArray(h.events)||!(h.revision===null||typeof h.revision==='string'))throw Error('Historial no válido.');privateHistory=h;}
