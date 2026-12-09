@@ -830,15 +830,16 @@
             privateRecords.push(record);byId.set(t.id,record);privateDesiredFavorites.set(t.id,record.favorite);
           }
           privateSettings.set('sonora-playlists',JSON.stringify(collection.collection.playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.map(id=>'r2-'+id)}))));
-          const memory={tracks:{},recent:[],preferences:taste.preferences.terms};
+          const legacy=history.history.legacy;
+          const memory={tracks:{...(legacy?.tracks||{})},recent:[...(legacy?.recent||[])],preferences:taste.preferences.terms.slice()};
           for(const event of history.history.events){
             const t=byId.get(event.trackId);if(!t)continue;
             const key='file:'+t.name.slice(0,180)+'|'+t.file.size,old=memory.tracks[key];
             const title=t.name.replace(/\.[^.]+$/,'').slice(0,100);
-            memory.tracks[key]={title,artist:'',genre:'',plays:(old?.plays||0)+1,finished:0,skipped:0,last:Math.max(old?.last||0,event.at)};
-            memory.recent.push({title,artist:'',genre:'',key,at:event.at});
+            memory.tracks[key]={title:old?.title||title,artist:old?.artist||'',genre:old?.genre||'',plays:(old?.plays||0)+1,finished:old?.finished||0,skipped:old?.skipped||0,last:Math.max(old?.last||0,event.at)};
+            memory.recent.push({title:memory.tracks[key].title,artist:memory.tracks[key].artist,genre:memory.tracks[key].genre,key,at:event.at});
           }
-          memory.recent=memory.recent.slice(0,60);
+          memory.recent=memory.recent.sort((a,b)=>b.at-a.at).slice(0,60);
           privateSettings.set('woodstock-music-memory-v1',JSON.stringify(memory));
           privateSettings.set('woodstock-memory-enabled',String(history.history.enabled===true));
           for(const key of ['woodstock-memory-share','woodstock-auto-upload','woodstock-auto-offline','woodstock-connect-enabled','woodstock-auto-identify','woodstock-auto-lyrics','woodstock-identify-ai','sonora-ai-enabled','sonora-ai-remember'])privateSettings.set(key,'false');
