@@ -250,6 +250,12 @@ const server=http.createServer((req,res)=>{
  await send('¿Cuál era la que escuchamos antes?','¿Quieres que la ponga de nuevo?');
  await send('Sí por favor','Referencia verificada');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
+ await send('¿Me puedes recordar qué canción escuchamos antes?','¿Quieres que la ponga de nuevo?');
+ await send('Sí, por supuesto','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
+ await send('¿Qué estaba sonando antes?','¿Quieres que la ponga de nuevo?');
+ await send('Sí, dale, ponla','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
  assert.equal(calls,historyCalls);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
