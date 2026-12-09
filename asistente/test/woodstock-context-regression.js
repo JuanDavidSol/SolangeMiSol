@@ -272,4 +272,65 @@ check(()=>assert.equal(anchor739({...snapshotExact739,items:[...snapshotExact739
 check(()=>assert.equal(matches739(snapshotExact739,{...anchorExact739,items:anchorExact739.items.slice().reverse()},now),false));
 check(()=>assert.equal(matches739(snapshotExact739,{...anchorExact739,items:anchorExact739.items.map(r=>({...r,id:'different'}))},now),false));
 console.log('Additional 7.3.9 numbered-list checks: '+(count-before739));
+
+// 7.4.0: exercise the actual session core over complete turn sequences.
+const before740=count;
+const core740=new Function(slice('function createWoodstockContext(','const woodstockContext=createWoodstockContext();')+';return createWoodstockContext;')();
+const turn740=(core,time,route,fn,blocked=false,exception=false,source='text')=>{
+ const previous=core.begin(time,source,matches739);core.route(route);
+ fn(previous);core.finish(time+1,blocked,matches739,exception);return core.history.at(-1);
+};
+for(const total of [50,100,200]){
+ const c=core740();let time=now;
+ for(let i=0;i<total;i++){
+  time+=100;
+  const mode=i%10;
+  const trace=turn740(c,time,['query','ordinal','contextual','general','ordinal','query','query','ordinal','query','ordinal'][mode],previous=>{
+   if(mode===0||mode===5||mode===8){
+    c.selection=snapshot739(result739,{operation:'list'},time);
+    c.mark(anchor739(c.selection,time),time);
+   }else if(mode===1){
+    const r=resolve(ordinal('Reproduce la opción 3',norm),previous,state739,time);
+    check(()=>assert.equal(r.id,'s3'));c.resolved('action-verified');
+    c.mark({...previous,trackId:r.id},time);
+   }else if(mode===2){
+    const r=resolve(intent('guárdala',norm,num),previous,state739,time);
+    check(()=>assert.equal(r.id,'s3'));c.mark({...previous,trackId:r.id},time);
+   }else if(mode===4||mode===7){
+    check(()=>assert.equal(resolve(ordinal('Reproduce la opción 3',norm),previous,state739,time).type,'context-invalid'));c.resolved('rejected');
+   }else if(mode===6){
+    c.mark({kind:'track',trackId:'s1'},time);c.mark({kind:'track',trackId:'s2'},time);
+   }else if(mode===9){
+    const r=resolve(ordinal('Reproduce la opción 3',norm),previous,{...state739,trackIds:state739.trackIds.filter(id=>id!=='s3')},time);
+    check(()=>assert.equal(r.type,'context-invalid'));c.resolved('rejected');
+   }
+  },[4,7,9].includes(mode),false,i%2?'voice':'text');
+  check(()=>assert.equal(trace.turn,i+1));
+  check(()=>assert.equal(c.history.length,Math.min(i+1,100)));
+  check(()=>assert.equal(c.recording,false));
+  check(()=>assert.equal(trace.conflict,mode===6));
+  check(()=>assert.equal(trace.outputReference,[0,1,2,5,8].includes(mode)?'list':'none'));
+  check(()=>assert.equal(JSON.stringify(trace).includes('s3'),false));
+ }
+ check(()=>assert.equal(c.history[0].turn,Math.max(1,total-99)));
+ c.reset();check(()=>assert.deepEqual([c.anchor,c.selection,c.pending,c.choices.items.length,c.history.length,c.serial],[null,null,null,0,0,0]));
+}
+{
+ const c=core740();c.mark({kind:'track',trackId:'s1'},now);check(()=>assert.equal(c.draft,null));
+ turn740(c,now,'query',()=>{c.selection=snapshot739(result739,{},now);c.mark(anchor739(c.selection,now),now);});
+ turn740(c,now+600001,'ordinal',previous=>check(()=>assert.equal(previous,null)),true);
+ check(()=>assert.equal(c.selection,null));
+ turn740(c,now+600010,'voice',()=>{c.choices={items:['s1','s2'],expires:now+600100};});
+ check(()=>assert.equal(c.choices.items.length,2));
+ turn740(c,now+600020,'general',()=>{});
+ check(()=>assert.equal(c.choices.items.length,0));
+ turn740(c,now+600030,'gemini',()=>{c.mark({kind:'track',trackId:'s1'},now+600030);},true,true);
+ check(()=>assert.equal(c.anchor,null));check(()=>assert.equal(c.history.at(-1).result,'error'));
+ turn740(c,now+600040,'query',()=>{c.mark({kind:'track',trackId:'s2'},now+600040);},true);
+ check(()=>assert.equal(c.anchor,null));
+ c.pending={trackId:'s1',expires:now};
+ c.begin(now+600050,'text',matches739);check(()=>assert.equal(c.pending.trackId,'s1'));
+ c.reset();check(()=>assert.equal(c.pending,null));
+}
+console.log('Additional 7.4.0 session lifecycle checks: '+(count-before740));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
