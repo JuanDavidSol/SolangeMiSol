@@ -837,11 +837,11 @@
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="/woodstock-offline-store.js?v=4"></script>
+  <script src="/woodstock-offline-store.js?v=5"></script>
   <script>
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
-      const privateSettings=new Map(),privateRecords=[];
+      const privateSettings=new Map(),privateRecords=[];let privateCachedMetadata=new Map();
       const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
       async function accountRequest(action,slot=privateSlot,body){
@@ -856,6 +856,7 @@
         try{
           privateSlot=Number(new URLSearchParams(location.search).get('slot'));
           if(![1,2].includes(privateSlot))throw Error('Perfil inválido');
+          try{privateCachedMetadata=new Map((await WoodstockOffline.metadata()).map(r=>[r.id,r.data]));}catch{}
           if(offlineLocal){
             const display=WoodstockOffline.profiles().find(p=>p.slot===privateSlot);privateProfile=display||{slot:privateSlot,displayName:'Perfil '+privateSlot,avatar:null};
             privateCollectionState={revision:null,favorites:[],playlists:[]};privateHistoryState={revision:null,enabled:false,events:[]};privatePreferencesState={revision:null,terms:[]};privateConversationState={revision:null,enabled:false,notes:[]};
@@ -4837,6 +4838,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             added: record.added || Date.now(),
             title: record.title, artist: record.artist, album: record.album, genre: record.genre, cover: record.cover, coverFromCatalog:record.coverFromCatalog, lyrics: record.lyrics, lyricsDelay:lyricsDelay(record), lyricsAlignment:record.lyricsAlignment, musicMetadata:record.musicMetadata, identifyDiagnostic:record.identifyDiagnostic, identifyAdvice:record.identifyAdvice, identifyCandidates:record.identifyCandidates, cachedFingerprint:record.cachedFingerprint, composer:record.composer, year:record.year, cloudId:record.cloudId, cloudPending:Boolean(record.cloudPending), newMusicReview:Boolean(record.newMusicReview),
           };
+          if(privateMode&&privateCachedMetadata.has(record.cloudId)){const data=privateCachedMetadata.get(record.cloudId);applyMusicMetadata(track,data);if(Number.isFinite(data.duration))track.duration=data.duration;}
           tracks.push(track);
           if (!remoteOnly&&record.tagged !== 2) queueTags(file).then(tags => { Object.assign(track, tags); writeRecord(recordFor(track)); scheduleRender(); });
         }
@@ -7842,7 +7844,29 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         window.addEventListener('offline',()=>{clearTimeout(offlineDownloadTimer);refreshOffline();});
         openOffline.onclick=()=>{if(offlineShellReady)location.assign('/woodstock-private.html?slot='+privateSlot+'&offline=1');};
         window.addEventListener('load',()=>{if(!downloading)refreshOffline();});
-        window.addEventListener('woodstock-library-ready',()=>{offlineLibraryReady=true;refreshOffline();schedulePrivateOffline();});
+        let sharedMetadataBusy=false;
+        async function syncPrivateMetadata(){
+          if(offlineLocal||privateLeaving||sharedMetadataBusy||navigator.onLine===false)return;
+          sharedMetadataBusy=true;
+          try{
+            for(const t of tracks.slice()){
+              if(privateLeaving||navigator.onLine===false)break;
+              if(!/^[a-f0-9]{64}$/.test(t.cloudId||''))continue;
+              try{
+                const data=await accountRequest('library/tracks/'+t.cloudId+'/metadata');
+                if(privateLeaving||!tracks.includes(t)||!data||typeof data!=='object'||Array.isArray(data))continue;
+                const shared=await WoodstockOffline.saveMetadata(t.cloudId,data);
+                if(privateLeaving)break;
+                if(typeof shared.lyrics==='string')t.lyrics=shared.lyrics;
+                applyMusicMetadata(t,shared);if(Number.isFinite(shared.duration)&&!Number.isFinite(t.duration))t.duration=shared.duration;
+                if(tracks[activeIndex]===t){extrasFor='';lyricsRenderedFor='';renderLyrics(t);updateAuroraLyrics(t);}
+                scheduleRender();
+              }catch(e){if([401,403,409].includes(e?.status))break;}
+            }
+          }finally{sharedMetadataBusy=false;}
+        }
+        window.addEventListener('online',()=>{if(offlineLibraryReady)syncPrivateMetadata();});
+        window.addEventListener('woodstock-library-ready',()=>{offlineLibraryReady=true;refreshOffline();schedulePrivateOffline();syncPrivateMetadata();});
         if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
         const memoryGuide=document.createElement('details'),memoryTitle=document.createElement('summary'),memoryInstructions=document.createElement('p');
         memoryTitle.textContent='Mi memoria conversacional privada';
