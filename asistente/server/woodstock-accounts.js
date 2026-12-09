@@ -203,10 +203,11 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         collectionChange(state,b.operation,()=>crypto.randomUUID());
         const prior=state.revision;
         state.revision=crypto.randomUUID();
+        if(Buffer.byteLength(JSON.stringify(state))>240000)throw fail(400,'La colección alcanzó su límite de almacenamiento.');
         const record={payload:state,updated_at:new Date(clock()).toISOString()};
         const saved=prior===null
           ?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'personal_playlists'},s.token,'return=representation')
-          :await request(query+'&payload->>revision=eq.'+prior,'PATCH',record,s.token,'return=representation');
+          :await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
         if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'La colección cambió. Actualiza antes de continuar.');
         return respond(res,200,{collection:state});
       }
