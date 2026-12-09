@@ -137,4 +137,27 @@ check(()=>assert.equal(recorded(named,rec,named[1],t=>t.id),null));
 check(()=>assert.equal(recorded(named,[{key:'lana'},{key:'missing'},{key:'eminem'}],named[0],t=>t.id),null));
 check(()=>assert.equal(recorded([...named,{...named[1],id:'duplicate',key:'eminem'}],rec,named[0],t=>t.key||t.id),null));
 check(()=>assert.equal(recorded(named,rec,null,t=>t.id),null));
+// 7.3.6: natural follow-ups and negative controls, with verified track identity.
+for(const phrase of ['Sí, por supuesto','Por supuesto','Desde luego','Sí desde luego']){
+ check(()=>assert.deepEqual(accept(phrase,offer,norm,now),{kind:'track',operation:'play'},phrase));
+ check(()=>assert.equal(accept(phrase,{...offer,offerPlay:false},norm,now),null,phrase));
+ check(()=>assert.equal(accept(phrase,offer,norm,now+600001),null,phrase));
+}
+for(const phrase of ['Vuelve a ponerla','Vuelve a reproducirla','Sí, dale, ponla','Claro, ponla','Sí, por supuesto, reprodúcela','Sí, ponla por favor']){
+ check(()=>assert.deepEqual(intent(phrase,norm,num),{kind:'track',operation:'play'},phrase));
+ check(()=>assert.equal(run(phrase,offer).id,'b',phrase));
+ check(()=>assert.equal(run(phrase,offer,{...state,trackIds:['a']}).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,offer,state,now+600001).type,'context-invalid',phrase));
+}
+for(const [phrase,operation] of [['Guárdala','favorite'],['Ponla al final de la cola','queue'],['Añádela al final de la cola','queue']]){
+ check(()=>assert.deepEqual(run(phrase,offer),{type:'context-track',id:'b',operation},phrase));
+ check(()=>assert.equal(run(phrase,null).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,offer,{...state,trackIds:['a']}).type,'context-invalid',phrase));
+}
+for(const phrase of ['¿Me puedes recordar qué canción escuchamos antes?','¿Cuál fue la última canción antes de esta?','¿Qué estaba sonando antes?','¿Qué canción escuchamos hace un momento?','¿Cuál fue el último tema antes de la actual?'])check(()=>assert.equal(question(phrase,norm),'previous',phrase));
+for(const phrase of ['Qué canción escuchamos hace un momento en la película','Qué canción escuchamos hace un momento y ponla','Cuál fue la última canción antes de viajar','No me recuerdes qué canción escuchamos antes'])check(()=>assert.equal(question(phrase,norm),null,phrase));
+for(const phrase of ['No vuelvas a ponerla','Sí pero no la pongas','Sí dale ponla y borra todo','Guárdala y borra todo','No la guardes','Ponla al final de la cola y baja el volumen']){
+ check(()=>assert.equal(intent(phrase,norm,num),null,phrase));
+ check(()=>assert.equal(accept(phrase,offer,norm,now),null,phrase));
+}
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
