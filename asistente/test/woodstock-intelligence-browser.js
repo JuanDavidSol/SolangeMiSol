@@ -694,16 +694,28 @@ const server=http.createServer((req,res)=>{
      assert.equal(await autoPage.locator('.mobile-dock').isVisible(),true);
      await autoPage.locator('[data-mobile-target=library]').click();
      assert.equal(await autoPage.locator('[data-mobile-target=library]').getAttribute('aria-current'),'true');
+     assert.equal(await autoPage.locator('#drop-zone').isVisible(),true);
+     assert.equal(await autoPage.locator('.player').isVisible(),false);
+     assert.equal(await autoPage.locator('#sonora-chat').isVisible(),false);
      assert(await autoPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'mobile horizontal overflow '+width);
      await autoPage.locator('[data-mobile-target=assistant]').click();
      assert.equal(await autoPage.locator('[data-mobile-target=assistant]').getAttribute('aria-current'),'true');
+     assert.equal(await autoPage.locator('#sonora-chat').isVisible(),true);
+     assert.equal(await autoPage.locator('#drop-zone').isVisible(),false);
+     assert.equal(await autoPage.locator('.topbar .solange-theme-toggle').isVisible(),true);
      await autoPage.locator('[data-mobile-target=settings]').click();
      assert.equal(await autoPage.locator('#settings').isVisible(),true);
      await autoPage.locator('#close-settings').click();
      await autoPage.locator('[data-mobile-target=player]').click();
+     assert.equal(await autoPage.locator('.player').isVisible(),true);
+     assert.equal(await autoPage.locator('#sonora-chat').isVisible(),false);
+     assert.equal(await autoPage.locator('#drop-zone').isVisible(),false);
    }
    await autoPage.setViewportSize({width:1280,height:800});
    assert.equal(await autoPage.locator('.mobile-dock').isVisible(),false);
+   assert.equal(await autoPage.locator('.player').isVisible(),true);
+   assert.equal(await autoPage.locator('#drop-zone').isVisible(),true);
+   assert.equal(await autoPage.locator('#sonora-chat').isVisible(),true);
  }finally{await autoContext.close();}
  const offlineContext=await browser.newContext();
  try{
