@@ -362,28 +362,46 @@ const server=http.createServer((req,res)=>{
  assert.match(await diag.textContent(),/#1 · text · ordinal/);
  assert.match(await diag.textContent(),/rejected/);
  assert.equal(calls,beforeDiagCalls);
- // Account UI preview: no credentials accepted, two isolated draft photos and mobile layout.
+ // Account UI preview: two fixed profiles, password and recovery screens, isolated draft photos.
  await page.goto(origin+'/woodstock-account-preview.html',{waitUntil:'domcontentloaded'});
- assert.equal(await page.locator('input[type=email]').isDisabled(),true);
- assert.equal(await page.locator('input[type=password]').isDisabled(),true);
+ assert.equal(await page.locator('#select .profile').count(),2);
+ assert.equal(await page.getByText('Agregar perfil',{exact:true}).count(),0);
+ for(const slot of [0,1]){
+   await page.locator('[data-slot="'+slot+'"]').click();
+   assert.equal(await page.locator('#login').isVisible(),true);
+   assert.equal(await page.locator('#login input[type=password]').isDisabled(),true);
+   assert.equal(await page.locator('#login-name').textContent(),slot===0?'Tu perfil':'Su perfil');
+   await page.locator('#forgot').click();
+   assert.equal(await page.locator('#recovery').isVisible(),true);
+   await page.locator('#email-recovery').click();
+   assert.equal(await page.locator('#reset').isVisible(),true);
+   assert.equal(await page.locator('#reset input:disabled').count(),2);
+   await page.locator('#back').click();await page.locator('#back').click();await page.locator('#back').click();
+   assert.equal(await page.locator('#select').isVisible(),true);
+ }
  await page.locator('#tab-profile').click();
+ await page.locator('[data-edit-slot="0"]').click();
  await page.locator('#display-name').fill('Mi perfil');
  await page.locator('#save').click();
  assert.equal(await page.locator('#name-0').textContent(),'Mi perfil');
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
  await page.locator('#photo').setInputFiles({name:'profile.png',mimeType:'image/png',buffer:png});
  await page.waitForFunction(()=>document.querySelector('#avatar-0 img')?.src.startsWith('data:image/jpeg'));
- await page.locator('[data-slot="1"]').click();
+ await page.locator('[data-edit-slot="1"]').click();
  assert.equal(await page.locator('#avatar-edit img').count(),0);
  await page.locator('#display-name').fill('Otro perfil');await page.locator('#save').click();
  assert.equal(await page.locator('#name-1').textContent(),'Otro perfil');
- await page.locator('[data-slot="0"]').click();assert.equal(await page.locator('#avatar-edit img').count(),1);
+ await page.locator('[data-edit-slot="0"]').click();assert.equal(await page.locator('#avatar-edit img').count(),1);
  await page.locator('#remove').click();assert.equal(await page.locator('#avatar-0 img').count(),0);
  await page.locator('#photo').setInputFiles({name:'bad.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg/>')});
  await page.waitForFunction(()=>document.querySelector('#photo-error').textContent.includes('JPG'));
+ await page.locator('#back').click();
  for(const width of [320,390,768,1280]){
    await page.setViewportSize({width,height:900});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow at '+width);
+   await page.locator('[data-slot="1"]').click();
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'login overflow at '+width);
+   await page.locator('#back').click();
  }
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
