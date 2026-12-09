@@ -356,4 +356,28 @@ for(const invalid of [null,{}, {...auditPending,expires:Infinity},{...auditPendi
  check(()=>assert.equal(resolve(ordinal('Reproduce la opción 3',norm),c.anchor,state739,now+21).id,'s3'));
 }
 console.log('Additional 7.4.0 audit checks: '+(count-beforeAudit740));
+
+const before741=count;
+const {cleanLongMemory:clean741,parseLongMemoryIntent:parse741,longMemorySafeText:safe741}=new Function(slice('const LONG_MEMORY_KEY=','function loadLongMemory(')+';return {cleanLongMemory,parseLongMemoryIntent,longMemorySafeText};')();
+const entry741=(id,kind,at,text='Una conversación sobre química',reply='Una explicación')=>({id,kind,at,text,reply,trackId:'private',command:{type:'play'}});
+for(const days of [-1,0,1,29,30,31,365])for(const kind of ['chat','note','action','confirmation'])for(const val of ['Tema de estudio','Mi contraseña es ejemplo','token de acceso 123','contacto test@example.org','AIza'+'x'.repeat(30),'']){
+ const row=entry741('a',kind,now-days*86400000,val);
+ const data=clean741({entries:[row]},now).entries;
+ const valid=days>=0&&days<=30&&['chat','note'].includes(kind)&&val==='Tema de estudio';
+ check(()=>assert.equal(data.length,valid?1:0));
+ if(valid)check(()=>assert.equal('command' in data[0]||'trackId' in data[0],false));
+}
+const list741=Array.from({length:100},(_,i)=>entry741('a'+i,i%2?'note':'chat',now-i));
+const cleaned741=clean741({entries:list741},now);
+check(()=>assert.equal(cleaned741.entries.length,60));
+check(()=>assert.equal(cleaned741.entries.filter(e=>e.kind==='chat').length,30));
+check(()=>assert.equal(cleaned741.entries.filter(e=>e.kind==='note').length,30));
+check(()=>assert.equal(clean741({entries:[list741[0],list741[0]]},now).entries.length,1));
+check(()=>assert.equal(clean741({entries:[entry741('a','chat',now,'hola','password secreto')]},now).entries.length,0));
+check(()=>assert.equal(safe741('x'.repeat(900),600).length,600));
+for(const t of ['¿De qué hablamos la última vez?','Qué recuerdas de mi','Muestra mis recuerdos'])check(()=>assert.equal(parse741(t,norm)?.type,'recall'));
+for(const t of ['Retoma la conversación anterior','Continuemos con la conversación anterior','Sigamos con lo que hablamos la última vez'])check(()=>assert.equal(parse741(t,norm)?.type,'resume'));
+check(()=>assert.deepEqual(parse741('Recuerda para futuras conversaciones que prefiero respuestas cortas',norm),{type:'note',text:'prefiero respuestas cortas'}));
+for(const t of ['Recuerda que me gusta escuchar jazz','Reproduce la opción 3','Guárdala','Sí','Retoma la conversación anterior y pon música','Qué canción escuchamos antes'])check(()=>assert.equal(parse741(t,norm),null));
+console.log('Additional 7.4.1 long-memory checks: '+(count-before741));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
