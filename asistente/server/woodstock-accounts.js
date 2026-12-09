@@ -67,6 +67,7 @@ function cleanPlayback(v){
       out[k]={signature:x.signature,delay:Math.round(x.delay*10)/10,times:times===null?null:times.slice()};
     }
     else if(k==='woodstock-mic-language'&&['es-PE','es-MX','es-ES','es-US','en-US'].includes(x))out[k]=x;
+    else if(k==='woodstock-smart-mix-style'&&['short','balanced','long'].includes(x))out[k]=x;
     else if(k==='woodstock-mic-review'&&['smart','always'].includes(x))out[k]=x;
     else if(bool.includes(k)&&['true','false'].includes(x))out[k]=x;
     else if(Object.hasOwn(ranges,k)&&typeof x==='string'&&x.trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=ranges[k][0]&&Number(x)<=ranges[k][1])out[k]=x;
