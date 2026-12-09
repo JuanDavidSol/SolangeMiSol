@@ -1962,6 +1962,7 @@
               fragment.append(activeList);
             }
             const li = document.createElement('li');
+            if(bullet[2]){const number=Number(bullet[2]);if(Number.isSafeInteger(number)&&number>=0&&number<=2147483647)li.value=number;}
             inlineChatMarkdown(li, bullet[3]); activeList.append(li);
             continue;
           }
