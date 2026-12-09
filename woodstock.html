@@ -1004,7 +1004,9 @@
           memory.recent=memory.recent.sort((a,b)=>b.at-a.at).slice(0,60);
           privateSettings.set('woodstock-music-memory-v1',JSON.stringify(memory));
           privateSettings.set('woodstock-memory-enabled',String(history.history.enabled===true));
-          for(const key of ['woodstock-memory-share','woodstock-auto-upload','woodstock-auto-offline','woodstock-connect-enabled','woodstock-auto-identify','woodstock-auto-lyrics','woodstock-identify-ai','sonora-ai-enabled','sonora-ai-remember'])privateSettings.set(key,'false');
+          for(const key of ['woodstock-memory-share','woodstock-auto-upload','woodstock-auto-offline','woodstock-connect-enabled','woodstock-auto-lyrics','woodstock-identify-ai','sonora-ai-enabled','sonora-ai-remember'])privateSettings.set(key,'false');
+          privateSettings.set('woodstock-auto-identify','true');
+          try{privateSettings.set('woodstock-auto-lyrics',String(localStorage.getItem('woodstock-shared-lyrics-consent-v1')==='true'));}catch{}
           const check=await accountRequest('me');if(check.profile?.slot!==privateSlot)throw Error('Perfil cambió');
           }
           cover.remove();
@@ -5027,6 +5029,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       autoLyrics.addEventListener('change',()=>{
         if(autoLyrics.checked&&!confirm('¿Autorizas consultar y guardar las letras disponibles en tu biblioteca privada? Activa esta opción solo si tienes permiso para conservarlas.'))autoLyrics.checked=false;
         saveSetting('woodstock-auto-lyrics',String(autoLyrics.checked));
+        if(privateMode&&!offlineLocal){try{localStorage.setItem('woodstock-shared-lyrics-consent-v1',String(autoLyrics.checked));}catch{}if(autoLyrics.checked){for(const t of tracks)if(!t.lyrics&&!t.musicMetadata?.instrumental){t.newMusicReview=true;updateIdentifyDiagnostic(t,{autoRetryCount:0,autoRetryAt:0});}reviewPendingMusic();}}
       });
       const identifyAI=document.querySelector('#identify-ai');
       identifyAI.checked=readSetting('woodstock-identify-ai')!=='false';
@@ -5222,9 +5225,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function metadataForCloud(track){
         return {...track.musicMetadata,title:track.title,artist:track.artist,album:track.album,genre:track.genre,year:track.musicMetadata?.year||track.year,composers:track.musicMetadata?.composers?.length?track.musicMetadata.composers:track.composer?[track.composer]:undefined,lyrics:track.lyrics,duration:Number.isFinite(track.duration)?track.duration:undefined};
       }
+      function canSyncMusicMetadata(track){return Boolean(track.cloudId&&!track.cloudMissing&&(privateMode?privateLibraryOnline():cloudToken));}
       async function pushTrackMetadata(track){
-        if(!track.cloudId||track.cloudMissing||!cloudToken)return;
+        if(!canSyncMusicMetadata(track))return;
         const data=metadataForCloud(track);
+        if(privateMode){await privateUpdateMetadata(track,data);return;}
         await cloudRequest('/api/sonora/r2/tracks/'+encodeURIComponent(track.cloudId)+'/metadata',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
       }
       function validCatalogArtwork(value){
@@ -5260,6 +5265,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const lyrics=data.syncedLyrics||data.plainLyrics;
           if(!tracks.includes(track)||track.lyrics)return Boolean(track.lyrics);
           if(typeof lyrics!=='string'||!lyrics.trim()||lyrics.length>200000)throw Error('No hay letra');
+          if(privateMode){await privateUpdateMetadata(track,{lyrics});if(!automatic)showToast('Letra guardada en la biblioteca compartida.');return true;}
           track.lyrics=lyrics;await writeRecord(recordFor(track));extrasFor='';scheduleRender();
           if(!automatic&&track.cloudId&&cloudToken)try{await pushTrackMetadata(track);}catch{showToast('Letra guardada localmente; falta sincronizar R2.');return true;}
           if(!automatic)showToast('Letra guardada.');return true;
@@ -5327,7 +5333,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(!tracks.includes(track))return;
         updateIdentifyDiagnostic(track,{sync:track.cloudId?'pending':'',enrichmentAt:Date.now()});
         await saveIdentifyResult(track);
-        if(track.cloudId&&cloudToken)try{await pushTrackMetadata(track);updateIdentifyDiagnostic(track,{sync:'saved'});await saveIdentifyResult(track);}catch{}
+        if(canSyncMusicMetadata(track))try{await pushTrackMetadata(track);updateIdentifyDiagnostic(track,{sync:'saved'});await saveIdentifyResult(track);}catch{}
         identifyStatus.textContent=labelOf(track)+' · '+(missingMusicFields(track).join(' · ')||'Ficha completa');
       }
       function queueEnrichment(track,force=false){
@@ -5378,7 +5384,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         await loadTrackCover(track);
         if(!tracks.includes(track))return;
         await writeRecord(recordFor(track));extrasFor='';scheduleRender();
-        if(track.cloudId&&cloudToken)try{await pushTrackMetadata(track);updateIdentifyDiagnostic(track,{sync:'saved'});await saveIdentifyResult(track);}catch{showToast('Identificado localmente; falta sincronizar R2.');return;}
+        if(canSyncMusicMetadata(track))try{await pushTrackMetadata(track);updateIdentifyDiagnostic(track,{sync:'saved'});await saveIdentifyResult(track);}catch{showToast('Identificado localmente; falta sincronizar R2.');return;}
         showToast('Coincidencia elegida: '+labelOf(track));
         await queueEnrichment(track,true);
       }
@@ -5443,6 +5449,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(track.identifyPending)return track.identifyPending;
         const work=identifyChain.then(async()=>{
           if(!tracks.includes(track))return;
+          if(privateMode&&!privateLibraryOnline())return;
+          if(privateMode&&!Number.isFinite(track.duration))await privateProbeDuration(track);
           if(!force&&isIdentified(track)){await completeMusicFields(track);return;}
           if(track.musicMetadata?.acousticId){await completeMusicFields(track);return;}
           updateIdentifyDiagnostic(track,{state:'working',reason:'',code:0});
@@ -5509,7 +5517,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       document.querySelector('#identify-library').addEventListener('click',async event=>{
         if(identifyBatchRunning)return;
         const button=event.currentTarget;button.disabled=true;identifyBatchRunning=true;identifyBatchStop=false;identifyStop.hidden=false;identifyStop.disabled=false;
-        const pending=tracks.filter(t=>cloudConfig?.acousticEnabled&&cloudToken?!t.musicMetadata?.acousticId||t.identifyDiagnostic?.sync==='pending'||missingMusicFields(t).length:!isIdentified(t));
+        const pending=tracks.filter(t=>privateMode?(!isIdentified(t)||missingMusicFields(t).length||t.identifyDiagnostic?.sync==='pending'):cloudConfig?.acousticEnabled&&cloudToken?!t.musicMetadata?.acousticId||t.identifyDiagnostic?.sync==='pending'||missingMusicFields(t).length:!isIdentified(t));
         identifyProgress.max=Math.max(1,pending.length);identifyProgress.value=0;identifyProgress.hidden=false;
         let done=0;
         try{
@@ -5572,6 +5580,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         for(const file of files){const track=target||tracks.find(t=>base(t.file.name)===base(file.name));if(!track){failed++;continue;}try{const lyrics=(await file.text()).slice(0,200000);if(!lyrics.trim())throw Error('Letra vacía.');await privateUpdateMetadata(track,{lyrics});track.lyricsDelay=0;track.lyricsAlignment=null;count++;}catch{failed++;}}
         showToast(count+' letras compartidas guardadas.'+(failed?' '+failed+' sin guardar.':''));
       }
+      async function privateProbeDuration(track,file=null){
+        if(Number.isFinite(track.duration)&&track.duration>0)return track.duration;
+        const probe=new Audio();probe.preload='metadata';const temporary=file instanceof Blob?URL.createObjectURL(file):null;
+        return await new Promise(resolve=>{let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(timer);const duration=probe.duration;if(Number.isFinite(duration)&&duration>0&&tracks.includes(track))track.duration=duration;probe.removeAttribute('src');probe.load();if(temporary)URL.revokeObjectURL(temporary);resolve(track.duration);};const timer=setTimeout(finish,8000);probe.addEventListener('loadedmetadata',finish,{once:true});probe.addEventListener('error',finish,{once:true});probe.src=temporary||track.url;});
+      }
       async function privateAddSharedFiles(fileList){
         if(!privateLibraryOnline()||!privateLibraryReady){showToast('Conéctate para añadir música.');return;}if(privateLibraryBusy){showToast('Ya hay una operación de biblioteca en curso.');return;}
         const files=[...fileList],audioFiles=files.filter(f=>/\.(mp3|m4a|wav|ogg|flac|aac|opus)$/i.test(f.name)),lrc=files.filter(f=>/\.lrc$/i.test(f.name));
@@ -5585,11 +5598,12 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             const item=result.track;if(result.skipped)duplicates++;else added++;if(privateLeaving)break;
             let local=null;try{await WoodstockOffline.save(item.id,item.name,file);local=new File([file],item.name,{type:item.mime});}catch{}
             const track=privateNewTrack(item,local);renderTracks();
-            if(!result.skipped){try{const tags=await queueTags(file),data={};for(const k of ['title','artist','album','genre','year','lyrics'])if(typeof tags?.[k]==='string'&&tags[k])data[k]=tags[k];if(tags?.composer)data.composers=[String(tags.composer)];if(Object.keys(data).length)await privateUpdateMetadata(track,data);}catch{metadataPending++;}}
+            if(!result.skipped){track.newMusicReview=true;try{const [tags,duration]=await Promise.all([queueTags(file),privateProbeDuration(track,file)]),data={};for(const k of ['title','artist','album','genre','year','lyrics'])if(typeof tags?.[k]==='string'&&tags[k])data[k]=tags[k];if(tags?.composer)data.composers=[String(tags.composer)];if(Number.isFinite(duration)&&duration>0)data.duration=duration;if(tags?.cover)track.cover=tags.cover;if(Object.keys(data).length)await privateUpdateMetadata(track,data);}catch{metadataPending++;}}
+            else if(!isIdentified(track)||(autoLyrics.checked&&!track.lyrics&&!track.musicMetadata?.instrumental))track.newMusicReview=true;
           }catch(e){failed++;lastError=e.message;if([401,403,409].includes(e.status)){failed+=audioFiles.length-i-1;break;}}
         }if(lrc.length)await privateAttachLyrics(lrc);
         const message=added+' canciones añadidas · '+duplicates+' duplicadas omitidas'+(failed?' · '+failed+' no subidas: '+lastError:'')+(metadataPending?' · '+metadataPending+' con información pendiente.':'.');privateLibraryMessage(message);showToast(message);
-        }finally{privateLibraryBusy=false;privateLibraryControls();renderTracks();window.dispatchEvent(new Event('woodstock-library-ready'));}
+         }finally{privateLibraryBusy=false;privateLibraryControls();renderTracks();window.dispatchEvent(new Event('woodstock-library-ready'));if(autoIdentify.checked)setTimeout(reviewPendingMusic,100);}
       }
       function privateEditTrack(track){
         if(!privateLibraryOnline()){showToast('Conéctate para editar la canción.');return;}
@@ -7937,7 +7951,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       // One background task at a time; persist retry dates so reloads do not hammer providers.
       let automaticReviewRunning=false,automaticReviewCursor=0,automaticLibraryReady=false;
       function needsAutomaticReview(t){
-        return Boolean(t.newMusicReview)&&(!isIdentified(t)||(!t.lyrics&&!t.musicMetadata?.instrumental&&autoLyrics.checked)||(t.cloudId&&cloudToken&&t.identifyDiagnostic?.sync==='pending'));
+        return Boolean(t.newMusicReview)&&(!isIdentified(t)||(!t.lyrics&&!t.musicMetadata?.instrumental&&autoLyrics.checked)||(canSyncMusicMetadata(t)&&t.identifyDiagnostic?.sync==='pending')||(privateMode&&missingMusicFields(t).some(f=>!f.startsWith('letra'))));
       }
       async function finishNewMusicReview(track){
         if(!tracks.includes(track)||!track.newMusicReview)return;
@@ -7947,22 +7961,24 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         await saveIdentifyResult(track);
       }
       async function reviewPendingMusic(){
-        if(!automaticLibraryReady||automaticReviewRunning||identifyBatchRunning||!autoIdentify.checked||document.hidden||navigator.onLine===false||cloudBusy||tracks.some(t=>t.identifyPending))return;
+        if(!automaticLibraryReady||automaticReviewRunning||identifyBatchRunning||!autoIdentify.checked||document.hidden||navigator.onLine===false||cloudBusy||(privateMode&&(!privateLibraryOnline()||privateLibraryBusy))||tracks.some(t=>t.identifyPending))return;
         const now=Date.now(),ordered=tracks.slice(automaticReviewCursor).concat(tracks.slice(0,automaticReviewCursor));
         const track=ordered.find(t=>needsAutomaticReview(t)&&Number(t.identifyDiagnostic?.autoRetryAt||0)<=now);
         if(!track)return;
         automaticReviewRunning=true;automaticReviewCursor=(tracks.indexOf(track)+1)%Math.max(1,tracks.length);
         try{
           if(isIdentified(track)){
-            if(!track.lyrics&&!track.musicMetadata?.instrumental&&autoLyrics.checked){
+            if(privateMode&&missingMusicFields(track).some(f=>!f.startsWith('letra')))await queueEnrichment(track,true);
+            else if(!track.lyrics&&!track.musicMetadata?.instrumental&&autoLyrics.checked){
               if(track.musicMetadata?.lyricsId)await loadAuthorizedLyrics(track,true);
               else await queueEnrichment(track,true);
             }
-            if(track.cloudId&&cloudToken&&track.identifyDiagnostic?.sync==='pending')try{await pushTrackMetadata(track);updateIdentifyDiagnostic(track,{sync:'saved'});}catch{}
+            if(canSyncMusicMetadata(track)&&track.identifyDiagnostic?.sync==='pending')try{await pushTrackMetadata(track);updateIdentifyDiagnostic(track,{sync:'saved'});}catch{}
           }else await identifyTrack(track,true);
         }catch{}finally{
           try{await finishNewMusicReview(track);}finally{
           automaticReviewRunning=false;
+            if(privateMode)setTimeout(reviewPendingMusic,1200);
           }
         }
       }
@@ -8054,11 +8070,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
               if(!/^[a-f0-9]{64}$/.test(t.cloudId||''))continue;
               try{
                 const data=await accountRequest('library/tracks/'+t.cloudId+'/metadata');
-                if(privateLeaving||!tracks.includes(t)||!data||typeof data!=='object'||Array.isArray(data))continue;
+                if(privateLeaving||!tracks.includes(t)||t.identifyPending||privateLibraryBusy||!data||typeof data!=='object'||Array.isArray(data))continue;
                 const shared=await WoodstockOffline.saveMetadata(t.cloudId,data);
                 if(privateLeaving)break;
                 if(typeof shared.lyrics==='string')t.lyrics=shared.lyrics;
-                for(const k of ['title','artist','album','genre','year'])if(typeof shared[k]==='string'&&shared[k])t[k]=shared[k];privateCachedMetadata.set(t.cloudId,shared);applyMusicMetadata(t,shared);if(Number.isFinite(shared.duration)&&!Number.isFinite(t.duration))t.duration=shared.duration;
+                for(const k of ['title','artist','album','genre','year'])if(typeof shared[k]==='string'&&shared[k])t[k]=shared[k];privateCachedMetadata.set(t.cloudId,data);applyMusicMetadata(t,data);if(Number.isFinite(shared.duration)&&!Number.isFinite(t.duration))t.duration=shared.duration;
                 if(tracks[activeIndex]===t){extrasFor='';lyricsRenderedFor='';renderLyrics(t);updateAuroraLyrics(t);}
                 scheduleRender();
               }catch(e){if([401,403,409].includes(e?.status))break;}
@@ -8074,6 +8090,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         memoryTitle.textContent='Mi memoria conversacional privada';
         memoryInstructions.textContent='Escribe o di: «Activa mi memoria conversacional», «Recuerda en mi memoria conversacional: ...», «Muestra mis recuerdos conversacionales», «Retoma mi recuerdo 1» u «Olvida mi recuerdo 1». Para enviar un solo recuerdo a Gemini, escribe «Consulta mi recuerdo 1 con Gemini: tu pregunta». No se guarda el chat completo ni se envían recuerdos automáticamente. Puedes pausar la memoria cuando quieras.';
         memoryGuide.append(memoryTitle,memoryInstructions);document.querySelector('#chat-feed').before(memoryGuide);if(offlineLocal){memoryGuide.hidden=true;const banner=document.createElement('p');banner.className='cloud-status';banner.textContent='Sin conexión · música descargada y controles locales. Las memorias personales no se han cargado.';document.querySelector('.intro').append(banner);}
+        const musicPanel=document.createElement('details');musicPanel.className='cloud-library';musicPanel.id='private-music-info';const musicSummary=document.createElement('summary');musicSummary.textContent='♪ Identificación y ficha musical';const musicBody=document.createElement('div');musicBody.className='cloud-content';const info=document.createElement('p');info.className='cloud-help';info.textContent='Woodstock busca automáticamente información de las canciones nuevas y comparte los datos confirmados con ambos perfiles. Puedes revisar las canciones anteriores y activar las letras autorizadas.';musicBody.append(info);
+        for(const id of ['auto-identify','enrich-library','identify-report-button','identify-progress','identify-report','identify-status']){const el=document.getElementById(id);if(el)musicBody.append(['auto-identify','enrich-library','identify-report-button'].includes(id)?el.closest('.cloud-actions'):el);}
+        identifyStatus.textContent='Identificación por catálogo y metadatos. Los datos sin coincidencia confirmada quedarán pendientes.';
+        musicPanel.append(musicSummary,musicBody);document.querySelector('#drop-zone').before(musicPanel);if(offlineLocal)musicPanel.hidden=true;
         for(const id of ['cloud-library','cloud-access-prompt','connect-enabled','memory-sync-now','memory-clear-cloud','cloud-auto-upload','cloud-auto-offline','set-remember-key','cloud-connect','cloud-upload','cloud-download']){const el=document.getElementById(id);if(el){el.hidden=true;el.disabled=true;}}
         const leave=()=>{if(privateLeaving)return;privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
         const check=async()=>{if(offlineLocal||navigator.onLine===false)return;try{const me=await accountRequest('me');if(me.profile?.slot!==privateSlot)leave();}catch(e){if([401,403,409].includes(e?.status))leave();}};
