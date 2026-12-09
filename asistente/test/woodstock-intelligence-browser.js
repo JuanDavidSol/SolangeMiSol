@@ -664,6 +664,24 @@ const server=http.createServer((req,res)=>{
  await page.waitForURL('**/woodstock-account-preview.html');
  assert.equal(errors.length,0,errors.join('\n'));
  // A fresh device context can save shared audio, then reopen a private URL with no network.
+ // Real private player auto-download, no manual click, followed by no duplicate download.
+ const autoContext=await browser.newContext();
+ try{
+   const autoPage=await autoContext.newPage(),audioBytes=wav(2,660),hash=require('node:crypto').createHash('sha256').update(audioBytes).digest('hex');let downloads=0;
+   await autoPage.route('**/api/woodstock-account/**',async route=>{
+     const path=new URL(route.request().url()).pathname,action=path.split('/').at(-1);
+     if(path.includes('/library/stream/')){downloads++;return route.fulfill({status:200,contentType:'audio/wav',body:audioBytes});}
+     const data={me:{profile:{slot:1,displayName:'David',avatar:null}},tracks:[{id:hash,name:'Auto offline.wav',size:audioBytes.length,mime:'audio/wav'}],collection:{collection:{revision:null,favorites:[],playlists:[]}},history:{history:{revision:null,enabled:true,events:[]}},preferences:{preferences:{revision:null,terms:[]}},conversation:{conversation:{revision:null,enabled:false,notes:[]}}}[action];
+     return route.fulfill({status:data?200:404,contentType:'application/json',body:JSON.stringify(data||{})});
+   });
+   await autoPage.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+   await autoPage.waitForFunction(()=>document.querySelector('#private-offline-panel')?.textContent.includes('1 de 1 canciones descargadas'),{},{timeout:30000});
+   assert.equal(downloads,1);
+   await autoPage.reload({waitUntil:'domcontentloaded'});
+   await autoPage.waitForFunction(()=>document.querySelector('#private-offline-panel')?.textContent.includes('1 de 1 canciones descargadas'));
+   assert.equal(await autoPage.evaluate(async()=> (await WoodstockOffline.list()).length),1);
+   assert.equal(downloads,1);
+ }finally{await autoContext.close();}
  const offlineContext=await browser.newContext();
  try{
    const offlinePage=await offlineContext.newPage();const offlineErrors=[];offlinePage.on('pageerror',e=>offlineErrors.push(e.message));
