@@ -75,8 +75,8 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
     if(!r.ok)throw fail(r.status===409?409:r.status===429?429:r.status>=500?502:401,r.status===429?'Demasiadas solicitudes. Intenta más tarde.':r.status>=500?'Servicio de cuentas no disponible.':'No se pudo verificar la solicitud.');
     const text=await r.text();return text?JSON.parse(text):null;
   }
-  async function directory(slot){
-    const r=await fetcher(base+'/rest/v1/woodstock_account_directory?select=slot,user_id,email,display_name&slot=eq.'+slot,{headers:{apikey:key,'x-woodstock-store-key':directoryKey},redirect:'error',signal:AbortSignal.timeout(12000)});
+  async function directory(slot,withAvatar=false){
+    const r=await fetcher(base+'/rest/v1/woodstock_account_directory?select=slot,user_id,email,display_name'+(withAvatar?',avatar_jpeg':'')+'&slot=eq.'+slot,{headers:{apikey:key,'x-woodstock-store-key':directoryKey},redirect:'error',signal:AbortSignal.timeout(12000)});
     if(!r.ok)throw fail(503,'Directorio no disponible.');
     const rows=JSON.parse(await r.text());const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
     if(!row||row.slot!==slot||typeof row.email!=='string')throw fail(503,'Perfil no configurado.');
@@ -108,7 +108,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
     const action=url.pathname.slice(path.length+1);
     if(action==='status'&&req.method==='GET'){
       if(!enabled)return respond(res,200,{enabled:false});
-      try{const rows=await Promise.all([directory(1),directory(2)]);return respond(res,200,{enabled:true,profiles:rows.map(r=>({slot:r.slot,displayName:r.display_name}))});}catch{return respond(res,200,{enabled:false});}
+      try{const rows=await Promise.all([directory(1,true),directory(2,true)]);return respond(res,200,{enabled:true,profiles:rows.map(r=>({slot:r.slot,displayName:r.display_name,avatar:typeof r.avatar_jpeg==='string'&&r.avatar_jpeg.length<=180000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.avatar_jpeg)?r.avatar_jpeg:null}))});}catch{return respond(res,200,{enabled:false});}
     }
     if(!enabled)return respond(res,503,{error:'Acceso de cuentas aún no configurado.'});
     // Browser mutations require exact trusted origin and JSON, not cross-site forms.
