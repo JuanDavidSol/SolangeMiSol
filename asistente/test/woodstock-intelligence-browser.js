@@ -362,6 +362,29 @@ const server=http.createServer((req,res)=>{
  assert.match(await diag.textContent(),/#1 · text · ordinal/);
  assert.match(await diag.textContent(),/rejected/);
  assert.equal(calls,beforeDiagCalls);
+ // Account UI preview: no credentials accepted, two isolated draft photos and mobile layout.
+ await page.goto(origin+'/woodstock-account-preview.html',{waitUntil:'domcontentloaded'});
+ assert.equal(await page.locator('input[type=email]').isDisabled(),true);
+ assert.equal(await page.locator('input[type=password]').isDisabled(),true);
+ await page.locator('#tab-profile').click();
+ await page.locator('#display-name').fill('Mi perfil');
+ await page.locator('#save').click();
+ assert.equal(await page.locator('#name-0').textContent(),'Mi perfil');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
+ await page.locator('#photo').setInputFiles({name:'profile.png',mimeType:'image/png',buffer:png});
+ await page.waitForFunction(()=>document.querySelector('#avatar-0 img')?.src.startsWith('data:image/jpeg'));
+ await page.locator('[data-slot="1"]').click();
+ assert.equal(await page.locator('#avatar-edit img').count(),0);
+ await page.locator('#display-name').fill('Otro perfil');await page.locator('#save').click();
+ assert.equal(await page.locator('#name-1').textContent(),'Otro perfil');
+ await page.locator('[data-slot="0"]').click();assert.equal(await page.locator('#avatar-edit img').count(),1);
+ await page.locator('#remove').click();assert.equal(await page.locator('#avatar-0 img').count(),0);
+ await page.locator('#photo').setInputFiles({name:'bad.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg/>')});
+ await page.waitForFunction(()=>document.querySelector('#photo-error').textContent.includes('JPG'));
+ for(const width of [320,390,768,1280]){
+   await page.setViewportSize({width,height:900});
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow at '+width);
+ }
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
