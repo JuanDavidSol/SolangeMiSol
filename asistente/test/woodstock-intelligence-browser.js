@@ -689,6 +689,21 @@ const server=http.createServer((req,res)=>{
    await autoPage.waitForFunction(()=>document.querySelector('#private-offline-panel')?.textContent.includes('1 de 1 canciones descargadas'));
    assert.equal(await autoPage.evaluate(async()=> (await WoodstockOffline.list()).length),1);
    assert.equal(downloads,1);
+   for(const width of [320,390,430]){
+     await autoPage.setViewportSize({width,height:844});
+     assert.equal(await autoPage.locator('.mobile-dock').isVisible(),true);
+     await autoPage.locator('[data-mobile-target=library]').click();
+     assert.equal(await autoPage.locator('[data-mobile-target=library]').getAttribute('aria-current'),'true');
+     assert(await autoPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'mobile horizontal overflow '+width);
+     await autoPage.locator('[data-mobile-target=assistant]').click();
+     assert.equal(await autoPage.locator('[data-mobile-target=assistant]').getAttribute('aria-current'),'true');
+     await autoPage.locator('[data-mobile-target=settings]').click();
+     assert.equal(await autoPage.locator('#settings').isVisible(),true);
+     await autoPage.locator('#close-settings').click();
+     await autoPage.locator('[data-mobile-target=player]').click();
+   }
+   await autoPage.setViewportSize({width:1280,height:800});
+   assert.equal(await autoPage.locator('.mobile-dock').isVisible(),false);
  }finally{await autoContext.close();}
  const offlineContext=await browser.newContext();
  try{
