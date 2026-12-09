@@ -163,6 +163,21 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         return await library.handle(req,res,upstream,respond);
       }
       if(req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
+      // Acoustic lookup belongs to the shared music library; no personal memory or credentials are returned.
+      if(action==='acoustic/status'&&req.method==='GET'){
+        const acoustic=require('./woodstock-acoustic');
+        return respond(res,200,{acousticEnabled:Boolean(acoustic.enabled&&acoustic.engineReady()),acousticLinkEnabled:Boolean(acoustic.enabled&&library?.enabled)});
+      }
+      if(action==='acoustic/link'&&['GET','POST'].includes(req.method)){
+        const acoustic=require('./woodstock-acoustic');
+        if(!security.limit('woodstock-private-acoustic-link:'+row.user_id,req.method==='POST'?5:30,60000))throw fail(429,'Demasiadas consultas de vinculación.');
+        return await acoustic.handleLink(req,res,url,respond);
+      }
+      if(action==='acoustic/lookup'&&req.method==='POST'){
+        const acoustic=require('./woodstock-acoustic');
+        if(!security.limit('woodstock-private-acoustic:'+row.user_id,30,60000))throw fail(429,'Demasiadas consultas acústicas.');
+        return await acoustic.handle(req,res,url,respond);
+      }
       if(['password-change','email-change','email-verify'].includes(action)&&req.method==='POST'){
         if(!security.limit('woodstock-security:'+security.ip(req),12,600000)||!security.limit('woodstock-security-user:'+row.user_id,10,600000))throw fail(429,'Demasiadas solicitudes.');
         const b=await body(req,4096);
