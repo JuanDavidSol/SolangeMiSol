@@ -75,13 +75,53 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
   let publicKey=key.startsWith('sb_publishable_');
   if(!publicKey&&key.split('.').length===3){try{publicKey=JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role==='anon';}catch{}}
   const enabled=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(base)&&publicKey&&key.length>24&&/^https:\/\/[^/?#]+$/.test(origin)&&directoryKey.length===64;
-  const sessions=new Map(),cookie='woodstock_account',path='/api/woodstock-account';
+  const sessions=new Map(),refreshing=new Map(),cookie='woodstock_account',rememberCookie='woodstock_remember',path='/api/woodstock-account',rememberSeconds=30*86400;
   const fail=(status,message)=>Object.assign(new Error(message),{status});
   const respond=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
-  const setCookie=(res,id='',seconds=0)=>res.setHeader('Set-Cookie',cookie+'='+id+'; Path='+path+'; HttpOnly; Secure; SameSite=Strict; Max-Age='+seconds);
-  function readId(req){const v=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookie+'='))?.slice(cookie.length+1)||'';return /^[0-9a-f]{64}$/.test(v)?v:'';}
-  function session(req){const id=readId(req),s=sessions.get(id);if(s&&s.until>clock())return s;sessions.delete(id);return null;}
-  function drop(req,res){sessions.delete(readId(req));setCookie(res);}
+  const cookieValue=(name,value,seconds)=>name+'='+value+'; Path='+path+'; HttpOnly; Secure; SameSite=Strict'+(seconds===null?'':'; Max-Age='+seconds);
+  const readCookie=(req,name)=>String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1)||'';
+  function readId(req){const v=readCookie(req,cookie);return /^[0-9a-f]{64}$/.test(v)?v:'';}
+  function session(req){const id=readId(req),s=sessions.get(id);if(s&&s.until>clock()&&s.accessUntil>clock()+15000)return s;return null;}
+  function rememberKey(){return crypto.createHash('sha256').update('woodstock-remember-v1\0'+directoryKey).digest();}
+  function sealRemember(id,s){
+    const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',rememberKey(),iv);
+    cipher.setAAD(Buffer.from(cookie+':'+id));
+    const bytes=Buffer.concat([cipher.update(JSON.stringify({refresh:s.refresh,userId:s.userId,slot:s.slot,until:s.until}),'utf8'),cipher.final()]);
+    return Buffer.concat([iv,cipher.getAuthTag(),bytes]).toString('base64url');
+  }
+  function openRemember(req,id){
+    const value=readCookie(req,rememberCookie);if(!id||!value||value.length>3500||!/^[A-Za-z0-9_-]+$/.test(value))return null;
+    try{const bytes=Buffer.from(value,'base64url');if(bytes.length<29)return null;
+      const decipher=crypto.createDecipheriv('aes-256-gcm',rememberKey(),bytes.subarray(0,12));decipher.setAAD(Buffer.from(cookie+':'+id));decipher.setAuthTag(bytes.subarray(12,28));
+      const p=JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString('utf8'));
+      if(!p||typeof p.refresh!=='string'||p.refresh.length<8||p.refresh.length>1800||!listIdOk(p.userId)||!slotOf(p.slot)||!Number.isFinite(p.until)||p.until<=clock()||p.until>clock()+rememberSeconds*1000)return null;
+      return p;
+    }catch{return null;}
+  }
+  function setSessionCookies(res,id,s){
+    if(s?.refresh){const seconds=Math.max(0,Math.floor((s.until-clock())/1000));res.setHeader('Set-Cookie',[cookieValue(cookie,id,seconds),cookieValue(rememberCookie,sealRemember(id,s),seconds)]);}
+    else res.setHeader('Set-Cookie',[cookieValue(cookie,id,s?null:0),cookieValue(rememberCookie,'',0)]);
+  }
+  function drop(req,res){sessions.delete(readId(req));setSessionCookies(res,'',null);}
+  async function restoreSession(req,res){
+    const id=readId(req);if(!id)return null;
+    const current=session(req);if(current)return current;
+    const cached=sessions.get(id),remembered=cached?.refresh&&cached.until>clock()?cached:openRemember(req,id);
+    if(!remembered){sessions.delete(id);return null;}
+    let task=refreshing.get(id);
+    if(!task){
+      if(refreshing.size>=100)throw fail(429,'Demasiadas sesiones en renovación.');
+      task=(async()=>{
+        const auth=await request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:remembered.refresh});
+        const row=await identity(auth.access_token,remembered.slot);
+        if(row.user_id!==remembered.userId||typeof auth.refresh_token!=='string'||!auth.refresh_token||!Number.isFinite(auth.expires_in)||auth.expires_in<=0)throw fail(401,'Sesión no válida.');
+        const next={token:auth.access_token,refresh:auth.refresh_token,userId:row.user_id,slot:row.slot,until:remembered.until,accessUntil:clock()+Math.min(auth.expires_in,3600)*1000};
+        sessions.set(id,next);return next;
+      })().finally(()=>refreshing.delete(id));refreshing.set(id,task);
+    }
+    try{const next=await task;setSessionCookies(res,id,next);return next;}
+    catch(e){if([401,403].includes(e.status)){drop(req,res);return null;}throw e;}
+  }
   function passwordOk(v){return typeof v==='string'&&v.length>=12&&v.length<=128;}
   function slotOf(v){return v===1||v===2?v:0;}
   async function request(endpoint,method='GET',body,token,prefer){
@@ -104,14 +144,15 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
     if(!row||row.user_id!==user.id||!slotOf(row.slot)||(expectedSlot&&row.slot!==expectedSlot))throw fail(403,'Esta cuenta no corresponde al perfil elegido.');
     return {...row,email:String(user.email||'').toLowerCase()};
   }
-  function start(req,res,auth,row){
+  function start(req,res,auth,row,remember=false){
     if(typeof auth.access_token!=='string'||!Number.isFinite(auth.expires_in)||auth.expires_in<=0)throw fail(401,'Sesión no válida.');
+    if(remember&&(typeof auth.refresh_token!=='string'||auth.refresh_token.length<8||auth.refresh_token.length>1800))throw fail(502,'No se pudo preparar la sesión recordada.');
     drop(req,res);const now=clock();
     for(const [id,s] of sessions)if(s.until<=now)sessions.delete(id);
     if(sessions.size>=500)sessions.delete(sessions.keys().next().value);
     const id=crypto.randomBytes(32).toString('hex'),seconds=Math.floor(Math.min(auth.expires_in,3600));
-    sessions.set(id,{token:auth.access_token,userId:row.user_id,slot:row.slot,until:now+seconds*1000});
-    setCookie(res,id,seconds);
+    const value={token:auth.access_token,userId:row.user_id,slot:row.slot,until:now+(remember?rememberSeconds:seconds)*1000,accessUntil:now+seconds*1000,...(remember?{refresh:auth.refresh_token}:{})};
+    sessions.set(id,value);setSessionCookies(res,id,value);
   }
   async function body(req,max=300000){
     let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>max)throw fail(413,'Solicitud demasiado grande.');chunks.push(chunk);}
@@ -134,7 +175,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         if(!slot||typeof b.password!=='string'||!b.password||b.password.length>128)throw fail(400,'Datos de acceso no válidos.');
         if(!security.limit('woodstock-login:'+security.ip(req),12,60000)||!security.limit('woodstock-login-slot:'+slot,30,60000))throw fail(429,'Demasiados intentos.');
         const auth=await request('/auth/v1/token?grant_type=password','POST',{email:(await directory(slot)).email,password:b.password});
-        const row=await identity(auth.access_token,slot);start(req,res,auth,row);return respond(res,200,{profile:profile(row),email:row.email});
+        const row=await identity(auth.access_token,slot);start(req,res,auth,row,b.remember===true);return respond(res,200,{profile:profile(row),email:row.email});
       }
       if(action==='recover'&&req.method==='POST'){
         const b=await body(req,4096),slot=slotOf(b.slot);
@@ -150,16 +191,16 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         const row=await identity(auth.access_token,slot);
         await request('/auth/v1/user','PUT',{password:b.password},auth.access_token);
         for(const [id,s] of sessions)if(s.userId===row.user_id)sessions.delete(id);
-        // Revoke refresh sessions after reset; this gateway never keeps refresh tokens.
+        // Revoke refresh sessions after reset, including remembered devices.
         let revoked=true;try{await request('/auth/v1/logout?scope=global','POST',undefined,auth.access_token);}catch{revoked=false;}
-        const current=session(req);if(!current||current.userId===row.user_id)drop(req,res);
+        const current=session(req)||openRemember(req,readId(req));if(!current||current.userId===row.user_id)drop(req,res);
         return respond(res,200,{ok:true,sessionsRevoked:revoked});
       }
       if(action==='logout'&&req.method==='POST'){
-        const s=session(req);if(s&&req.headers['x-woodstock-slot']!==String(s.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');drop(req,res);if(s){try{await request('/auth/v1/logout?scope=local','POST',undefined,s.token);}catch{}}
-        return respond(res,200,{ok:true});
+        const s=await restoreSession(req,res);if(s&&req.headers['x-woodstock-slot']!==String(s.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');drop(req,res);let revoked=true;if(s){try{await request('/auth/v1/logout?scope=local','POST',undefined,s.token);}catch{revoked=false;}}
+        return respond(res,200,{ok:true,sessionsRevoked:revoked});
       }
-      const s=session(req);if(!s)throw fail(401,'Inicia sesión.');
+      const s=await restoreSession(req,res);if(!s)throw fail(401,'Inicia sesión.');
       const row=await identity(s.token,s.slot);if(row.user_id!==s.userId)throw fail(403,'Sesión no válida.');
       if(action==='me'&&req.method==='GET')return respond(res,200,{profile:profile(row),email:row.email});
       // Audio uses a native HTML audio element (no custom headers). Bind its URL to the
