@@ -10,7 +10,7 @@ const wav=(seconds,hz)=>{
 const server=http.createServer((req,res)=>{
  const name=new URL(req.url,'http://localhost').pathname;
  if(name.startsWith('/api/')){res.writeHead(404);res.end('{}');return;}
- const target=path.resolve(root,'.'+(name==='/woodstock-private.html'?'/woodstock.html':name));
+ const target=path.resolve(root,'.'+(['/woodstock-private.html','/woodstock-player-shell.html'].includes(name)?'/woodstock.html':name));
  if(!target.startsWith(root+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile()){res.writeHead(404);res.end();return;}
  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.json':'application/json'};
  res.setHeader('Content-Type',mime[path.extname(target)]||'application/octet-stream');fs.createReadStream(target).pipe(res);
@@ -704,13 +704,13 @@ const server=http.createServer((req,res)=>{
      const c=document.createElement('canvas');c.width=c.height=4;const avatar=c.toDataURL('image/jpeg');
      WoodstockOffline.rememberProfiles([{slot:1,displayName:'David',avatar,email:'private@example.invalid',token:'never-cache'},{slot:2,displayName:'Solange',avatar}]);
      if(WoodstockOffline.profiles().some(p=>Object.keys(p).sort().join(',')!=='avatar,displayName,slot'))throw Error('Private data in selector');
-     for(const scope of ['/woodstock-private.html','/woodstock-account-preview.html']){
+     for(const scope of ['/woodstock-private.html','/woodstock-account-preview.html','/woodstock.html']){
        const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope});
        if(!reg.active)await new Promise((resolve,reject)=>{const w=reg.installing||reg.waiting;if(!w)return reject(Error('Missing worker'));w.addEventListener('statechange',()=>{if(w.state==='activated')resolve();else if(w.state==='redundant')reject(Error('Worker failed'));});if(w.state==='activated')resolve();});
      }
    },audioBytes);
    await offlineContext.setOffline(true);
-   await offlinePage.goto(origin+'/woodstock-account-preview.html',{waitUntil:'domcontentloaded'});
+   await offlinePage.goto(origin+'/woodstock.html',{waitUntil:'domcontentloaded'});
    await offlinePage.waitForFunction(()=>document.querySelector('#offline-profiles')?.children.length===2);
    assert.equal(await offlinePage.locator('#offline-profiles img').count(),2);
    assert.equal(await offlinePage.locator('input[type=password]').count(),0);
