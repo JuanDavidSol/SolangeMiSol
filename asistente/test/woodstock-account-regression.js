@@ -84,6 +84,14 @@ async function testAccounts(){
  ca=(await change(a.cookie,1,ca.revision,{type:'delete',listId})).output.collection;
  assert.equal(ca.playlists.length,0);assert.deepEqual(ca.favorites,[trackId]);
  assert.equal((await getCollection(b.cookie,2)).playlists[0].name,'Solange list');
+ const snapshot=[{id:'44444444-4444-4444-8444-444444444444',name:'Atomic list',ids:[trackId]}];
+ const replaced=await change(a.cookie,1,ca.revision,{type:'replace-playlists',playlists:snapshot});
+ assert.equal(replaced.status,200);ca=replaced.output.collection;
+ assert.deepEqual(ca.playlists,snapshot);assert.deepEqual(ca.favorites,[trackId]);
+ assert.equal((await change(a.cookie,1,ca.revision,{type:'replace-playlists',playlists:[...snapshot,...snapshot]})).status,400);
+ assert.equal((await change(a.cookie,1,null,{type:'replace-playlists',playlists:[]})).status,409);
+ assert.deepEqual((await getCollection(a.cookie,1)).playlists,snapshot);
+ assert.equal((await getCollection(b.cookie,2)).playlists[0].name,'Solange list');
  assert.equal((await call('memory?kind=personal_playlists','DELETE',{},a.cookie,1)).status,404);
  const history=async(cookie,slot)=>(await call('history','GET',undefined,cookie,slot)).output.history;
  const historyChange=async(cookie,slot,revision,operation)=>call('history','POST',{revision,operation},cookie,slot);
