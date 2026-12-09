@@ -38,6 +38,9 @@ const server=http.createServer((req,res)=>{
     }
     assert(offered.some(d=>d.name==='player_studio_query'));
     let parts=[{functionCall:{name:'player_studio_query',args:{scope:'studio'}}}];
+    if(prompt.includes('cinco resultados ordenados por título'))parts=[{functionCall:{name:'player_query_tracks',args:{source:'all',sort:'title',operation:'list',limit:5,position:1}}}];
+    if(prompt.includes('resultados del seis al diez'))parts=[{functionCall:{name:'player_query_tracks',args:{source:'all',sort:'title',operation:'list',limit:5,position:6}}}];
+    if(prompt.includes('cantidad total de temas disponibles'))parts=[{functionCall:{name:'player_query_tracks',args:{source:'all',sort:'title',operation:'count'}}}];
     if(prompt.includes(';'))parts=[{functionCall:{name:'player_studio_switch',args:{feature:'normalize',enabled:true}}},{functionCall:{name:'player_studio_switch',args:{feature:'gapless',enabled:true}}}];
     if(prompt.includes('me gustaría un fundido'))parts=[{functionCall:{name:'player_studio_switch',args:{feature:'normalize',enabled:true}}},{functionCall:{name:'player_number',args:{action:'volume-set',value:6}}}];
     if(prompt.includes('qué es'))parts=[{functionCall:{name:'player_studio_switch',args:{feature:'smartmix',enabled:true}}}];
@@ -292,6 +295,36 @@ const server=http.createServer((req,res)=>{
  await send('Guárdala y quítala de mis favoritas','No cambié nada');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
  assert.equal(calls,historyCalls);
+ // 7.3.9: the reported bug -- a tool result with 14 matches, 5 visible, then choose option 3.
+ await page.locator('#file-picker').setInputFiles(Array.from({length:12},(_,i)=>({name:'Intelligence-'+String.fromCharCode(99+i)+'.wav',mimeType:'audio/wav',buffer:wav(6,660+i*20)})));
+ await page.waitForFunction(()=>document.querySelector('#library-count').textContent.includes('14 TEMAS')&&document.querySelectorAll('.track-duration').length===14);
+ await send('Muéstrame cinco resultados ordenados por título','Hay más resultados disponibles.');
+ const displayed=await page.locator('#chat-feed').evaluate(e=>e.lastElementChild.textContent);
+ assert(displayed.includes('Encontré 14 canciones.'));
+ const displayedRows=await page.locator('#chat-feed .chat-message').last().locator('ol li').evaluateAll(rows=>rows.map(r=>({number:r.value,text:r.textContent})));
+ assert.deepEqual(displayedRows.map(r=>r.number),[1,2,3,4,5],JSON.stringify(displayedRows));
+ assert.match(displayedRows[2].text,/Intelligence-c/i,JSON.stringify(displayedRows));
+ const collectionCalls=calls;
+ await send('Reproduce la opción 3','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-c'));
+ await send('Pon la quinta','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-e'));
+ assert.equal(calls,collectionCalls);
+ await send('Reproduce la opción 6','No tengo esa posición');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-e'));
+ await send('Muéstrame los resultados del seis al diez','Hay más resultados disponibles.');
+ const pageTwo=await page.locator('#chat-feed').evaluate(e=>e.lastElementChild.textContent);
+ const pageTwoRows=await page.locator('#chat-feed .chat-message').last().locator('ol li').evaluateAll(rows=>rows.map(r=>({number:r.value,text:r.textContent})));
+ assert.deepEqual(pageTwoRows.map(r=>r.number),[6,7,8,9,10],JSON.stringify(pageTwoRows));
+ assert.match(pageTwoRows[0].text,/Intelligence-f/i,JSON.stringify(pageTwoRows));
+ assert.match(pageTwoRows[2].text,/Intelligence-h/i,JSON.stringify(pageTwoRows));
+ const pageTwoCalls=calls;
+ await send('Reproduce la opción 8','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-h'));
+ assert.equal(calls,pageTwoCalls);
+ await send('Dime la cantidad total de temas disponibles','Encontré 14 canciones que cumplen');
+ await send('Reproduce la opción 8','No tengo una referencia reciente');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-h'));
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
