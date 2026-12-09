@@ -407,7 +407,7 @@ const server=http.createServer((req,res)=>{
  }
  // Simulate authenticated account UI independently of real credentials and SMTP.
  let activeAccount=0,pendingEmail=false,oldConfirmed=false,activeEmail='david@example.invalid',resetRequested=false;
- const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};const tastes={1:{revision:null,terms:[]},2:{revision:null,terms:[]}};
+ const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};const tastes={1:{revision:null,terms:[]},2:{revision:null,terms:[]}};const notes={1:{revision:null,enabled:false,notes:[]},2:{revision:null,enabled:false,notes:[]}};
  await page.route('**/api/woodstock-account/**',async route=>{
    const req=route.request(),action=new URL(req.url()).pathname.split('/').at(-1),b=req.method()==='POST'?req.postDataJSON():{};
    const profile=()=>({slot:activeAccount,displayName:activeAccount===1?'David':'Solange',avatar:null});
@@ -415,6 +415,11 @@ const server=http.createServer((req,res)=>{
    if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David'},{slot:2,displayName:'Solange'}]});
    if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
    if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3'},{id:'b'.repeat(64),name:'Shared B.mp3'}]);}
+   if(action==='conversation'){
+     assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const c=notes[activeAccount];
+     if(req.method()==='POST'){assert.equal(b.revision,c.revision);const op=b.operation;if(op.type==='enable')c.enabled=op.value;if(op.type==='note')c.notes.unshift({id:'note-1',text:op.text,at:Date.now()});if(op.type==='clear')c.notes=[];c.revision='rev-'+(++revision);}
+     return reply({conversation:c});
+   }
    if(action==='preferences'){
      assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const p=tastes[activeAccount];
      if(req.method()==='POST'){assert.equal(b.revision,p.revision);const op=b.operation;p.terms=p.terms.filter(t=>t!==op.term);if(op.type==='add')p.terms.push(op.term);p.revision='rev-'+(++revision);}
@@ -453,6 +458,14 @@ const server=http.createServer((req,res)=>{
  await page.locator('#login-password').fill('incorrect');await page.locator('#login-submit').click();
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('incorrecta'));
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.locator('#open-conversation').click();
+ await page.waitForFunction(()=>document.querySelector('#conversation-status').textContent.includes('disponible'));
+ assert.equal(await page.locator('#conversation-add').isDisabled(),true);
+ await page.locator('#conversation-enabled').check();
+ await page.locator('#conversation-note').fill('Example private note');
+ await page.locator('#conversation-add').click();
+ await page.waitForFunction(()=>document.querySelector('#conversation-items').textContent.includes('Example private note'));
+ await page.locator('#back').click();
  await page.locator('#open-library').click();
  await page.waitForFunction(()=>document.querySelector('#private-library-status').textContent.includes('2 canciones'));
  await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('disponibles'));
@@ -497,6 +510,11 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Correo actualizado'));
  await page.locator('#back').click();await page.locator('[data-slot="1"]').click();
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.locator('#open-conversation').click();
+ await page.waitForFunction(()=>document.querySelector('#conversation-status').textContent.includes('disponible'));
+ assert.equal(await page.locator('#conversation-enabled').isChecked(),false);
+ assert.doesNotMatch(await page.locator('#conversation-items').textContent(),/Example private note/);
+ await page.locator('#back').click();
  await page.locator('#open-library').click();
  await page.waitForFunction(()=>document.querySelector('#private-library-status').textContent.includes('2 canciones'));
  await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('disponibles'));
