@@ -671,7 +671,7 @@ const server=http.createServer((req,res)=>{
    await autoPage.route('**/api/woodstock-account/**',async route=>{
      const path=new URL(route.request().url()).pathname,action=path.split('/').at(-1);
      if(path.includes('/library/stream/')){downloads++;return route.fulfill({status:200,contentType:'audio/wav',body:audioBytes});}
-     const data={me:{profile:{slot:1,displayName:'David',avatar:null}},tracks:[{id:hash,name:'Auto offline.wav',size:audioBytes.length,mime:'audio/wav'}],collection:{collection:{revision:null,favorites:[],playlists:[]}},history:{history:{revision:null,enabled:true,events:[]}},preferences:{preferences:{revision:null,terms:[]}},conversation:{conversation:{revision:null,enabled:false,notes:[]}}}[action];
+     const data={status:{enabled:true,profiles:[{slot:1,displayName:'David',avatar:null},{slot:2,displayName:'Solange',avatar:null}]},me:{profile:{slot:1,displayName:'David',avatar:null}},tracks:[{id:hash,name:'Auto offline.wav',size:audioBytes.length,mime:'audio/wav'}],collection:{collection:{revision:null,favorites:[],playlists:[]}},history:{history:{revision:null,enabled:true,events:[]}},preferences:{preferences:{revision:null,terms:[]}},conversation:{conversation:{revision:null,enabled:false,notes:[]}}}[action];
      return route.fulfill({status:data?200:404,contentType:'application/json',body:JSON.stringify(data||{})});
    });
    await autoPage.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
@@ -694,16 +694,29 @@ const server=http.createServer((req,res)=>{
      let rejected=false;try{await WoodstockOffline.save('a'.repeat(64),'Bad',blob);}catch{rejected=true;}if(!rejected)throw Error('Invalid hash accepted');
      await WoodstockOffline.save(id,'Offline verified.wav',blob);
      const rows=await WoodstockOffline.list();if(rows.length!==1||Object.keys(rows[0]).sort().join(',')!=='blob,id,name')throw Error('Unexpected offline data');
-     const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-private.html'});
-     if(!reg.active)await new Promise((resolve,reject)=>{const w=reg.installing||reg.waiting;if(!w)return reject(Error('Missing worker'));w.addEventListener('statechange',()=>{if(w.state==='activated')resolve();else if(w.state==='redundant')reject(Error('Worker failed'));});if(w.state==='activated')resolve();});
+     const c=document.createElement('canvas');c.width=c.height=4;const avatar=c.toDataURL('image/jpeg');
+     WoodstockOffline.rememberProfiles([{slot:1,displayName:'David',avatar,email:'private@example.invalid',token:'never-cache'},{slot:2,displayName:'Solange',avatar}]);
+     if(WoodstockOffline.profiles().some(p=>Object.keys(p).sort().join(',')!=='avatar,displayName,slot'))throw Error('Private data in selector');
+     for(const scope of ['/woodstock-private.html','/woodstock-account-preview.html']){
+       const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope});
+       if(!reg.active)await new Promise((resolve,reject)=>{const w=reg.installing||reg.waiting;if(!w)return reject(Error('Missing worker'));w.addEventListener('statechange',()=>{if(w.state==='activated')resolve();else if(w.state==='redundant')reject(Error('Worker failed'));});if(w.state==='activated')resolve();});
+     }
    },audioBytes);
    await offlineContext.setOffline(true);
-   await offlinePage.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+   await offlinePage.goto(origin+'/woodstock-account-preview.html',{waitUntil:'domcontentloaded'});
+   await offlinePage.waitForFunction(()=>document.querySelector('#offline-profiles')?.children.length===2);
+   assert.equal(await offlinePage.locator('#offline-profiles img').count(),2);
+   assert.equal(await offlinePage.locator('input[type=password]').count(),0);
+   await offlinePage.getByRole('button',{name:'David',exact:true}).click();
    await offlinePage.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('1 canciones disponibles'));
    assert.equal(await offlinePage.locator('#private-profile-menu').count(),0);
    await offlinePage.getByRole('button',{name:'Offline verified.wav',exact:true}).click();
    await offlinePage.waitForFunction(()=>document.querySelector('#audio').currentTime>0);
-   await offlinePage.reload({waitUntil:'domcontentloaded'});
+   await offlinePage.getByRole('button',{name:'Cambiar de perfil',exact:true}).click();
+   await offlinePage.getByRole('button',{name:'Solange',exact:true}).click();
+   assert.equal(await offlinePage.locator('#offline-welcome').textContent(),'Hola, Solange.');
+   await offlinePage.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+   await offlinePage.getByRole('button',{name:'David',exact:true}).click();
    await offlinePage.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('1 canciones disponibles'));
    assert.equal(offlineErrors.length,0,offlineErrors.join('\n'));
  }finally{await offlineContext.close();}
