@@ -38,7 +38,7 @@ const server=http.createServer((req,res)=>{
     }
     assert(offered.some(d=>d.name==='player_studio_query'));
     let parts=[{functionCall:{name:'player_studio_query',args:{scope:'studio'}}}];
-    if(prompt==='¿Está en favoritas Intelligence-h?')parts=[{functionCall:{name:'player_favorite_track',args:{title:'Intelligence-h',value:true}}}];
+    if(prompt==='¿Está en favoritas Intelligence-h?')parts=[{functionCall:{name:'player_favorite_track',args:{title:'Intelligence-h',enabled:true}}}];
     if(prompt.includes('cinco resultados ordenados por título'))parts=[{functionCall:{name:'player_query_tracks',args:{source:'all',sort:'title',operation:'list',limit:5,position:1}}}];
     if(prompt.includes('resultados del seis al diez'))parts=[{functionCall:{name:'player_query_tracks',args:{source:'all',sort:'title',operation:'list',limit:5,position:6}}}];
     if(prompt.includes('cantidad total de temas disponibles'))parts=[{functionCall:{name:'player_query_tracks',args:{source:'all',sort:'title',operation:'count'}}}];
