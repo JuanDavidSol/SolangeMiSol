@@ -3,7 +3,7 @@
 // Feature stays disabled until two account emails, an HTTPS origin and a public Auth key are configured.
 const crypto=require('node:crypto');
 const security=require('./security');
-const kinds=new Set(['conversation','preferences']);
+const kinds=new Set(['conversation']);
 const trackIdOk=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const listIdOk=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v);
 function cleanCollection(value){
@@ -189,6 +189,32 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         const rows=await request('/rest/v1/woodstock_accounts?user_id=eq.'+row.user_id,'PATCH',{display_name:name,avatar_jpeg:avatar},s.token,'return=representation');
         if(!Array.isArray(rows)||rows.length!==1)throw fail(403,'No se pudo actualizar el perfil.');
         return respond(res,200,{profile:profile(rows[0])});
+      }
+      if(action==='preferences'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.preferences';
+        const rows=await request(query+'&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Preferencias no disponibles.');
+        const old=rows[0]?.payload;
+        const validTerm=v=>typeof v==='string'&&v.trim()===v&&v.length>0&&v.length<=80&&!/[\u0000-\u001f\u007f]/.test(v);
+        if(rows.length&&(!old||!listIdOk(old.revision)||!Array.isArray(old.terms)||old.terms.length>24||old.terms.some(v=>!validTerm(v))))throw fail(409,'Preferencias existentes no válidas; se conservan.');
+        const state=old||{revision:null,terms:[]};
+        if(req.method==='GET')return respond(res,200,{preferences:state});
+        const b=await body(req,4096),op=b.operation;
+        if(b.revision!==state.revision)throw fail(409,'Las preferencias cambiaron. Actualiza antes de continuar.');
+        if(!op||typeof op!=='object')throw fail(400,'Operación no válida.');
+        const term=typeof op.term==='string'?op.term.trim():'';
+        if(op.type==='clear')state.terms=[];
+        else if(['add','remove'].includes(op.type)&&validTerm(term)){
+          state.terms=state.terms.filter(v=>v.toLowerCase()!==term.toLowerCase());
+          if(op.type==='add'){if(state.terms.length>=24)throw fail(400,'Límite de gustos alcanzado.');state.terms.push(term);}
+        }else throw fail(400,'Gusto musical no válido.');
+        const prior=state.revision;state.revision=crypto.randomUUID();
+        const record={payload:state,updated_at:new Date(clock()).toISOString()};
+        const saved=prior===null
+          ?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'preferences'},s.token,'return=representation')
+          :await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'Las preferencias cambiaron. Actualiza antes de continuar.');
+        return respond(res,200,{preferences:state});
       }
       if(action==='history'&&['GET','POST'].includes(req.method)){
         const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.music';
