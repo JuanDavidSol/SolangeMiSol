@@ -981,7 +981,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="/woodstock-offline-store.js?v=6"></script>
+  <script src="/woodstock-offline-store.js?v=7"></script>
   <script>
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
@@ -4236,6 +4236,19 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const edges={introQuiet:intro/10,outroQuiet:outro/10,audible:reference>1e-8};
         return {version:2,edges,lufs:loudness,peakDb:20*Math.log10(Math.max(1e-8,peak)),bpm,bpmConfidence,key,energy:Math.round(Math.max(0,Math.min(1,(20*Math.log10(Math.max(1e-8,rms))+45)/40))*100),eq,duration:n/sr};
       }
+      const studioPendingKey='woodstock-shared-studio-pending-v2';let studioPending={};
+      if(privateMode)try{const raw=JSON.parse(localStorage.getItem(studioPendingKey)||'{}');if(raw&&typeof raw==='object'&&!Array.isArray(raw))for(const [id,v] of Object.entries(raw).slice(0,1000))if(/^[a-f0-9]{64}$/.test(id)&&v?.version===2)studioPending[id]=v;}catch{}
+      function persistStudioPending(){try{localStorage.setItem(studioPendingKey,JSON.stringify(studioPending));return true;}catch{return false;}}
+      async function savePrivateStudioAnalysis(t){
+        if(!tracks.includes(t)||!/^[a-f0-9]{64}$/.test(t.cloudId||'')||t.studioAnalysis?.version!==2)return 'Análisis disponible en esta sesión.';
+        const id=t.cloudId,value=t.studioAnalysis;studioPending[id]=value;const queued=persistStudioPending();
+        const merged={...privateCachedMetadata.get(id),...metadataForCloud(t),studioAnalysis:value};privateCachedMetadata.set(id,merged);
+        let cached=false;try{await WoodstockOffline.saveMetadata(id,merged);cached=true;}catch{}
+        if(privateLibraryOnline()&&!privateLeaving){
+          try{await privateUpdateMetadata(t,{studioAnalysis:value});if(studioPending[id]===value){delete studioPending[id];persistStudioPending();}return 'Análisis guardado en la biblioteca compartida.';}catch{}
+        }
+        return queued?'Análisis guardado en este dispositivo; pendiente de sincronización.':cached?'Análisis conservado localmente; no se confirmó la cola de sincronización.':'Análisis disponible en esta sesión; no se pudo guardar.';
+      }
       async function analyzeStudioTrack(track,force=false){
         if(!track||track.remoteOnly||!(track.file instanceof Blob)){if(force)studioStatus('Descarga el audio para analizarlo.');return;}
         if(studioAnalysisBusy||studioDecodeBusy){if(force)studioStatus('Hay un análisis en curso.');return;}
@@ -4251,7 +4264,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           url=URL.createObjectURL(new Blob(['self.onmessage=e=>{try{self.postMessage({result:('+studioMeasure.toString()+')(e.data.channels,e.data.sr)});}catch(error){self.postMessage({error:String(error)});}};'],{type:'text/javascript'}));
           worker=new Worker(url);studioWorker=worker;
           const result=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Tiempo de análisis excedido')),45000);worker.onmessage=e=>{clearTimeout(timer);e.data.result?resolve(e.data.result):reject(Error(e.data.error));};worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};worker.postMessage({channels,sr:48000},channels.map(c=>c.buffer));});
-          if(tracks.includes(track)){track.studioAnalysis=result;await writeRecord(recordFor(track));intelligenceUpdateCoverage();if(tracks[activeIndex]===track){applyStudioSound(track);renderStats(track);}studioStatus('Análisis local guardado: '+labelOf(track));}
+          if(tracks.includes(track)){track.studioAnalysis=result;const saved=privateMode?await savePrivateStudioAnalysis(track):(await writeRecord(recordFor(track),'strict'),'Análisis local guardado.');intelligenceUpdateCoverage();if(tracks[activeIndex]===track){applyStudioSound(track);renderStats(track);}studioStatus(saved+' '+labelOf(track));}
         }catch{studioStatus('No se pudo completar el análisis; el audio original no cambia.');}
         finally{worker?.terminate();if(url)URL.revokeObjectURL(url);studioWorker=null;studioAnalysisBusy=false;}
       }
@@ -5007,7 +5020,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             added: record.added || Date.now(),
             title: record.title, artist: record.artist, album: record.album, genre: record.genre, cover: record.cover, coverFromCatalog:record.coverFromCatalog, lyrics: record.lyrics, lyricsDelay:lyricsDelay(record), lyricsAlignment:record.lyricsAlignment, musicMetadata:record.musicMetadata, identifyDiagnostic:record.identifyDiagnostic, identifyAdvice:record.identifyAdvice, identifyCandidates:record.identifyCandidates, cachedFingerprint:record.cachedFingerprint, composer:record.composer, year:record.year, cloudId:record.cloudId, cloudPending:Boolean(record.cloudPending), newMusicReview:Boolean(record.newMusicReview),
           };
-          if(privateMode&&privateCachedMetadata.has(record.cloudId)){const data=privateCachedMetadata.get(record.cloudId);applyMusicMetadata(track,data);if(Number.isFinite(data.duration))track.duration=data.duration;}
+          if(privateMode&&privateCachedMetadata.has(record.cloudId)){const data=privateCachedMetadata.get(record.cloudId);applyMusicMetadata(track,data);if(Number.isFinite(data.duration))track.duration=data.duration;}if(privateMode&&studioPending[record.cloudId]?.version===2)track.studioAnalysis=studioPending[record.cloudId];
           tracks.push(track);
           if (!remoteOnly&&record.tagged !== 2) queueTags(file).then(tags => { Object.assign(track, tags); writeRecord(recordFor(track)); scheduleRender(); });
         }
@@ -5260,6 +5273,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       function applyMusicMetadata(track,data){
         if(!data||typeof data!=='object')return;
+        if(data.studioAnalysis?.version===2&&!studioPending[track.cloudId])track.studioAnalysis=data.studioAnalysis;
         for(const key of ['title','artist','album','genre'])if((!track[key]||data.acousticId&&['title','artist'].includes(key))&&typeof data[key]==='string'&&data[key])track[key]=data[key];
         if(!track.lyrics&&typeof data.lyrics==='string')track.lyrics=data.lyrics;
         const safe={};
@@ -5597,7 +5611,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(!ids.length)return;
         const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('woodstock-shared-offline-v1',2);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Almacenamiento bloqueado'));});
         try{await new Promise((resolve,reject)=>{const tx=db.transaction(['audio','metadata'],'readwrite');for(const id of ids){tx.objectStore('audio').delete(id);tx.objectStore('metadata').delete(id);}tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||Error('No se pudo retirar la copia local'));});}finally{db.close();}
-        for(const id of ids)privateCachedMetadata.delete(id);
+        for(const id of ids){privateCachedMetadata.delete(id);delete studioPending[id];}persistStudioPending();
       }
       function privateNewTrack(item,file=null){
         const old=tracks.find(t=>t.cloudId===item.id);if(old)return old;
@@ -8194,15 +8208,17 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
               if(privateLeaving||navigator.onLine===false)break;
               if(!/^[a-f0-9]{64}$/.test(t.cloudId||''))continue;
               try{
+                if(studioPending[t.cloudId]?.version===2&&!t.privateMetadataWriting){const value=studioPending[t.cloudId];t.studioAnalysis=value;try{await privateUpdateMetadata(t,{studioAnalysis:value});if(studioPending[t.cloudId]===value){delete studioPending[t.cloudId];persistStudioPending();}}catch{}}
                 const version=t.privateMetadataVersion||0;const data=await accountRequest('library/tracks/'+t.cloudId+'/metadata');
                 if(privateLeaving||!tracks.includes(t)||t.identifyPending||t.privateMetadataWriting||(t.privateMetadataVersion||0)!==version||privateLibraryBusy||!data||typeof data!=='object'||Array.isArray(data))continue;
+                const pendingStudio=studioPending[t.cloudId];if(pendingStudio?.version===2)data.studioAnalysis=pendingStudio;
                 let shared=data;try{shared=await WoodstockOffline.saveMetadata(t.cloudId,data);}catch{}
                 if(privateLeaving)break;
                 if(!tracks.includes(t)||t.identifyPending||t.privateMetadataWriting||(t.privateMetadataVersion||0)!==version||privateLibraryBusy)continue;
                 if(typeof shared.lyrics==='string')t.lyrics=shared.lyrics;
                 for(const k of ['title','artist','album','genre','year'])if(typeof shared[k]==='string'&&shared[k])t[k]=shared[k];privateCachedMetadata.set(t.cloudId,data);applyMusicMetadata(t,data);if(Number.isFinite(shared.duration)&&!Number.isFinite(t.duration))t.duration=shared.duration;t.privateMetadataReady=true;queuePrivateReview(t);
-                if(tracks[activeIndex]===t){extrasFor='';lyricsRenderedFor='';renderLyrics(t);updateAuroraLyrics(t);}
-                scheduleRender();
+                if(tracks[activeIndex]===t){extrasFor='';lyricsRenderedFor='';renderLyrics(t);updateAuroraLyrics(t);if(t.studioAnalysis?.version===2){applyStudioSound(t);renderStats(t);}}
+                intelligenceUpdateCoverage();scheduleRender();
               }catch(e){if([401,403,409].includes(e?.status))break;}
             }
           }finally{sharedMetadataBusy=false;if(autoIdentify.checked)setTimeout(reviewPendingMusic,100);}
