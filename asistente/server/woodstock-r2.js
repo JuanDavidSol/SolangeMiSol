@@ -146,6 +146,11 @@ async function streamAudio(req,res,id,reply){
   res.writeHead(range?206:200,headers);
   await pipeline(Readable.fromWeb(response.body),res);
 }
+function cleanStudioAnalysis(v){
+  const range=(x,min,max)=>Number.isFinite(x)&&x>=min&&x<=max;
+  if(!v||v.version!==2||!range(v.duration,0.001,360)||!range(v.peakDb,-160,24)||!(v.lufs===null||range(v.lufs,-70,30))||!(v.bpm===null||Number.isInteger(v.bpm)&&range(v.bpm,60,200))||!Number.isInteger(v.bpmConfidence)||!range(v.bpmConfidence,0,100)||!(v.key===null||typeof v.key==='string'&&/^(Do|Re|Mi|Fa|Sol|La|Si)\u266f? (mayor|menor) \(estimada\)$/.test(v.key))||!Number.isInteger(v.energy)||!range(v.energy,0,100)||!Array.isArray(v.eq)||v.eq.length!==5||!v.eq.every(x=>range(x,-3,3))||!v.edges||!range(v.edges.introQuiet,0,12)||!range(v.edges.outroQuiet,0,12)||typeof v.edges.audible!=='boolean')return null;
+  return {version:2,duration:v.duration,peakDb:v.peakDb,lufs:v.lufs,bpm:v.bpm,bpmConfidence:v.bpmConfidence,key:v.key,energy:v.energy,eq:v.eq.slice(),edges:{introQuiet:v.edges.introQuiet,outroQuiet:v.edges.outroQuiet,audible:v.edges.audible}};
+}
 function sanitizeMetadata(data){
   if(!data||typeof data!=='object'||Array.isArray(data))return null;
   const clean=(v,n)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,n):'';
@@ -165,6 +170,7 @@ function sanitizeMetadata(data){
   if(typeof data.lyricsAvailable==='boolean')result.lyricsAvailable=data.lyricsAvailable;
   if(typeof data.instrumental==='boolean')result.instrumental=data.instrumental;
   if(typeof data.lyrics==='string'&&data.lyrics.length<=200000)result.lyrics=data.lyrics;
+  const studio=cleanStudioAnalysis(data.studioAnalysis);if(studio)result.studioAnalysis=studio;
   return result;
 }
 async function metadata(req,res,id,reply){
@@ -176,7 +182,7 @@ async function metadata(req,res,id,reply){
   if(req.method!=='PUT')return false;
   const chunks=[];let bytes=0;
   for await(const chunk of req){bytes+=chunk.length;if(bytes>900000)return reply(res,413,{error:'Metadatos demasiado grandes.'});chunks.push(chunk);}
-  let data;try{data=sanitizeMetadata(JSON.parse(Buffer.concat(chunks).toString('utf8')));}catch{}
+  let data;try{const raw=JSON.parse(Buffer.concat(chunks).toString('utf8'));data=Object.hasOwn(raw,'studioAnalysis')&&!cleanStudioAnalysis(raw.studioAnalysis)?null:sanitizeMetadata(raw);}catch{}
   if(!data)return reply(res,400,{error:'Metadatos no válidos.'});
   return serialize(async()=>{
     const all=await inventory();
