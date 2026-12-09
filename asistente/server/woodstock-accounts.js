@@ -46,6 +46,14 @@ function collectionChange(state,op,newId){
   }
   return state;
 }
+function validLegacyHistory(value){
+  if(value===undefined)return true;
+  const validText=v=>typeof v==='string'&&v.length<=180;
+  const validKey=v=>typeof v==='string'&&v.startsWith('file:')&&v.length<=220;
+  const count=v=>Number.isSafeInteger(v)&&v>=0;
+  if(!value||typeof value!=='object'||!value.tracks||typeof value.tracks!=='object'||Array.isArray(value.tracks)||!Array.isArray(value.recent)||Object.keys(value.tracks).length>350||value.recent.length>60)return false;
+  return Object.entries(value.tracks).every(([key,r])=>validKey(key)&&r&&validText(r.title)&&validText(r.artist)&&validText(r.genre)&&[r.plays,r.finished,r.skipped,r.last].every(count))&&value.recent.every(r=>r&&validKey(r.key)&&validText(r.title)&&validText(r.artist)&&validText(r.genre)&&count(r.at));
+}
 function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,library=null){
   const base=env.WOODSTOCK_ACCOUNT_URL||env.WOODSTOCK_MEMORY_URL||'',key=env.WOODSTOCK_ACCOUNT_PUBLIC_KEY||'';
   const directoryKey=env.WOODSTOCK_MEMORY_STORE_KEY||'';
@@ -231,7 +239,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         const rows=await request(query+'&select=payload','GET',undefined,s.token);
         if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Historial no disponible.');
         const old=rows[0]?.payload;
-        if(rows.length&&(!old||!listIdOk(old.revision)||typeof old.enabled!=='boolean'||!Array.isArray(old.events)||old.events.length>200||old.events.some(e=>!e||!listIdOk(e.id)||!trackIdOk(e.trackId)||typeof e.name!=='string'||e.name.length>180||!Number.isSafeInteger(e.at))))throw fail(409,'Historial existente no válido; se conserva intacto.');
+        if(rows.length&&(!old||!listIdOk(old.revision)||typeof old.enabled!=='boolean'||!validLegacyHistory(old.legacy)||!Array.isArray(old.events)||old.events.length>200||old.events.some(e=>!e||!listIdOk(e.id)||!trackIdOk(e.trackId)||typeof e.name!=='string'||e.name.length>180||!Number.isSafeInteger(e.at))))throw fail(409,'Historial existente no válido; se conserva intacto.');
         const state=old||{revision:null,enabled:true,events:[]};
         if(req.method==='GET')return respond(res,200,{history:state});
         const b=await body(req,4096),op=b.operation;
@@ -245,7 +253,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
           if(!name)throw fail(400,'Nombre no válido.');
           state.events=[{id:op.id,trackId:op.trackId,name,at:clock()},...state.events].slice(0,200);
         }else if(op.type==='enable'&&typeof op.value==='boolean')state.enabled=op.value;
-        else if(op.type==='clear')state.events=[];
+        else if(op.type==='clear'){state.events=[];delete state.legacy;}
         else throw fail(400,'Operación no válida.');
         const prior=state.revision;state.revision=crypto.randomUUID();
         const record={payload:state,updated_at:new Date(clock()).toISOString()};
