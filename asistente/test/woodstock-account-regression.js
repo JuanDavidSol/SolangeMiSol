@@ -13,7 +13,7 @@ async function testAccounts(){
  const fake=async(uri,o)=>{
   const p=new URL(uri),b=o.body?JSON.parse(o.body):null,token=o.headers.Authorization?.slice(7),i=['mock-token-1','mock-token-2'].indexOf(token);
   calls.push({path:p.pathname,method:o.method,token,body:b});
-  if(p.pathname==='/rest/v1/woodstock_account_directory'){assert.equal(o.headers['x-woodstock-store-key'],env.WOODSTOCK_MEMORY_STORE_KEY);const n=Number(p.searchParams.get('slot').slice(3))-1;return response([{slot:n+1,user_id:ids[n],email:emails[n],display_name:profiles[n].display_name}]);}
+  if(p.pathname==='/rest/v1/woodstock_account_directory'){assert.equal(o.headers['x-woodstock-store-key'],env.WOODSTOCK_MEMORY_STORE_KEY);const n=Number(p.searchParams.get('slot').slice(3))-1;return response([{slot:n+1,user_id:ids[n],email:emails[n],display_name:profiles[n].display_name,avatar_jpeg:profiles[n].avatar_jpeg}]);}
   if(p.pathname==='/auth/v1/token'){const n=emails.indexOf(b.email);return n>=0&&b.password===passwords[n]?response({access_token:'mock-token-'+(n+1),expires_in:3600}):response(null,400);}
   if(p.pathname==='/auth/v1/recover')return response({});
   if(p.pathname==='/auth/v1/verify'&&b.type==='email_change'){if(!pendingEmail||b.token!=='123456'||![pendingEmail.old,pendingEmail.next].includes(b.email))return response(null,400);pendingEmail.done.add(b.email);if(pendingEmail.done.size===2){emails[pendingEmail.i]=pendingEmail.next;pendingEmail=null;}return response({});}
@@ -49,6 +49,10 @@ async function testAccounts(){
    await gateway.handle(req,res,new URL('/api/woodstock-account/'+action,origin));
    return {status,headers,output,cookie:headers['Set-Cookie']?.split(';')[0]};
  }
+ profiles[0].avatar_jpeg='data:image/jpeg;base64,YQ==';
+ const selector=(await call('status')).output;
+ assert.deepEqual(selector,{enabled:true,profiles:[{slot:1,displayName:'User 1',avatar:'data:image/jpeg;base64,YQ=='},{slot:2,displayName:'User 2',avatar:null}]});
+ profiles[0].avatar_jpeg=null;
  assert.equal((await call('me')).status,401);
  assert.equal((await call('login','POST',{slot:1,password:passwords[0]},'',undefined,'https://evil.test')).status,403);
  assert.equal(calls.length,0);
