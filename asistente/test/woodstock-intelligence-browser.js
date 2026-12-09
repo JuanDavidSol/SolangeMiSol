@@ -463,6 +463,10 @@ const server=http.createServer((req,res)=>{
  await page.locator('#login-password').fill('incorrect');await page.locator('#login-submit').click();
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('incorrecta'));
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.waitForURL('**/woodstock-private.html?slot=*');
+ await page.locator('#private-profile-menu > summary').click();
+ await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
+ await page.waitForURL('**/woodstock-account-preview.html');
  await page.locator('#open-conversation').click();
  await page.waitForFunction(()=>document.querySelector('#conversation-status').textContent.includes('disponible'));
  assert.equal(await page.locator('#conversation-add').isDisabled(),true);
@@ -536,6 +540,10 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Correo actualizado'));
  await page.locator('#back').click();await page.locator('[data-slot="1"]').click();
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.waitForURL('**/woodstock-private.html?slot=*');
+ await page.locator('#private-profile-menu > summary').click();
+ await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
+ await page.waitForURL('**/woodstock-account-preview.html');
  await page.locator('#open-conversation').click();
  await page.waitForFunction(()=>document.querySelector('#conversation-status').textContent.includes('disponible'));
  assert.equal(await page.locator('#conversation-enabled').isChecked(),false);
@@ -585,7 +593,7 @@ const server=http.createServer((req,res)=>{
  activeAccount=2;
  await page.goto(origin+'/woodstock-private.html?slot=2',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
- assert.match(await page.locator('body').textContent(),/Vista privada de prueba · Solange/);
+ assert.match(await page.locator('#private-profile-menu').textContent(),/Solange/);
  await send('Muestra mis recuerdos conversacionales','No tienes recuerdos guardados');
  await send('Recuerda en mi memoria conversacional: Una nota de prueba','Activa tu memoria conversacional');
  assert.equal(notes[2].notes.length,0);
@@ -620,6 +628,7 @@ const server=http.createServer((req,res)=>{
  for(let i=0;i<50&&!histories[2].events.length;i++)await new Promise(r=>setTimeout(r,100));
  assert.equal(histories[2].events[0]?.trackId,'b'.repeat(64));
  assert.equal(histories[1].events.length,0);
+ await page.locator('#private-profile-menu > summary').click();
  await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
  await page.waitForURL('**/woodstock-account-preview.html');
  await page.goto(origin+'/woodstock-private.html?slot=2',{waitUntil:'domcontentloaded'});
