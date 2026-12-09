@@ -414,6 +414,10 @@ const server=http.createServer((req,res)=>{
    const reply=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
    if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David'},{slot:2,displayName:'Solange'}]});
    if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
+   if(new URL(req.url()).pathname.includes('/library/stream/')){
+     assert.equal(new URL(req.url()).searchParams.get('slot'),String(activeAccount));
+     return route.fulfill({status:200,contentType:'audio/wav',body:wav(2,440)});
+   }
    if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3',size:100,mime:'audio/mpeg'},{id:'b'.repeat(64),name:'Shared B.mp3',size:100,mime:'audio/mpeg'}]);}
    if(action==='conversation'){
      assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const c=notes[activeAccount];
@@ -583,6 +587,20 @@ const server=http.createServer((req,res)=>{
  assert.match(await page.locator('body').textContent(),/Vista privada de prueba · Solange/);
  assert.doesNotMatch(await page.locator('#playlist-select').textContent(),/Lista David/);
  assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),0);
+ await page.getByRole('button',{name:'Marcar Shared B.mp3 como favorita',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#track-list .favorite-button[aria-pressed=true]'));
+ for(let i=0;i<50&&!personal[2].favorites.includes('b'.repeat(64));i++)await new Promise(r=>setTimeout(r,100));
+ assert.deepEqual(personal[2].favorites,['b'.repeat(64)]);
+ assert.deepEqual(personal[1].favorites,['a'.repeat(64)]);
+ await page.getByRole('button',{name:'Reproducir Shared B.mp3',exact:true}).click();
+ for(let i=0;i<50&&!histories[2].events.length;i++)await new Promise(r=>setTimeout(r,100));
+ assert.equal(histories[2].events[0]?.trackId,'b'.repeat(64));
+ assert.equal(histories[1].events.length,0);
+ await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
+ await page.waitForURL('**/woodstock-account-preview.html');
+ await page.goto(origin+'/woodstock-private.html?slot=2',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
+ assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),1);
  await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
  await page.waitForURL('**/woodstock-account-preview.html');
  assert.equal(errors.length,0,errors.join('\n'));
