@@ -671,6 +671,7 @@ const server=http.createServer((req,res)=>{
    await autoPage.route('**/api/woodstock-account/**',async route=>{
      const path=new URL(route.request().url()).pathname,action=path.split('/').at(-1);
      if(path.includes('/library/stream/')){downloads++;return route.fulfill({status:200,contentType:'audio/wav',body:audioBytes});}
+     if(action==='metadata')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({lyrics:'[00:00.00] Prueba de sonido original',duration:2,privateNote:'not shared'})});
      const data={status:{enabled:true,profiles:[{slot:1,displayName:'David',avatar:null},{slot:2,displayName:'Solange',avatar:null}]},me:{profile:{slot:1,displayName:'David',avatar:null}},tracks:[{id:hash,name:'Auto offline.wav',size:audioBytes.length,mime:'audio/wav'}],collection:{collection:{revision:null,favorites:[],playlists:[]}},history:{history:{revision:null,enabled:true,events:[]}},preferences:{preferences:{revision:null,terms:[]}},conversation:{conversation:{revision:null,enabled:false,notes:[]}}}[action];
      return route.fulfill({status:data?200:404,contentType:'application/json',body:JSON.stringify(data||{})});
    });
@@ -680,6 +681,8 @@ const server=http.createServer((req,res)=>{
    assert.equal(await autoPage.evaluate(async()=>Boolean(await (await caches.open('woodstock-private-offline-shell-v3')).match('/woodstock.html'))),true);
    await autoPage.waitForFunction(()=>document.querySelector('#private-offline-panel')?.textContent.includes('1 de 1 canciones descargadas'),{},{timeout:30000});
    assert.equal(downloads,1);
+   await autoPage.waitForFunction(async()=> (await WoodstockOffline.metadata()).some(r=>r.data.lyrics?.includes('Prueba de sonido original')));
+   assert.equal(await autoPage.evaluate(async()=> (await WoodstockOffline.metadata())[0].data.privateNote),undefined);
    await autoPage.reload({waitUntil:'domcontentloaded'});
    await autoPage.waitForFunction(()=>document.querySelector('#private-offline-panel')?.textContent.includes('1 de 1 canciones descargadas'));
    assert.equal(await autoPage.evaluate(async()=> (await WoodstockOffline.list()).length),1);
@@ -696,6 +699,7 @@ const server=http.createServer((req,res)=>{
      const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
      let rejected=false;try{await WoodstockOffline.save('a'.repeat(64),'Bad',blob);}catch{rejected=true;}if(!rejected)throw Error('Invalid hash accepted');
      await WoodstockOffline.save(id,'Offline verified.wav',blob);
+     await WoodstockOffline.saveMetadata(id,{lyrics:'[00:00.00] Prueba de sonido original',duration:2,privateNote:'not shared'});
      const rows=await WoodstockOffline.list();if(rows.length!==1||Object.keys(rows[0]).sort().join(',')!=='blob,id,name')throw Error('Unexpected offline data');
      const c=document.createElement('canvas');c.width=c.height=4;const avatar=c.toDataURL('image/jpeg');
      WoodstockOffline.rememberProfiles([{slot:1,displayName:'David',avatar,email:'private@example.invalid',token:'never-cache'},{slot:2,displayName:'Solange',avatar}]);
@@ -717,6 +721,7 @@ const server=http.createServer((req,res)=>{
    assert.equal(await offlinePage.locator('#private-profile-menu').getByRole('button',{name:'Correo y contraseña'}).count(),0);
    await offlinePage.getByRole('button',{name:'Reproducir Offline verified.wav',exact:true}).click();
    await offlinePage.waitForFunction(()=>document.querySelector('#audio-player').currentTime>0);
+   await offlinePage.waitForFunction(()=>document.body.textContent.includes('Prueba de sonido original'));
    await offlinePage.locator('#private-profile-menu > summary').click();
    await offlinePage.getByRole('button',{name:'Cambiar de perfil',exact:true}).click();
    await offlinePage.getByRole('button',{name:'Solange',exact:true}).click();
