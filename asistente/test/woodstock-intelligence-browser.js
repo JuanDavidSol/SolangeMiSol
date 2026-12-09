@@ -675,6 +675,9 @@ const server=http.createServer((req,res)=>{
      return route.fulfill({status:data?200:404,contentType:'application/json',body:JSON.stringify(data||{})});
    });
    await autoPage.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+   await autoPage.waitForFunction(()=>typeof WoodstockOffline!=='undefined');
+   assert.equal(await autoPage.evaluate(async()=>{const old=await caches.open('woodstock-private-offline-shell-v3');await old.put('/woodstock.html',new Response('old shell'));return await WoodstockOffline.prepareShell();}),true);
+   assert.equal(await autoPage.evaluate(async()=>Boolean(await (await caches.open('woodstock-private-offline-shell-v3')).match('/woodstock.html'))),true);
    await autoPage.waitForFunction(()=>document.querySelector('#private-offline-panel')?.textContent.includes('1 de 1 canciones descargadas'),{},{timeout:30000});
    assert.equal(downloads,1);
    await autoPage.reload({waitUntil:'domcontentloaded'});
