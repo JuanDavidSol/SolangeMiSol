@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 7.3.5 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 7.3.8 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -2517,8 +2517,10 @@
       }
       function contextualOrdinalIntent(message,normalize){
         let t=normalize(message).replace(/^te (?:quiero|quisiera) /,'').replace(/^quiero /,'');
-        const m=t.match(/^(?:(?:si )?(pon(?:me)?|ponme|pon(?:er)?|reproduce|reproducir|repite|repetir|escucha|escuchar|coloca|colocar|elige|elegir|quiero) )?(?:la |el |numero |opcion )?(primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa]|sext[oa]|septim[oa]|octav[oa]|noven[oa]|decim[oa]|\d{1,3})(?: cancion| tema| pista| opcion| resultado)?(?: de (?:las dos|la lista anterior|los resultados|la seleccion anterior))?$/);
-        if(!m||(!m[1]&&!/^(?:la|el|numero|opcion) /.test(t)))return null;
+        // Number words are converted only after an explicit position marker.
+        t=t.replace(/\b(numero|opcion) ([a-z]+(?: y [a-z]+)?)(?= de |$)/g,(all,marker,word)=>{const value=voiceNumbers(word);return /^\d+$/.test(value)?marker+' '+value:all;});
+        const m=t.match(/^(?:(?:si )?(pon(?:me)?|ponme|pon(?:er)?|reproduce|reproducir|repite|repetir|escucha|escuchar|coloca|colocar|elige|elegir|quiero) )?(?:la |el )?(?:(?:numero|opcion|(?:cancion|tema|pista) numero) )?(primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa]|sext[oa]|septim[oa]|octav[oa]|noven[oa]|decim[oa]|\d{1,3})(?: cancion| tema| pista| opcion| resultado)?(?: de (?:las dos|la lista anterior|los resultados|la seleccion anterior))?$/);
+        if(!m||(!m[1]&&!/^(?:la|el|numero|opcion|(?:cancion|tema|pista) numero) /.test(t)))return null;
         const ord=['primer','segund','tercer','cuart','quint','sext','septim','octav','noven','decim'];
         const position=/^\d+$/.test(m[2])?+m[2]:ord.findIndex(v=>m[2].startsWith(v))+1;
         if(position<1||position>100)return null;
@@ -2563,9 +2565,9 @@
       function conversationalTrackQuestion(message,normalize){
         const t=normalize(message);
         // Recognize the grammatical structure of a read-only history question, not just one literal phrasing.
-        const q=t.replace(/^(?:dime|recuerdame|me dices|me puedes decir|decir|decirme|sabes|te acuerdas de) /,'');
-        const past='(?:escuche|escuchamos|escuchaste|escuchaba|escuchabamos|estuve escuchando|estuvimos escuchando|estaba escuchando|estabamos escuchando|he escuchado|hemos escuchado|oi|oimos|sonaba|sono|se reprodujo|reproduje|reprodujimos|pusiste|pusimos|estuvo sonando)';
-        const before='(?:(?:justo |inmediatamente )?antes(?: de (?:esta|la actual|la de ahora|la que suena|esta cancion|esta pista|este tema|la que estamos escuchando))?|anteriormente|previamente)';
+        const q=t.replace(/^(?:dime|recuerdame|me dices|me puedes decir|recordar|recordarme|recuerdas|te acuerdas de|decir|decirme|sabes) /,'');
+        const past='(?:escuche|escuchamos|escuchaste|escuchaba|escuchabamos|estuve escuchando|estuvimos escuchando|estaba escuchando|estabamos escuchando|estaba sonando|estaba puesta|estaba puesto|estabamos oyendo|estaba reproduciendose|se estaba reproduciendo|he escuchado|hemos escuchado|oi|oimos|sonaba|sono|se reprodujo|reproduje|reprodujimos|pusiste|pusimos|estuvo sonando)';
+        const before='(?:(?:justo |inmediatamente )?antes(?: de (?:esta|la actual|la de ahora|la que suena|esta cancion|esta pista|este tema|la que estamos escuchando))?|anteriormente|previamente|hace un momento|hace un rato|hace poquito)';
         const noun='(?:cancion|pista|tema)';
         const structures=[
           '^(?:que|cual) '+noun+' (?:fue|era|es) (?:la|el) que '+past+' '+before+'$',
@@ -2577,6 +2579,8 @@
           '^(?:cual|que) (?:fue|era|es) (?:la|el) '+noun+' (?:que estaba sonando|que estaba puesta|que teniamos puesta) '+before+'$'
         ];
         if(structures.some(pattern=>new RegExp(pattern).test(q)))return 'previous';
+        if(new RegExp('^(?:que|cual) (?:fue|era) lo ultimo que '+past+'$').test(q))return 'previous';
+        if(/^(?:cual|que) (?:fue|era|es) (?:la ultima cancion|la ultima pista|el ultimo tema) (?:justo )?antes de (?:esta|la actual|la que suena)$/.test(q))return 'previous';
         if(/^(?:(?:dime|recuerdame|me dices) )?(?:que|cual)(?: fue| era| es)? (?:la |el )?(?:cancion|pista|tema)(?: (?:que )?(?:escuche|escuchamos|escuchaba|escuchabamos|estaba escuchando|estabamos escuchando|sonaba|sono|se reprodujo|reproduje|reprodujimos))? (?:justo )?antes(?: de (?:esta|la actual|la de ahora|la que suena|esta cancion|esta pista|este tema))?$/.test(t)||
           /^(?:(?:dime|recuerdame) )?(?:cual (?:fue|era|es) (?:la |el )?(?:cancion|pista|tema) anterior|que (?:estaba escuchando|escuche|escuchamos|sonaba|sono) (?:justo )?antes(?: de (?:esta|la actual))?|cual (?:fue|era) la anterior)$/.test(t))return 'previous';
         if(/^(?:(?:dime|recuerdame) )?(?:(?:cual|que)(?: es| sera)? (?:la |el )?(?:siguiente (?:cancion|tema|pista)|(?:cancion|tema|pista) siguiente)|que (?:cancion|tema|pista) (?:sigue|viene|sonara)(?: despues)?|que (?:sigue|viene) despues)$/.test(t))return 'next';
@@ -2598,7 +2602,39 @@
       }
       function contextualPlayAcceptance(message,anchor,normalize,now){
         if(!anchor?.offerPlay||!contextFresh(anchor,now)||anchor.kind!=='track'||!anchor.trackId)return null;
-        return /^(?:si(?: (?:por favor|porfavor|porfa|claro|dale|hazlo))?|claro|dale|adelante|de acuerdo|hazlo)$/.test(normalize(message))?{kind:'track',operation:'play'}:null;
+        return /^(?:si(?: (?:por favor|porfavor|porfa|claro|dale|hazlo|por supuesto|desde luego))?|claro|dale|adelante|de acuerdo|hazlo|por supuesto|desde luego)$/.test(normalize(message))?{kind:'track',operation:'play'}:null;
+      }
+      // Compositional grammar: consent/politeness + action + verified reference + optional modifier.
+      // Every pattern is anchored; no unknown words, conjunctions or negations are discarded.
+      function contextualReferenceIntent(t){
+        const command=t.replace(/^(?:(?:ya pues|de una|por supuesto|desde luego|por favor|si|claro|dale|ya|listo|porfa) ){1,3}/,'');
+        const ref='(?:esa|ese|esa misma|ese mismo|la misma|el mismo|esa (?:misma )?(?:cancion|pista)|ese (?:mismo )?tema|la misma (?:cancion|pista)|el mismo tema|(?:esa|la) que (?:acabas de mencionar|me dijiste|me acabas de decir))';
+        const play='(?:pon|ponme|coloca|colocame|reproduce|reproduceme|escucha|repite)';
+        const attached='(?:ponla|ponmela|colocala|colocamela|reproducela|reproducemela|escuchala|repitela|ponlo|ponmelo|reproducelo|repitelo|escuchalo|colocalo)';
+        const repeat='(?: otra vez| de nuevo| nuevamente)?';
+        if(new RegExp('^(?:'+attached+'|'+play+' '+ref+'|(?:vuelve a|regresa a) (?:ponerla|ponerlo|reproducirla|reproducirlo|escucharla|escucharlo|poner '+ref+'|reproducir '+ref+'))'+repeat+'$').test(command))return {kind:'track',operation:'play'};
+        const queue='(?:a|en|al final de) (?:la|mi) cola(?: de reproduccion)?';
+        if(new RegExp('^(?:(?:agregala|anadela|ponla|metela|agregalo|anadelo|ponlo|metelo) |(?:agrega|anade|pon|mete|incluye) '+ref+' )'+queue+'$').test(command)||/^(?:encolala|encolalo)$/.test(command))return {kind:'track',operation:'queue'};
+        const favorites='(?:como favorit[oa]|(?:a|en) (?:mis|las|los) favorit[oa]s)';
+        if(new RegExp('^(?:(?:marcala|guardala|anadela|agregala|ponla|marcalo|guardalo|anadelo|agregalo|ponlo) |(?:marca|guarda|anade|agrega|pon) '+ref+' )'+favorites+'$').test(command)||/^(?:guardala|guardalo)$/.test(command))return {kind:'track',operation:'favorite'};
+        if(new RegExp('^(?:(?:quitala|sacala|retirala|quitalo|sacalo|retiralo) |(?:quita|saca|retira) '+ref+' )de (?:mis|las|los) favorit[oa]s$').test(command))return {kind:'track',operation:'unfavorite'};
+        return null;
+      }
+      // A bounded plan for multiple explicit actions on one verified song.
+      // Do not execute a prefix of a mixed or contradictory request.
+      function contextualTrackPlan(message,normalize){
+        const t=normalize(message);
+        if(!/\b(?:y|luego|despues)\b/.test(t))return null;
+        const clauses=t.split(/\s+(?:y luego|y despues|y|luego|despues)\s+/);
+        if(clauses.length<2)return null;
+        const parts=clauses.map(clause=>contextualReferenceIntent(clause));
+        if(!parts.some(Boolean))return null;
+        const invalid={kind:'invalid',reason:'No pude verificar todas las acciones sobre la misma canción. No cambié nada; indica las acciones por separado.'};
+        if(clauses.length>3||parts.some(p=>!p)||new Set(parts.map(p=>p.operation)).size!==parts.length)return invalid;
+        const operations=parts.map(p=>p.operation);
+        if(operations.includes('favorite')&&operations.includes('unfavorite'))return invalid;
+        if(operations.includes('play')&&operations.includes('queue'))return {kind:'invalid',reason:'¿Quieres reproducirla ahora o añadirla a la cola? No cambié nada.'};
+        return {kind:'track-plan',operations};
       }
       function contextualIntent(message,normalize,numberize=s=>s){
         const t=normalize(message);
@@ -2617,8 +2653,11 @@
         if(/^(?:haz lo mismo|repite la seleccion|repite la busqueda)$/.test(t))return {kind:'goal',change:{}};
         const explicit=/^(?:pon|reproduce|escucha) (?:la que me (?:pusiste|reprodujiste) antes|la cancion que me (?:pusiste|reprodujiste))$/.test(t);
         if(explicit)return {kind:'track',operation:'play',explicit:true};
-        if(/^(?:si (?:por favor |porfavor |porfa |claro )?)?(?:ponla|ponmela|ponerla|ponermela|colocala|colocamela|colocarla|colocarmela|reproducela|reproducemela|reproducirla|reproducirmela|escuchala|escucharla|repitela|repetirla|ponla de nuevo|ponla otra vez|reproducela de nuevo|reproducela otra vez|(?:pon|ponme|coloca|colocame|colocar|reproduce|escucha) (?:esa cancion|esa pista|ese tema|esa|la misma))$/.test(t))return {kind:'track',operation:'play'};
-        if(/^(?:(?:agregala|anadela|ponla|encolala)(?: a la cola| en la cola)?|(?:agrega|anade|pon) (?:esa cancion|esa pista|ese tema) (?:a|en) la cola)$/.test(t)&&/\bcola\b|^encolala$/.test(t))return {kind:'track',operation:'queue'};
+        const structured=contextualReferenceIntent(t);
+        if(structured)return structured;
+        if(/^(?:(?:si )?(?:dale |claro |por supuesto |por favor |porfavor |porfa )?|si )?(?:vuelve a (?:ponerla|reproducirla|escucharla)|ponla|ponmela|ponerla|ponermela|colocala|colocamela|colocarla|colocarmela|reproducela|reproducemela|reproducirla|reproducirmela|escuchala|escucharla|repitela|repetirla|ponla de nuevo|ponla otra vez|reproducela de nuevo|reproducela otra vez|(?:pon|ponme|coloca|colocame|colocar|reproduce|escucha) (?:esa cancion|esa pista|ese tema|esa|la misma))$/.test(t))return {kind:'track',operation:'play'};
+        if(/^(?:(?:agregala|anadela|ponla|encolala)(?: a la cola| en la cola| al final de la cola)?|(?:agrega|anade|pon) (?:esa cancion|esa pista|ese tema) (?:a|en) la cola)$/.test(t)&&/\bcola\b|^encolala$/.test(t))return {kind:'track',operation:'queue'};
+        if(/^guardala$/.test(t))return {kind:'track',operation:'favorite'};
         if(/^(?:(?:marcala|guardala|anadela|agregala) (?:como favorita|a (?:mis |las )?favoritas)|(?:marca|guarda|anade|agrega) (?:esa cancion|esa pista|ese tema) (?:como favorit[oa]|a (?:mis |las )?favoritas))$/.test(t))return {kind:'track',operation:'favorite'};
         if(/^(?:(?:quitala|sacala|retirala) de (?:mis |las )?favoritas|(?:quita|saca|retira) (?:esa cancion|esa pista|ese tema) de (?:mis |las )?favoritas)$/.test(t))return {kind:'track',operation:'unfavorite'};
         return null;
@@ -2646,15 +2685,21 @@
           return goal;
         }
         if(intent.kind==='ordinal'){
-          const row=Array.isArray(anchor.items)?anchor.items.find(r=>r.position===intent.position):null;
+          const matches=Array.isArray(anchor.items)?anchor.items.filter(r=>r.position===intent.position):[];
+          const row=matches.length===1?matches[0]:null;
           if(!row)return invalid('No tengo esa posición en la última lista verificada. Indica el nombre o vuelve a consultar la lista.');
-          if(!row.id||!state.trackIds.includes(row.id))return invalid('La canción de esa posición no está disponible en esta biblioteca. No cambié la reproducción.');
+          if(!row.id||state.trackIds.filter(id=>id===row.id).length!==1)return invalid('La canción de esa posición no está disponible en esta biblioteca. No cambié la reproducción.');
           return {type:'context-track',id:row.id,operation:'play',restart:!!intent.restart};
         }
-        if(intent.kind==='track'){
+        if(intent.kind==='track'||intent.kind==='track-plan'){
           const id=anchor.trackId;
-          if(!id||!state.trackIds.includes(id))return invalid('La canción referida ya no está disponible o no hay una referencia única.');
+          if(!id||state.trackIds.filter(value=>value===id).length!==1)return invalid('La canción referida ya no está disponible o no hay una referencia única.');
           if(!intent.explicit&&anchor.reference!=='query'&&state.activeId&&state.activeId!==id)return invalid('Está seleccionada otra canción. ¿Te refieres a la que te puse antes o a la actual?');
+          if(intent.kind==='track-plan'){
+            const ops=intent.operations;
+            if(!Array.isArray(ops)||ops.length!==2||new Set(ops).size!==2||ops.some(op=>!['play','queue','favorite','unfavorite'].includes(op))||(ops.includes('favorite')&&ops.includes('unfavorite'))||(ops.includes('play')&&ops.includes('queue')))return invalid('No pude verificar las acciones solicitadas.');
+            return {type:'context-track-plan',id,operations:ops.slice()};
+          }
           return {type:'context-track',id,operation:intent.operation};
         }
         return invalid('No pude resolver esa referencia.');
@@ -3025,27 +3070,41 @@
         conversationMark({kind:'list',items:rows.map(r=>({id:r.id,position:r.position})),reference:'query',...(rows.length===1&&rows[0].id?{trackId:rows[0].id}:{})});
         return 'Canciones recientes distintas, de la más reciente a la más antigua: '+rows.map(r=>r.position+'. '+(r.id?labelOf(tracks.find(t=>t.id===r.id)):r.label||'Sin identificar')+(r.id?'':' (no disponible o no identificada de forma única)')).join('; ')+'. Puedes decir «repite la primera» o indicar otra posición.';
       }
+      async function contextualTrackStep(cmd){
+        const fail=reply=>({ok:false,reply});
+        const matches=tracks.filter(t=>t.id===cmd.id),track=matches.length===1?matches[0]:null;
+        if(!track)return fail('La canción referida ya no está disponible de forma única.');
+        if(cmd.operation==='play'){
+          if(!canPlayTrack(track)||!await playTrack(tracks.indexOf(track))||tracks[activeIndex]?.id!==cmd.id||audio.paused)return fail('No pude reproducir la canción referida.');
+          if(cmd.restart){audio.currentTime=0;if(audio.currentTime>.5||tracks[activeIndex]?.id!==cmd.id)return fail('No pude verificar el reinicio de la canción.');}
+        }else if(cmd.operation==='queue'){
+          if(!canPlayTrack(track))return fail('La canción referida no está disponible para reproducir.');
+          if(!queue.includes(cmd.id))queue.push(cmd.id);renderQueue();
+          if(!queue.includes(cmd.id))return fail('No pude verificar la cola.');
+        }else if(['favorite','unfavorite'].includes(cmd.operation)){
+          const before=track.favorite;track.favorite=cmd.operation==='favorite';
+          try{await writeRecord(recordFor(track),true);}catch{track.favorite=before;return fail('No pude guardar la favorita. No cambié la selección.');}
+          renderTracks();
+          if(track.favorite!==(cmd.operation==='favorite'))return fail('No pude verificar la favorita.');
+        }else return fail('Acción no reconocida.');
+        return {ok:true,reply:({play:'Reproduciendo ',queue:'Añadida a la cola: ',favorite:'Marcada como favorita: ',unfavorite:'Quitada de favoritas: '})[cmd.operation]+labelOf(track)+'.'};
+      }
       async function contextualRun(intent,anchor){
         const cmd=contextualResolve(intent,anchor,{settings:cognitiveReadState(),trackIds:tracks.map(t=>t.id),activeId:tracks[activeIndex]?.id},Date.now());
         if(cmd.type==='context-invalid')return cmd.reason;
-        if(cmd.type==='context-track'){
-          const track=tracks.find(t=>t.id===cmd.id);
+        if(cmd.type==='context-track'||cmd.type==='context-track-plan'){
+          const ops=cmd.type==='context-track-plan'?cmd.operations:[cmd.operation],track=tracks.find(t=>t.id===cmd.id);
           if(!track)return 'La canción referida ya no está en la biblioteca.';
-          if(cmd.operation==='play'){
-            if(!canPlayTrack(track)||!await playTrack(tracks.indexOf(track))||tracks[activeIndex]?.id!==cmd.id||audio.paused)return 'No pude reproducir la canción referida.';
-            if(cmd.restart){audio.currentTime=0;if(audio.currentTime>.5||tracks[activeIndex]?.id!==cmd.id)return 'No pude verificar el reinicio de la canción.';}
-          }else if(cmd.operation==='queue'){
-            if(!canPlayTrack(track))return 'La canción referida no está disponible para reproducir.';
-            if(!queue.includes(cmd.id))queue.push(cmd.id);renderQueue();
-            if(!queue.includes(cmd.id))return 'No pude verificar la cola.';
-          }else{
-            const before=track.favorite;track.favorite=cmd.operation==='favorite';
-            try{await writeRecord(recordFor(track),true);}catch{track.favorite=before;return 'No pude guardar la favorita. No cambié la selección.';}
-            renderTracks();
-            if(track.favorite!==(cmd.operation==='favorite'))return 'No pude verificar la favorita.';
+          if(ops.some(op=>op==='play'||op==='queue')&&!canPlayTrack(track))return 'La canción referida no está disponible para reproducir. No cambié nada.';
+          const replies=[];
+          for(let index=0;index<ops.length;index++){
+            let step;
+            try{step=await contextualTrackStep({id:cmd.id,operation:ops[index],restart:cmd.restart});}catch{step={ok:false,reply:'No pude completar la acción.'};}
+            if(!step.ok)return [...replies,step.reply,...(ops.length>1?['Detuve el plan en el paso '+(index+1)+'; '+(ops.length-index-1)+' acciones restantes no se ejecutaron.']:[])].join(' ');
+            replies.push(step.reply);
           }
-          conversationMark({kind:Array.isArray(anchor.items)?'list':'track',trackId:track.id,...(Array.isArray(anchor.items)?{items:anchor.items.slice()}:{}),...(cmd.operation!=='play'&&anchor.reference==='query'?{reference:'query'}:{})});
-          return ({play:'Reproduciendo ',queue:'Añadida a la cola: ',favorite:'Marcada como favorita: ',unfavorite:'Quitada de favoritas: '})[cmd.operation]+labelOf(track)+'. Referencia verificada.';
+          conversationMark({kind:Array.isArray(anchor.items)?'list':'track',trackId:track.id,...(Array.isArray(anchor.items)?{items:anchor.items.slice()}:{}),...(!ops.includes('play')&&anchor.reference==='query'?{reference:'query'}:{})});
+          return replies.join(' ')+' Referencia verificada.';
         }
         if(cmd.type==='universal-library')return await universalRun([cmd]);
         return await cognitiveRunPlan([{command:cmd}],'contexto verificado');
@@ -3420,7 +3479,7 @@
           const historyQuestion=conversationalHistoryQuestion(message,normalizeControlIntent,voiceNumbers);
           const ordinal=contextualOrdinalIntent(message,normalizeControlIntent);
           const trackQuestion=conversationalTrackQuestion(message,normalizeControlIntent);
-          const contextual=contextualIntent(message,normalizeControlIntent,voiceNumbers)||(!confirmed?contextualPlayAcceptance(message,previousContext,normalizeControlIntent,Date.now()):null);
+          const contextual=contextualIntent(message,normalizeControlIntent,voiceNumbers)||contextualTrackPlan(message,normalizeControlIntent)||(!confirmed?contextualPlayAcceptance(message,previousContext,normalizeControlIntent,Date.now()):null);
           const universal=universalPlan(message,normalizeControlIntent,voiceNumbers,instantPlayerCommand,parseVoiceCommand);
           const cognitive=cognitiveRelevant(message,normalizeControlIntent);
           const audioSequence=preciseAudioSequence(message,normalizeControlIntent,voiceNumbers,instantPlayerCommand);
@@ -6307,7 +6366,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const t=normalizeControlIntent(message);
         // Only closed, local commands receive a semantic identity. Never guess a title.
         const ordinal=contextualOrdinalIntent(message,normalizeControlIntent);
-        const contextual=contextualIntent(message,normalizeControlIntent,voiceNumbers);
+        const contextual=contextualIntent(message,normalizeControlIntent,voiceNumbers)||contextualTrackPlan(message,normalizeControlIntent);
         const direct=instantPlayerCommand(message)||preciseFadeIntent(message,normalizeControlIntent,voiceNumbers)||intelligenceIntent(message,normalizeControlIntent,voiceNumbers)||universalTransportIntent(message,normalizeControlIntent,voiceNumbers);
         if(/^(?:no|nunca)\b/.test(t)&&contextual?.kind!=='correction')return 'negative:'+t;
         if(ordinal)return JSON.stringify(ordinal);

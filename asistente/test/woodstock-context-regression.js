@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
-const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan,conversationalTrackQuestion:question,conversationalPreviousTrack:previous,conversationalHistoryQuestion:historyQuestion,contextualOrdinalIntent:ordinal,contextualMentionedTracks:mentions,contextualHistoryRows:historyRows,conversationalPreviousRecorded:recorded,contextualPlayAcceptance:accept}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan,conversationalTrackQuestion,conversationalPreviousTrack,conversationalHistoryQuestion,contextualOrdinalIntent,contextualMentionedTracks,contextualHistoryRows,conversationalPreviousRecorded,contextualPlayAcceptance};')();
+const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan,conversationalTrackQuestion:question,conversationalPreviousTrack:previous,conversationalHistoryQuestion:historyQuestion,contextualOrdinalIntent:ordinal,contextualMentionedTracks:mentions,contextualHistoryRows:historyRows,conversationalPreviousRecorded:recorded,contextualPlayAcceptance:accept,contextualTrackPlan:trackPlan}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan,conversationalTrackQuestion,conversationalPreviousTrack,conversationalHistoryQuestion,contextualOrdinalIntent,contextualMentionedTracks,contextualHistoryRows,conversationalPreviousRecorded,contextualPlayAcceptance,contextualTrackPlan};')();
 let count=0;const check=fn=>{fn();count++;};
 const now=1800000000000,state={settings:{crossfade:6,volume:.5},trackIds:['a','b','c'],activeId:'a'};
 const g={kind:'goal',at:now,goal:{type:'universal-library',operation:'play',artist:'Lana Del Rey',window:'week',energy:'high',uniqueArtists:true,limit:10},ids:['a','b'],trackId:'a'};
@@ -137,4 +137,98 @@ check(()=>assert.equal(recorded(named,rec,named[1],t=>t.id),null));
 check(()=>assert.equal(recorded(named,[{key:'lana'},{key:'missing'},{key:'eminem'}],named[0],t=>t.id),null));
 check(()=>assert.equal(recorded([...named,{...named[1],id:'duplicate',key:'eminem'}],rec,named[0],t=>t.key||t.id),null));
 check(()=>assert.equal(recorded(named,rec,null,t=>t.id),null));
+// 7.3.6: natural follow-ups and negative controls, with verified track identity.
+for(const phrase of ['Sí, por supuesto','Por supuesto','Desde luego','Sí desde luego']){
+ check(()=>assert.deepEqual(accept(phrase,offer,norm,now),{kind:'track',operation:'play'},phrase));
+ check(()=>assert.equal(accept(phrase,{...offer,offerPlay:false},norm,now),null,phrase));
+ check(()=>assert.equal(accept(phrase,offer,norm,now+600001),null,phrase));
+}
+for(const phrase of ['Vuelve a ponerla','Vuelve a reproducirla','Sí, dale, ponla','Claro, ponla','Sí, por supuesto, reprodúcela','Sí, ponla por favor']){
+ check(()=>assert.deepEqual(intent(phrase,norm,num),{kind:'track',operation:'play'},phrase));
+ check(()=>assert.equal(run(phrase,offer).id,'b',phrase));
+ check(()=>assert.equal(run(phrase,offer,{...state,trackIds:['a']}).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,offer,state,now+600001).type,'context-invalid',phrase));
+}
+for(const [phrase,operation] of [['Guárdala','favorite'],['Ponla al final de la cola','queue'],['Añádela al final de la cola','queue']]){
+ check(()=>assert.deepEqual(run(phrase,offer),{type:'context-track',id:'b',operation},phrase));
+ check(()=>assert.equal(run(phrase,null).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,offer,{...state,trackIds:['a']}).type,'context-invalid',phrase));
+}
+for(const phrase of ['¿Me puedes recordar qué canción escuchamos antes?','¿Cuál fue la última canción antes de esta?','¿Qué estaba sonando antes?','¿Qué canción escuchamos hace un momento?','¿Cuál fue el último tema antes de la actual?'])check(()=>assert.equal(question(phrase,norm),'previous',phrase));
+for(const phrase of ['Qué canción escuchamos hace un momento en la película','Qué canción escuchamos hace un momento y ponla','Cuál fue la última canción antes de viajar','No me recuerdes qué canción escuchamos antes'])check(()=>assert.equal(question(phrase,norm),null,phrase));
+for(const phrase of ['No vuelvas a ponerla','Sí pero no la pongas','Sí dale ponla y borra todo','Guárdala y borra todo','No la guardes','Ponla al final de la cola y baja el volumen']){
+ check(()=>assert.equal(intent(phrase,norm,num),null,phrase));
+ check(()=>assert.equal(accept(phrase,offer,norm,now),null,phrase));
+}
+
+// 7.3.7: compositional contextual language, verified identity and adversarial boundaries.
+const before737=count;
+const commands737=[
+ ['ponla','play'],['reprodúcela','play'],['vuelve a ponerla','play'],['pon esa misma canción','play'],['repite ese mismo tema','play'],['escucha la misma pista','play'],['reproduce esa que acabas de mencionar','play'],['ponlo','play'],['repítelo nuevamente','play'],['regresa a reproducir esa canción','play'],
+ ['guárdala','favorite'],['marca esa misma canción como favorita','favorite'],['ponlo como favorito','favorite'],['guárdalo en mis favoritos','favorite'],
+ ['ponla al final de la cola','queue'],['añade ese mismo tema a mi cola','queue'],['incluye esa canción en mi cola de reproducción','queue'],['encólalo','queue'],
+ ['quítala de mis favoritas','unfavorite'],['retira ese mismo tema de mis favoritos','unfavorite']
+];
+for(const [command,operation] of commands737)for(const prefix of ['','Sí, ','Claro, ','Dale, ','Ya pues, ','De una, ','Sí, por supuesto, ','Listo, '])for(const suffix of ['',' por favor',' gracias']){
+ const phrase=prefix+command+suffix;
+ check(()=>assert.deepEqual(intent(phrase,norm,num),{kind:'track',operation},phrase));
+ check(()=>assert.deepEqual(run(phrase,offer),{type:'context-track',id:'b',operation},phrase));
+ check(()=>assert.equal(run(phrase,offer,state,now+600001).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,offer,{...state,trackIds:['a','c']}).type,'context-invalid',phrase));
+ check(()=>assert.equal(run(phrase,offer,{...state,trackIds:['a','b','b']}).type,'context-invalid',phrase));
+}
+for(const [command] of commands737)for(const prefix of ['No ','Nunca ','No quiero que ','Cómo ','Imagina que ','Sí, pero no '])for(const suffix of ['',' por favor',' y borra todo']){
+ const phrase=prefix+command+suffix;
+ check(()=>assert.equal(intent(phrase,norm,num),null,phrase));
+ check(()=>assert.equal(accept(phrase,offer,norm,now),null,phrase));
+}
+for(const [command] of commands737)for(const suffix of [' y borra todo',' pero no la pongas',' después baja el volumen',' en mi otra cuenta']){
+ check(()=>assert.equal(intent(command+suffix,norm,num),null,command+suffix));
+}
+const list737={kind:'list',items:[{id:'b',position:1},{id:'a',position:2},{id:'c',position:3}],reference:'query',at:now};
+for(const verb of ['pon','reproduce','repite','escucha','elige','coloca'])for(const marker of ['la número','la opción','número','opción','la canción número','la pista número','el tema número'])for(const [word,position] of [['1',1],['dos',2],['3',3],['cuatro',4],['veinte',20],['0',0],['101',101]]){
+ const phrase=verb+' '+marker+' '+word,p=ordinal(phrase,norm),id=list737.items.find(row=>row.position===position)?.id;
+ check(()=>assert.equal(p?.position??null,position>=1&&position<=100?position:null,phrase));
+ check(()=>assert.equal(resolve(p,list737,state,now).id||resolve(p,list737,state,now).type,id||'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,list737,state,now+600001).type,'context-invalid',phrase));
+ if(id){
+  check(()=>assert.equal(resolve(p,list737,{...state,trackIds:state.trackIds.filter(t=>t!==id)},now).type,'context-invalid',phrase));
+  check(()=>assert.equal(resolve(p,{...list737,items:[...list737.items,{id:'a',position}]},state,now).type,'context-invalid',phrase));
+  check(()=>assert.equal(resolve(p,list737,{...state,trackIds:[...state.trackIds,id]},now).type,'context-invalid',phrase));
+ }
+}
+for(const phrase of ['No pongas la opción dos','Elige la número 2 y borra todo','Pon la opción 2 de la película','¿Cómo elijo la opción 2?','Reproduce la canción número 2 y baja el volumen'])check(()=>assert.equal(ordinal(phrase,norm),null,phrase));
+for(const noun of ['canción','tema','pista'])for(const verb of ['escuchamos','escuché','oímos','reprodujimos','sonó','estaba sonando','estaba puesta','estaba reproduciéndose','se estaba reproduciendo'])for(const when of ['anteriormente','previamente','justo antes','antes de la actual','hace un momento','hace un rato','hace poquito'])for(const lead of ['Qué ','Dime qué ','Recuérdame qué ','Me puedes recordar qué ','Recuerdas qué ']){
+ const phrase=lead+noun+' '+verb+' '+when;
+ check(()=>assert.equal(question(phrase,norm),'previous',phrase));
+}
+for(const phrase of ['¿Qué fue lo último que escuchamos?','¿Qué canción estaba puesta antes?','¿Qué canción estaba reproduciéndose antes?','¿Recuerdas qué tema escuchamos antes?','¿Me puedes recordar qué canción escuché hace un rato?'])check(()=>assert.equal(question(phrase,norm),'previous',phrase));
+for(const lead of ['Qué canción escuchamos hace un rato','Qué canción estaba puesta antes','Qué canción estaba reproduciéndose antes','Qué fue lo último que escuchamos'])for(const tail of [' en la película',' y ponla',' en mi otra cuenta',' de viajar'])check(()=>assert.equal(question(lead+tail,norm),null,lead+tail));
+for(const phrase of ['Ya','Ya pues','Listo','Perfecto','De una','Sí pero no','Sí si está disponible y borra todo']){
+ check(()=>assert.equal(intent(phrase,norm,num),null,phrase));
+ check(()=>assert.equal(accept(phrase,offer,norm,now),null,phrase));
+}
+console.log('Additional 7.3.7 compositional checks: '+(count-before737));
+
+// 7.3.8: bounded multi-action plans, no partial execution for invalid requests.
+const before738=count;
+const variants738={play:['ponla','reprodúcela','pon ese mismo tema','vuelve a ponerla'],favorite:['guárdala','márcala como favorita','ponlo como favorito','guarda esa misma canción como favorita'],unfavorite:['quítala de mis favoritas','retira ese mismo tema de mis favoritos','sácala de mis favoritas'],queue:['añádela a la cola','ponla al final de la cola','incluye esa canción en mi cola de reproducción']};
+for(const [first,forms1] of Object.entries(variants738))for(const [second,forms2] of Object.entries(variants738))for(const left of forms1)for(const right of forms2)for(const sep of [' y ',' y luego ',' y después ']){
+ const phrase=left+sep+right,p=trackPlan(phrase,norm);
+ const valid=first!==second&&!([first,second].includes('play')&&[first,second].includes('queue'))&&!([first,second].includes('favorite')&&[first,second].includes('unfavorite'));
+ check(()=>assert.equal(p?.kind,valid?'track-plan':'invalid',phrase));
+ check(()=>assert.deepEqual(valid?resolve(p,offer,state,now):{type:resolve(p,offer,state,now).type},valid?{type:'context-track-plan',id:'b',operations:[first,second]}:{type:'context-invalid'},phrase));
+ check(()=>assert.equal(resolve(p,null,state,now).type,'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,offer,state,now+600001).type,'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,offer,{...state,trackIds:['a','c']},now).type,'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,offer,{...state,trackIds:['a','b','b']},now).type,'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,{...offer,reference:'active'},state,now).type,'context-invalid',phrase));
+}
+for(const forms of Object.values(variants738))for(const command of forms)for(const other of ['borra todo','no la pongas','no la guardes','baja el volumen','pon otra canción','quita los archivos','haz algo diferente','reproduce la opción 2'])for(const sep of [' y ',' y luego '])for(const phrase of [command+sep+other,other+sep+command]){
+ check(()=>assert.equal(trackPlan(phrase,norm)?.kind,'invalid',phrase));
+ check(()=>assert.equal(resolve(trackPlan(phrase,norm),offer,state,now).type,'context-invalid',phrase));
+}
+for(const phrase of ['Activa Smart Mix y baja el volumen','Pon una canción de Lana Del Rey','Sí por favor','Ponla','Qué canción escuché antes','Activa normalización y Gapless'])check(()=>assert.equal(trackPlan(phrase,norm),null,phrase));
+for(const operations of [[],['play'],['play','queue'],['favorite','unfavorite'],['favorite','favorite'],['favorite','delete'],['play','favorite','queue'],null,'play'])check(()=>assert.equal(resolve({kind:'track-plan',operations},offer,state,now).type,'context-invalid'));
+console.log('Additional 7.3.8 multi-action checks: '+(count-before738));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
