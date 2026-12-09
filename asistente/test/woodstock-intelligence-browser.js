@@ -413,6 +413,7 @@ const server=http.createServer((req,res)=>{
    const reply=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
    if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David'},{slot:2,displayName:'Solange'}]});
    if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
+   if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3'},{id:'b'.repeat(64),name:'Shared B.mp3'}]);}
    if(action==='me')return activeAccount?reply({profile:profile(),email:activeAccount===1?activeEmail:'solange@example.invalid'}):reply({error:'Inicia sesión.'},401);
    if(action==='email-change'){assert.equal(activeAccount,1);assert.equal(b.currentPassword,'ExamplePassword123');assert.equal(b.email,'new@example.invalid');pendingEmail=true;return reply({ok:true});}
    if(action==='email-verify'){assert(pendingEmail);if(b.code!=='123456')return reply({error:'Código incorrecto.'},401);if(b.which==='old'){oldConfirmed=true;return reply({complete:false});}assert(oldConfirmed);activeEmail='new@example.invalid';activeAccount=0;return reply({complete:true});}
@@ -429,6 +430,12 @@ const server=http.createServer((req,res)=>{
  await page.locator('#login-password').fill('incorrect');await page.locator('#login-submit').click();
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('incorrecta'));
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.locator('#open-library').click();
+ await page.waitForFunction(()=>document.querySelector('#private-library-status').textContent.includes('2 canciones'));
+ assert.equal(await page.locator('#private-library-items button').count(),2);
+ await page.locator('#private-library-search').fill('Shared B');
+ assert.equal(await page.locator('#private-library-items button').count(),1);
+ await page.locator('#back').click();
  await page.locator('#open-security').click();
  await page.waitForFunction(()=>document.querySelector('#current-email').textContent.includes('david@example.invalid'));
  await page.locator('#security-current').fill('ExamplePassword123');await page.locator('#security-email').fill('new@example.invalid');await page.locator('#change-email').click();
@@ -440,6 +447,11 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Correo actualizado'));
  await page.locator('#back').click();await page.locator('[data-slot="1"]').click();
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.locator('#open-library').click();
+ await page.waitForFunction(()=>document.querySelector('#private-library-status').textContent.includes('2 canciones'));
+ assert.equal(await page.locator('#private-library-items button').count(),2);
+ assert.equal(await page.locator('#private-audio').getAttribute('src'),null);
+ await page.locator('#back').click();
  await page.locator('#open-security').click();
  await page.waitForFunction(()=>document.querySelector('#current-email').textContent.includes('solange@example.invalid'));
  await page.locator('#security-current').fill('ExamplePassword123');await page.locator('#security-password').fill('NewExamplePassword123');await page.locator('#security-repeat').fill('NewExamplePassword123');await page.locator('#change-password').click();
