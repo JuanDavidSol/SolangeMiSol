@@ -421,7 +421,7 @@ const server=http.createServer((req,res)=>{
    if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3',size:100,mime:'audio/mpeg'},{id:'b'.repeat(64),name:'Shared B.mp3',size:100,mime:'audio/mpeg'}]);}
    if(action==='conversation'){
      assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const c=notes[activeAccount];
-     if(req.method()==='POST'){assert.equal(b.revision,c.revision);const op=b.operation;if(op.type==='enable')c.enabled=op.value;if(op.type==='note')c.notes.unshift({id:'note-1',text:op.text,at:Date.now()});if(op.type==='clear')c.notes=[];c.revision='rev-'+(++revision);}
+     if(req.method()==='POST'){assert.equal(b.revision,c.revision);const op=b.operation;if(op.type==='enable')c.enabled=op.value;if(op.type==='note')c.notes.unshift({id:'note-1',text:op.text,at:Date.now()});if(op.type==='clear')c.notes=[];if(op.type==='remove')c.notes=c.notes.filter(n=>n.id!==op.id);c.revision='rev-'+(++revision);}
      return reply({conversation:c});
    }
    if(action==='preferences'){
@@ -586,6 +586,13 @@ const server=http.createServer((req,res)=>{
  await page.goto(origin+'/woodstock-private.html?slot=2',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
  assert.match(await page.locator('body').textContent(),/Vista privada de prueba · Solange/);
+ await send('Muestra mis recuerdos conversacionales','No tienes recuerdos guardados');
+ await send('Recuerda en mi memoria conversacional: Una nota de prueba','Activa tu memoria conversacional');
+ assert.equal(notes[2].notes.length,0);
+ await send('Activa mi memoria conversacional','Memoria conversacional activada');
+ await send('Recuerda en mi memoria conversacional: Una nota de prueba','Recuerdo guardado en tu cuenta privada');
+ assert.equal(notes[2].notes[0].text,'Una nota de prueba');
+ assert.equal(notes[1].notes[0].text,'Example private note');
  assert.doesNotMatch(await page.locator('#playlist-select').textContent(),/Lista David/);
  assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),0);
  await page.getByRole('button',{name:'Marcar Shared B.mp3 como favorita',exact:true}).click();
@@ -621,6 +628,10 @@ const server=http.createServer((req,res)=>{
  assert.match(await page.locator('#playlist-select').textContent(),/Lista renombrada Solange/);
  assert.doesNotMatch(await page.locator('#playlist-select').textContent(),/Lista David/);
  assert.match(await page.locator('#memory-preferences').textContent(),/Me gusta el rock/);
+ await send('Retoma mi recuerdo 1','Una nota de prueba');
+ await send('Olvida mi recuerdo 1','Recuerdo eliminado de tu cuenta');
+ assert.equal(notes[2].notes.length,0);
+ assert.equal(notes[1].notes[0].text,'Example private note');
  await send('Olvida mi preferencia 1','Quité de tu cuenta el gusto');
  assert.deepEqual(tastes[2].terms,[]);
  assert.deepEqual(tastes[1].terms,['Shared B']);
