@@ -151,7 +151,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
       // selected slot and validate the authenticated session on every range request.
       if(action.startsWith('library/')){
         const target=action.slice('library/'.length);
-        const allowed=/^(tracks|usage)$/.test(target)&&req.method==='GET';
+        const allowed=(/^(tracks|usage)$/.test(target)||/^tracks\/[a-f0-9]{64}\/metadata$/.test(target))&&req.method==='GET';
         const media=/^stream\/([a-f0-9]{64})$/.test(target)&&['GET','HEAD'].includes(req.method);
         if(!allowed&&!media)throw fail(404,'Ruta de biblioteca no disponible.');
         if(media?url.searchParams.get('slot')!==String(row.slot):req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
