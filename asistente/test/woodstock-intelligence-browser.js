@@ -325,6 +325,27 @@ const server=http.createServer((req,res)=>{
  await send('Dime la cantidad total de temas disponibles','Encontré 14 canciones que cumplen');
  await send('Reproduce la opción 8','No tengo una referencia reciente');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-h'));
+ // 7.4.0: verify the actual session diagnostics, reference transition and clearing.
+ await page.locator('#woodstock-diagnostics summary').click();
+ const diag=page.locator('#woodstock-diagnostics-output');
+ assert.match(await diag.textContent(),/ordinal/);
+ assert.match(await diag.textContent(),/rejected/);
+ assert.match(await diag.textContent(),/action-verified/);
+ assert(!/Intelligence-|synthetic-test-key|Reproduce la opción/.test(await diag.textContent()));
+ const beforeDiagCalls=calls;
+ for(let i=0;i<10;i++){
+  await send('¿Qué canción está sonando?','La canción actual es');
+  await send('Guárdala','Marcada como favorita');
+  await send('Quítala de mis favoritas','Quitada de favoritas');
+ }
+ assert.equal(calls,beforeDiagCalls);
+ assert.equal((await diag.textContent()).split('\n\n').length,12);
+ await page.locator('#chat-clear').click();
+ assert.equal(await diag.textContent(),'Todavía no hay peticiones.');
+ await send('Reproduce la opción 3','No tengo una referencia reciente');
+ assert.match(await diag.textContent(),/#1 · text · ordinal/);
+ assert.match(await diag.textContent(),/rejected/);
+ assert.equal(calls,beforeDiagCalls);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
