@@ -426,7 +426,7 @@ const server=http.createServer((req,res)=>{
    }
    if(action==='preferences'){
      assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const p=tastes[activeAccount];
-     if(req.method()==='POST'){assert.equal(b.revision,p.revision);const op=b.operation;p.terms=p.terms.filter(t=>t!==op.term);if(op.type==='add')p.terms.push(op.term);p.revision='rev-'+(++revision);}
+     if(req.method()==='POST'){assert.equal(b.revision,p.revision);const op=b.operation;if(op.type==='replace'){const i=p.terms.indexOf(op.term);assert(i>=0);p.terms[i]=op.next;}else{p.terms=p.terms.filter(t=>t!==op.term);if(op.type==='add')p.terms.push(op.term);if(op.type==='clear')p.terms=[];}p.revision='rev-'+(++revision);}
      return reply({preferences:p});
    }
    if(action==='history'){
@@ -602,6 +602,12 @@ const server=http.createServer((req,res)=>{
  await page.locator('#rename-playlist').click();
  await page.waitForFunction(()=>document.querySelector('#playlist-select').textContent.includes('Lista renombrada Solange'));
  assert.equal(personal[2].playlists[0].name,'Lista renombrada Solange');
+ await page.locator('#chat-speak').uncheck();
+ await send('Recuerda que me gusta el jazz','Lo recordaré como gusto musical');
+ assert.deepEqual(tastes[2].terms,['me gusta el jazz']);
+ assert.deepEqual(tastes[1].terms,['Shared B']);
+ await send('Cambia mi preferencia 1 a Me gusta el rock','Cambié el gusto de tu cuenta');
+ assert.deepEqual(tastes[2].terms,['Me gusta el rock']);
  await page.locator('#playlist-select').selectOption('');
  await page.getByRole('button',{name:'Reproducir Shared B.mp3',exact:true}).click();
  for(let i=0;i<50&&!histories[2].events.length;i++)await new Promise(r=>setTimeout(r,100));
@@ -614,6 +620,10 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),1);
  assert.match(await page.locator('#playlist-select').textContent(),/Lista renombrada Solange/);
  assert.doesNotMatch(await page.locator('#playlist-select').textContent(),/Lista David/);
+ assert.match(await page.locator('#memory-preferences').textContent(),/Me gusta el rock/);
+ await send('Olvida mi preferencia 1','Quité de tu cuenta el gusto');
+ assert.deepEqual(tastes[2].terms,[]);
+ assert.deepEqual(tastes[1].terms,['Shared B']);
  await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
  await page.waitForURL('**/woodstock-account-preview.html');
  assert.equal(errors.length,0,errors.join('\n'));
