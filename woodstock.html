@@ -5571,12 +5571,14 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       async function privateUpdateMetadata(track,data){
         if(!privateLibraryOnline()||!tracks.includes(track)||!track.cloudId)throw Error('La canción o la conexión no está disponible.');
-        const result=await privateLibraryRequest('tracks/'+track.cloudId+'/metadata',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});if(result.ok!==true)throw Error('Guardado no confirmado.');
+        track.privateMetadataWriting=(track.privateMetadataWriting||0)+1;track.privateMetadataVersion=(track.privateMetadataVersion||0)+1;
+        try{const result=await privateLibraryRequest('tracks/'+track.cloudId+'/metadata',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});if(result.ok!==true)throw Error('Guardado no confirmado.');
         if(!tracks.includes(track)||privateLeaving)return;
         for(const k of ['title','artist','album','genre','year','lyrics','duration'])if(data[k]!==undefined)track[k]=data[k];
         applyMusicMetadata(track,data);track.musicMetadata={...track.musicMetadata,...Object.fromEntries(Object.entries(data).filter(([k,v])=>['title','artist','album','genre','year'].includes(k)&&typeof v==='string'))};
         const merged={...privateCachedMetadata.get(track.cloudId),...metadataForCloud(track),...data};privateCachedMetadata.set(track.cloudId,merged);try{await WoodstockOffline.saveMetadata(track.cloudId,merged);}catch{}
         extrasFor='';lyricsRenderedFor='';if(tracks[activeIndex]===track){renderLyrics(track);updateAuroraLyrics(track);}renderTracks();
+        }finally{track.privateMetadataWriting--;}
       }
       async function privateAttachLyrics(files,target=null){
         if(!privateLibraryOnline()){showToast('Conéctate para guardar letras compartidas.');return;}
@@ -7960,7 +7962,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function queuePrivateReview(t,reset=false){
         if(!privateMode||offlineLocal||!t.cloudId||!tracks.includes(t))return;
         const needed=!isIdentified(t)||(autoLyrics.checked&&!t.lyrics&&!t.musicMetadata?.instrumental)||(acousticAvailable()&&!t.remoteOnly&&t.identifyDiagnostic?.reason==='local-copy-required'&&!t.musicMetadata?.acousticId)||t.identifyDiagnostic?.sync==='pending';
-        if(!needed){if(privateReviewJobs[t.cloudId]){delete privateReviewJobs[t.cloudId];persistPrivateReviewJobs();}return;}
+        if(!needed){t.newMusicReview=false;if(privateReviewJobs[t.cloudId]){delete privateReviewJobs[t.cloudId];persistPrivateReviewJobs();}return;}
         const job=reset?null:privateReviewJobs[t.cloudId];const attempts=job?.attempts||0,at=job?.at||0;
         t.newMusicReview=attempts<3||at<=Date.now();t.identifyDiagnostic={...t.identifyDiagnostic,autoRetryCount:attempts>=3&&at<=Date.now()?0:attempts,autoRetryAt:at};
         if(!job||reset){privateReviewJobs[t.cloudId]={attempts:0,at:0};persistPrivateReviewJobs();}
@@ -8089,11 +8091,11 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
               if(privateLeaving||navigator.onLine===false)break;
               if(!/^[a-f0-9]{64}$/.test(t.cloudId||''))continue;
               try{
-                const data=await accountRequest('library/tracks/'+t.cloudId+'/metadata');
-                if(privateLeaving||!tracks.includes(t)||t.identifyPending||t.privateMetadataWriting||privateLibraryBusy||!data||typeof data!=='object'||Array.isArray(data))continue;
-                const shared=await WoodstockOffline.saveMetadata(t.cloudId,data);
+                const version=t.privateMetadataVersion||0;const data=await accountRequest('library/tracks/'+t.cloudId+'/metadata');
+                if(privateLeaving||!tracks.includes(t)||t.identifyPending||t.privateMetadataWriting||(t.privateMetadataVersion||0)!==version||privateLibraryBusy||!data||typeof data!=='object'||Array.isArray(data))continue;
+                let shared=data;try{shared=await WoodstockOffline.saveMetadata(t.cloudId,data);}catch{}
                 if(privateLeaving)break;
-                if(!tracks.includes(t)||t.identifyPending||t.privateMetadataWriting||privateLibraryBusy)continue;
+                if(!tracks.includes(t)||t.identifyPending||t.privateMetadataWriting||(t.privateMetadataVersion||0)!==version||privateLibraryBusy)continue;
                 if(typeof shared.lyrics==='string')t.lyrics=shared.lyrics;
                 for(const k of ['title','artist','album','genre','year'])if(typeof shared[k]==='string'&&shared[k])t[k]=shared[k];privateCachedMetadata.set(t.cloudId,data);applyMusicMetadata(t,data);if(Number.isFinite(shared.duration)&&!Number.isFinite(t.duration))t.duration=shared.duration;t.privateMetadataReady=true;queuePrivateReview(t);
                 if(tracks[activeIndex]===t){extrasFor='';lyricsRenderedFor='';renderLyrics(t);updateAuroraLyrics(t);}
