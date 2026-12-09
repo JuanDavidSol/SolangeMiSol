@@ -209,6 +209,11 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         if(!op||typeof op!=='object')throw fail(400,'Operación no válida.');
         const term=typeof op.term==='string'?op.term.trim():'';
         if(op.type==='clear')state.terms=[];
+        else if(op.type==='replace'&&validTerm(term)&&validTerm(op.next)){
+          const i=state.terms.findIndex(v=>v.toLowerCase()===term.toLowerCase());
+          if(i<0||state.terms.some((v,j)=>j!==i&&v.toLowerCase()===op.next.toLowerCase()))throw fail(400,'Gusto no encontrado o duplicado.');
+          state.terms[i]=op.next;
+        }
         else if(['add','remove'].includes(op.type)&&validTerm(term)){
           state.terms=state.terms.filter(v=>v.toLowerCase()!==term.toLowerCase());
           if(op.type==='add'){if(state.terms.length>=24)throw fail(400,'Límite de gustos alcanzado.');state.terms.push(term);}
