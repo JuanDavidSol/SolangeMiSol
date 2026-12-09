@@ -1939,8 +1939,10 @@
         return null;
       }
       function loadLongMemory(){
-        try{return cleanLongMemory(JSON.parse(localStorage.getItem(LONG_MEMORY_KEY)||'null'),Date.now());}
-        catch{return {entries:[]};}
+        try{const raw=localStorage.getItem(LONG_MEMORY_KEY);const clean=cleanLongMemory(JSON.parse(raw||'null'),Date.now());
+          if(raw!==null&&raw!==JSON.stringify(clean)){try{localStorage.setItem(LONG_MEMORY_KEY,JSON.stringify(clean));}catch{}}
+          return clean;
+        }catch{return {entries:[]};}
       }
       function writeLongMemory(value){
         try{localStorage.setItem(LONG_MEMORY_KEY,JSON.stringify(cleanLongMemory(value,Date.now())));return true;}catch{return false;}
@@ -1949,6 +1951,7 @@
       function longMemoryShared(){return longMemoryEnabled()&&readSetting('woodstock-long-memory-share')==='true';}
       function addLongMemory(kind,text,reply=''){
         if(!longMemoryEnabled())return false;
+        const key=aiKey();if(key&&(String(text).includes(key)||String(reply).includes(key)))return false;
         const now=Date.now(),entry={id:now.toString(36)+'-'+Math.random().toString(36).slice(2,12),at:now,kind,text,reply};
         const cleaned=cleanLongMemory({entries:[entry]},now).entries[0];
         if(!cleaned)return false;
@@ -3766,7 +3769,9 @@
             const mentions=contextualMentionedTracks(reply,tracks,normalizeVoiceText);
             if(mentions)conversationMark({kind:'list',items:mentions,reference:'query'});
           }
-          if(woodstockContext.trace?.route==='gemini-general'&&!isPlayerContextRequest(message)&&!sequenceStepBlocked(reply,normalizeVoiceText))addLongMemory('chat',message,reply);
+          if(woodstockContext.trace?.route==='gemini-general'&&!isPlayerContextRequest(message)&&!parseVoiceCommand(message)&&!playerRequestPolicy(message).explicit&&!sequenceStepBlocked(reply,normalizeVoiceText)){
+            try{addLongMemory('chat',message,reply);}catch{ /* Optional memory never interrupts the response. */ }
+          }
           woodstockContext.finish(Date.now(),sequenceStepBlocked(reply,normalizeVoiceText),musicSelectionMatchesAnchor);
           appendChat('WOODSTOCK', reply);
           voiceStatus.textContent = reply.length > 200 ? reply.slice(0,197) + '…' : reply;
