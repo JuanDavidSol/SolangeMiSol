@@ -434,6 +434,18 @@
     .au-lyrics.au-plain p{opacity:1}
     @media(max-width:680px){.au-mini{left:auto;right:8px;transform:none;width:calc(100% - 68px);padding:8px;gap:6px;grid-template-columns:34px minmax(0,1fr) auto}.au-mini .au-art{width:34px;height:34px}.au-mini-actions button{min-width:30px;padding:6px}.au-mini-info strong{font-size:12px}.au-immersive-layout{grid-template-columns:1fr;gap:18px}.au-immersive-main .au-art{width:min(55vw,200px)}.au-lyrics{max-height:42vh}.au-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}}
     @media(prefers-reduced-motion:reduce){.aurora-ui *{scroll-behavior:auto!important;transition:none!important}}
+    .private-profile{position:relative;flex:none;max-width:100%}
+    .private-profile>summary{display:flex;align-items:center;gap:8px;max-width:100%;padding:5px 11px 5px 5px;border:1px solid #d8c5dc;border-radius:50px;background:linear-gradient(120deg,#cce9e1,#efd4e9);color:#483d57;cursor:pointer;font:inherit;text-align:left;list-style:none}
+    .private-profile>summary::-webkit-details-marker{display:none}
+    .private-profile-avatar{width:36px;height:36px;border-radius:50%;background:#fff8;display:grid;place-items:center;overflow:hidden;font-weight:700;flex:none}
+    .private-profile-avatar img{width:100%;height:100%;object-fit:cover}
+    .private-profile-label{display:flex;flex-direction:column;line-height:1.2;min-width:0}
+    .private-profile-label strong{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+    .private-profile-label small{font-size:10px}
+    .private-profile-menu{position:absolute;top:calc(100% + 8px);left:0;z-index:100;width:min(245px,80vw);padding:10px;display:grid;gap:6px;background:var(--card,#fff7f6);border:1px solid #d8c5dc;border-radius:16px;box-shadow:0 10px 26px #35233a25;color:var(--text,#483d57)}
+    .private-profile-menu button{text-align:left;white-space:normal}
+    .private-profile-status{font-size:12px;margin:0}
+    @media(max-width:700px){.private-profile{order:-1}.private-profile-label strong{max-width:90px}}
 </style>
 <link rel="stylesheet" href="/solange-theme.css?v=2">
 <script src="/solange-theme.js?v=1" data-page="music"></script>
@@ -7722,7 +7734,21 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       autoIdentify.addEventListener('change',()=>{if(autoIdentify.checked)reviewPendingMusic();});
       if(!privateMode&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
       if(privateMode){
-        const banner=document.createElement('div');banner.style.cssText='padding:12px;margin:12px;border:1px solid #aaa;border-radius:12px;background:#eee5f5;color:#443653;font:14px system-ui';const text=document.createElement('p');text.textContent='Vista privada de prueba · '+privateProfile.displayName+'. Música compartida; tus favoritas, listas y ajustes se cargan de tu perfil. Las favoritas, listas, gustos y nuevas reproducciones se guardan en tu cuenta. La memoria conversacional guarda únicamente recuerdos que pidas guardar. Otros ajustes todavía duran solo esta sesión.';const back=document.createElement('button');back.textContent='Volver a mi cuenta';back.onclick=async()=>{back.disabled=true;await privateWrites;location.replace('/woodstock-account-preview.html');};banner.append(text,back);document.body.prepend(banner);
+        const profileMenu=document.createElement('details');profileMenu.className='private-profile';profileMenu.id='private-profile-menu';
+        const summary=document.createElement('summary');summary.setAttribute('aria-label','Mi perfil: '+privateProfile.displayName);
+        const avatar=document.createElement('span');avatar.className='private-profile-avatar';
+        if(typeof privateProfile.avatar==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(privateProfile.avatar)){const img=document.createElement('img');img.src=privateProfile.avatar;img.alt='';avatar.append(img);}else avatar.textContent=Array.from(privateProfile.displayName)[0]?.toUpperCase()||'♡';
+        const label=document.createElement('span');label.className='private-profile-label';const name=document.createElement('strong');name.textContent=privateProfile.displayName;const sub=document.createElement('small');sub.textContent='Mi perfil ▾';label.append(name,sub);summary.append(avatar,label);
+        const menu=document.createElement('div');menu.className='private-profile-menu';const status=document.createElement('p');status.className='private-profile-status';status.setAttribute('role','status');status.textContent='Tu cuenta privada';
+        const navigateAccount=async(url)=>{await privateWrites;location.replace(url);};
+        const menuButton=(text,action)=>{const button=document.createElement('button');button.type='button';button.textContent=text;button.onclick=async()=>{button.disabled=true;try{await action();}catch{status.textContent='No se pudo completar la acción. Intenta nuevamente.';}finally{button.disabled=false;}};menu.append(button);return button;};
+        menuButton('Volver a mi cuenta',()=>navigateAccount('/woodstock-account-preview.html'));
+        menuButton('Correo y contraseña',()=>navigateAccount('/woodstock-account-preview.html?view=security'));
+        const signOut=async()=>{await privateWrites;await accountRequest('logout',privateSlot,{});privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
+        menuButton('Cambiar de usuario',signOut);menuButton('Cerrar sesión',signOut);menu.append(status);profileMenu.append(summary,menu);document.querySelector('.topbar').prepend(profileMenu);
+        document.addEventListener('click',e=>{if(!profileMenu.contains(e.target))profileMenu.open=false;});
+        profileMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){profileMenu.open=false;summary.focus();}});
+        const accountGroup=document.createElement('details');accountGroup.className='settings-group';const accountHeading=document.createElement('summary');accountHeading.textContent='♡ Mi cuenta';const accountBody=document.createElement('div');accountBody.className='settings-group-body';const accountLink=document.createElement('button');accountLink.type='button';accountLink.textContent='Administrar perfil y seguridad';accountLink.onclick=()=>navigateAccount('/woodstock-account-preview.html');accountBody.append(accountLink);accountGroup.append(accountHeading,accountBody);document.querySelector('#settings-title').after(accountGroup);
         const memoryGuide=document.createElement('details'),memoryTitle=document.createElement('summary'),memoryInstructions=document.createElement('p');
         memoryTitle.textContent='Mi memoria conversacional privada';
         memoryInstructions.textContent='Escribe o di: «Activa mi memoria conversacional», «Recuerda en mi memoria conversacional: ...», «Muestra mis recuerdos conversacionales», «Retoma mi recuerdo 1» u «Olvida mi recuerdo 1». Para enviar un solo recuerdo a Gemini, escribe «Consulta mi recuerdo 1 con Gemini: tu pregunta». No se guarda el chat completo ni se envían recuerdos automáticamente. Puedes pausar la memoria cuando quieras.';
