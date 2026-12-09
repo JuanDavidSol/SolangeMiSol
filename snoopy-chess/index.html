@@ -540,7 +540,8 @@
     @media(max-width:600px){.snoopy-commentary{gap:8px;margin-bottom:8px;padding:6px 8px 6px 6px;border-radius:12px}.snoopy-commentary-portrait{flex-basis:51px;width:51px;height:56px;border-radius:10px}.snoopy-commentary-bubble{min-height:50px;padding:7px 10px 7px 12px}.snoopy-commentary-bubble p{font-size:11px;line-height:1.4}.snoopy-commentary-label{font-size:8px}.snoopy-commentary-bubble::before{top:21px}}
     @media(prefers-reduced-motion:reduce){.snoopy-commentary-bubble p.snoopy-commentary-pop{animation:none}}
 
-  </style>
+  .mode-switch .learn-mode{display:inline-flex;align-items:center;justify-content:center;gap:5px;text-decoration:none;text-align:center;line-height:1.2;white-space:normal}.mode-switch .learn-mode:hover{background:#d2e4d6}.mode-switch .learn-mode:focus-visible{outline:3px solid #d38c43;outline-offset:2px}@media(max-width:600px){.mode-switch .learn-mode{flex:1;min-height:44px;padding:5px}}
+</style>
 <link rel="stylesheet" href="/solange-theme.css?v=2">
 <script src="/solange-theme.js?v=1" data-page="chess"></script>
 </head>
@@ -574,6 +575,7 @@
         <div class="mode-switch" role="group" aria-label="Modo de juego">
           <button class="mode-button" id="local-mode" type="button" aria-pressed="true"><span aria-hidden="true">♙</span> Dos personas</button>
           <button class="mode-button" id="bot-mode" type="button" aria-pressed="false"><span aria-hidden="true">♞</span> Contra Stockfish</button>
+          <a class="mode-button learn-mode" href="./learn.html"><span aria-hidden="true">♟</span> Aprender con Snoopy</a>
         </div>
         <div class="bot-settings" id="bot-settings" hidden>
           <label class="setting" for="human-color">Tu color
