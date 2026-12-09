@@ -10,7 +10,7 @@ const wav=(seconds,hz)=>{
 const server=http.createServer((req,res)=>{
  const name=new URL(req.url,'http://localhost').pathname;
  if(name.startsWith('/api/')){res.writeHead(404);res.end('{}');return;}
- const target=path.resolve(root,'.'+name);
+ const target=path.resolve(root,'.'+(name==='/woodstock-private.html'?'/woodstock.html':name));
  if(!target.startsWith(root+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile()){res.writeHead(404);res.end();return;}
  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.json':'application/json'};
  res.setHeader('Content-Type',mime[path.extname(target)]||'application/octet-stream');fs.createReadStream(target).pipe(res);
@@ -414,7 +414,7 @@ const server=http.createServer((req,res)=>{
    const reply=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
    if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David'},{slot:2,displayName:'Solange'}]});
    if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
-   if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3'},{id:'b'.repeat(64),name:'Shared B.mp3'}]);}
+   if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3',size:100,mime:'audio/mpeg'},{id:'b'.repeat(64),name:'Shared B.mp3',size:100,mime:'audio/mpeg'}]);}
    if(action==='conversation'){
      assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const c=notes[activeAccount];
      if(req.method()==='POST'){assert.equal(b.revision,c.revision);const op=b.operation;if(op.type==='enable')c.enabled=op.value;if(op.type==='note')c.notes.unshift({id:'note-1',text:op.text,at:Date.now()});if(op.type==='clear')c.notes=[];c.revision='rev-'+(++revision);}
@@ -567,6 +567,24 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Contraseña actualizada'));
  assert.equal(await page.locator('#reset-code').inputValue(),'');
  assert.equal(await page.locator('#new-password').inputValue(),'');
+ // Load the complete player at a separate route, never the legacy cache or token.
+ await page.route('**/api/sonora/**',route=>{throw Error('Unexpected legacy API in private player: '+route.request().url());});
+ activeAccount=1;
+ await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
+ assert.match(await page.locator('body').textContent(),/Vista privada de prueba · David/);
+ assert.equal(await page.locator('#set-key').inputValue(),'');
+ assert.match(await page.locator('#playlist-select').textContent(),/Lista David/);
+ assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),1);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('sonora-ai-key')),'synthetic-test-key');
+ activeAccount=2;
+ await page.goto(origin+'/woodstock-private.html?slot=2',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
+ assert.match(await page.locator('body').textContent(),/Vista privada de prueba · Solange/);
+ assert.doesNotMatch(await page.locator('#playlist-select').textContent(),/Lista David/);
+ assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),0);
+ await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+ await page.waitForURL('**/woodstock-account-preview.html');
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
