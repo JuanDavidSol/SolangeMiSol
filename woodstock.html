@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 7.3.5 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 7.3.6 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -2563,9 +2563,9 @@
       function conversationalTrackQuestion(message,normalize){
         const t=normalize(message);
         // Recognize the grammatical structure of a read-only history question, not just one literal phrasing.
-        const q=t.replace(/^(?:dime|recuerdame|me dices|me puedes decir|decir|decirme|sabes|te acuerdas de) /,'');
-        const past='(?:escuche|escuchamos|escuchaste|escuchaba|escuchabamos|estuve escuchando|estuvimos escuchando|estaba escuchando|estabamos escuchando|he escuchado|hemos escuchado|oi|oimos|sonaba|sono|se reprodujo|reproduje|reprodujimos|pusiste|pusimos|estuvo sonando)';
-        const before='(?:(?:justo |inmediatamente )?antes(?: de (?:esta|la actual|la de ahora|la que suena|esta cancion|esta pista|este tema|la que estamos escuchando))?|anteriormente|previamente)';
+        const q=t.replace(/^(?:dime|recuerdame|me dices|me puedes decir|recordar|recordarme|decir|decirme|sabes|te acuerdas de) /,'');
+        const past='(?:escuche|escuchamos|escuchaste|escuchaba|escuchabamos|estuve escuchando|estuvimos escuchando|estaba escuchando|estabamos escuchando|estaba sonando|estabamos oyendo|he escuchado|hemos escuchado|oi|oimos|sonaba|sono|se reprodujo|reproduje|reprodujimos|pusiste|pusimos|estuvo sonando)';
+        const before='(?:(?:justo |inmediatamente )?antes(?: de (?:esta|la actual|la de ahora|la que suena|esta cancion|esta pista|este tema|la que estamos escuchando))?|anteriormente|previamente|hace un momento)';
         const noun='(?:cancion|pista|tema)';
         const structures=[
           '^(?:que|cual) '+noun+' (?:fue|era|es) (?:la|el) que '+past+' '+before+'$',
@@ -2577,6 +2577,7 @@
           '^(?:cual|que) (?:fue|era|es) (?:la|el) '+noun+' (?:que estaba sonando|que estaba puesta|que teniamos puesta) '+before+'$'
         ];
         if(structures.some(pattern=>new RegExp(pattern).test(q)))return 'previous';
+        if(/^(?:cual|que) (?:fue|era|es) (?:la ultima cancion|la ultima pista|el ultimo tema) (?:justo )?antes de (?:esta|la actual|la que suena)$/.test(q))return 'previous';
         if(/^(?:(?:dime|recuerdame|me dices) )?(?:que|cual)(?: fue| era| es)? (?:la |el )?(?:cancion|pista|tema)(?: (?:que )?(?:escuche|escuchamos|escuchaba|escuchabamos|estaba escuchando|estabamos escuchando|sonaba|sono|se reprodujo|reproduje|reprodujimos))? (?:justo )?antes(?: de (?:esta|la actual|la de ahora|la que suena|esta cancion|esta pista|este tema))?$/.test(t)||
           /^(?:(?:dime|recuerdame) )?(?:cual (?:fue|era|es) (?:la |el )?(?:cancion|pista|tema) anterior|que (?:estaba escuchando|escuche|escuchamos|sonaba|sono) (?:justo )?antes(?: de (?:esta|la actual))?|cual (?:fue|era) la anterior)$/.test(t))return 'previous';
         if(/^(?:(?:dime|recuerdame) )?(?:(?:cual|que)(?: es| sera)? (?:la |el )?(?:siguiente (?:cancion|tema|pista)|(?:cancion|tema|pista) siguiente)|que (?:cancion|tema|pista) (?:sigue|viene|sonara)(?: despues)?|que (?:sigue|viene) despues)$/.test(t))return 'next';
@@ -2598,7 +2599,7 @@
       }
       function contextualPlayAcceptance(message,anchor,normalize,now){
         if(!anchor?.offerPlay||!contextFresh(anchor,now)||anchor.kind!=='track'||!anchor.trackId)return null;
-        return /^(?:si(?: (?:por favor|porfavor|porfa|claro|dale|hazlo))?|claro|dale|adelante|de acuerdo|hazlo)$/.test(normalize(message))?{kind:'track',operation:'play'}:null;
+        return /^(?:si(?: (?:por favor|porfavor|porfa|claro|dale|hazlo|por supuesto|desde luego))?|claro|dale|adelante|de acuerdo|hazlo|por supuesto|desde luego)$/.test(normalize(message))?{kind:'track',operation:'play'}:null;
       }
       function contextualIntent(message,normalize,numberize=s=>s){
         const t=normalize(message);
@@ -2617,8 +2618,9 @@
         if(/^(?:haz lo mismo|repite la seleccion|repite la busqueda)$/.test(t))return {kind:'goal',change:{}};
         const explicit=/^(?:pon|reproduce|escucha) (?:la que me (?:pusiste|reprodujiste) antes|la cancion que me (?:pusiste|reprodujiste))$/.test(t);
         if(explicit)return {kind:'track',operation:'play',explicit:true};
-        if(/^(?:si (?:por favor |porfavor |porfa |claro )?)?(?:ponla|ponmela|ponerla|ponermela|colocala|colocamela|colocarla|colocarmela|reproducela|reproducemela|reproducirla|reproducirmela|escuchala|escucharla|repitela|repetirla|ponla de nuevo|ponla otra vez|reproducela de nuevo|reproducela otra vez|(?:pon|ponme|coloca|colocame|colocar|reproduce|escucha) (?:esa cancion|esa pista|ese tema|esa|la misma))$/.test(t))return {kind:'track',operation:'play'};
-        if(/^(?:(?:agregala|anadela|ponla|encolala)(?: a la cola| en la cola)?|(?:agrega|anade|pon) (?:esa cancion|esa pista|ese tema) (?:a|en) la cola)$/.test(t)&&/\bcola\b|^encolala$/.test(t))return {kind:'track',operation:'queue'};
+        if(/^(?:(?:si )?(?:dale |claro |por supuesto |por favor |porfavor |porfa )?|si )?(?:vuelve a (?:ponerla|reproducirla|escucharla)|ponla|ponmela|ponerla|ponermela|colocala|colocamela|colocarla|colocarmela|reproducela|reproducemela|reproducirla|reproducirmela|escuchala|escucharla|repitela|repetirla|ponla de nuevo|ponla otra vez|reproducela de nuevo|reproducela otra vez|(?:pon|ponme|coloca|colocame|colocar|reproduce|escucha) (?:esa cancion|esa pista|ese tema|esa|la misma))$/.test(t))return {kind:'track',operation:'play'};
+        if(/^(?:(?:agregala|anadela|ponla|encolala)(?: a la cola| en la cola| al final de la cola)?|(?:agrega|anade|pon) (?:esa cancion|esa pista|ese tema) (?:a|en) la cola)$/.test(t)&&/\bcola\b|^encolala$/.test(t))return {kind:'track',operation:'queue'};
+        if(/^guardala$/.test(t))return {kind:'track',operation:'favorite'};
         if(/^(?:(?:marcala|guardala|anadela|agregala) (?:como favorita|a (?:mis |las )?favoritas)|(?:marca|guarda|anade|agrega) (?:esa cancion|esa pista|ese tema) (?:como favorit[oa]|a (?:mis |las )?favoritas))$/.test(t))return {kind:'track',operation:'favorite'};
         if(/^(?:(?:quitala|sacala|retirala) de (?:mis |las )?favoritas|(?:quita|saca|retira) (?:esa cancion|esa pista|ese tema) de (?:mis |las )?favoritas)$/.test(t))return {kind:'track',operation:'unfavorite'};
         return null;
