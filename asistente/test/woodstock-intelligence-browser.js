@@ -256,6 +256,24 @@ const server=http.createServer((req,res)=>{
  await send('¿Qué estaba sonando antes?','¿Quieres que la ponga de nuevo?');
  await send('Sí, dale, ponla','Referencia verificada');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
+ // 7.3.7: real player mutations and ordinal choice with colloquial follow-ups.
+ await send('¿Qué canción estaba reproduciéndose antes?','¿Quieres que la ponga de nuevo?');
+ await send('Claro, guárdala','Marcada como favorita:');
+ const previousRow=page.locator('.track').filter({hasText:'Intelligence-a'});
+ assert.equal(await previousRow.locator('.favorite-button').getAttribute('aria-pressed'),'true');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
+ await send('Dale, añade esa misma canción a mi cola','Añadida a la cola:');
+ assert((await page.locator('#queue-panel').textContent()).includes('Intelligence-a'));
+ await send('Retira esa misma canción de mis favoritas','Quitada de favoritas:');
+ assert.equal(await previousRow.locator('.favorite-button').getAttribute('aria-pressed'),'false');
+ await send('¿Cuáles fueron las dos últimas canciones que escuché?','Canciones recientes distintas');
+ const lastList=await page.locator('#chat-feed').evaluate(e=>e.lastElementChild.textContent);
+ assert(lastList.includes('1. Intelligence-b')&&lastList.includes('2. Intelligence-a'));
+ await send('reproduce la opción dos','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
+ await send('¿Qué fue lo último que escuchamos?','¿Quieres que la ponga de nuevo?');
+ await send('Ya pues, ponla','Referencia verificada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
  assert.equal(calls,historyCalls);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
