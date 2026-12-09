@@ -663,6 +663,32 @@ const server=http.createServer((req,res)=>{
  await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
  await page.waitForURL('**/woodstock-account-preview.html');
  assert.equal(errors.length,0,errors.join('\n'));
+ // A fresh device context can save shared audio, then reopen a private URL with no network.
+ const offlineContext=await browser.newContext();
+ try{
+   const offlinePage=await offlineContext.newPage();const offlineErrors=[];offlinePage.on('pageerror',e=>offlineErrors.push(e.message));
+   await offlinePage.goto(origin+'/woodstock-offline.html',{waitUntil:'domcontentloaded'});
+   await offlinePage.waitForFunction(()=>typeof WoodstockOffline!=='undefined');
+   const audioBytes=Array.from(wav(2,440));
+   await offlinePage.evaluate(async bytes=>{
+     const blob=new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
+     const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+     let rejected=false;try{await WoodstockOffline.save('a'.repeat(64),'Bad',blob);}catch{rejected=true;}if(!rejected)throw Error('Invalid hash accepted');
+     await WoodstockOffline.save(id,'Offline verified.wav',blob);
+     const rows=await WoodstockOffline.list();if(rows.length!==1||Object.keys(rows[0]).sort().join(',')!=='blob,id,name')throw Error('Unexpected offline data');
+     const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-private.html'});
+     if(!reg.active)await new Promise((resolve,reject)=>{const w=reg.installing||reg.waiting;if(!w)return reject(Error('Missing worker'));w.addEventListener('statechange',()=>{if(w.state==='activated')resolve();else if(w.state==='redundant')reject(Error('Worker failed'));});if(w.state==='activated')resolve();});
+   },audioBytes);
+   await offlineContext.setOffline(true);
+   await offlinePage.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+   await offlinePage.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('1 canciones disponibles'));
+   assert.equal(await offlinePage.locator('#private-profile-menu').count(),0);
+   await offlinePage.getByRole('button',{name:'Offline verified.wav',exact:true}).click();
+   await offlinePage.waitForFunction(()=>document.querySelector('#audio').currentTime>0);
+   await offlinePage.reload({waitUntil:'domcontentloaded'});
+   await offlinePage.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('1 canciones disponibles'));
+   assert.equal(offlineErrors.length,0,offlineErrors.join('\n'));
+ }finally{await offlineContext.close();}
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
