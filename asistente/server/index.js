@@ -11,6 +11,7 @@ const ollama = require('./ollama');
 const gemini = require('./gemini');
 const personalGemini = require('./gemini-personal');
 const sonoraStore = require('./sonora-store');
+const woodstockAccounts = require('./woodstock-accounts');
 const privateVoice = require('./private-voice');
 const indexer = require('./indexer');
 
@@ -375,7 +376,7 @@ function serveStatic(req, res, pathname) {
   if (pathname === '/asistente') { res.writeHead(301, { Location: '/asistente/' }); return res.end(); }
   const isAssistant = pathname.startsWith('/asistente/');
   const base = isAssistant ? cfg.PUBLIC : cfg.SITE_DIR;
-  const rel = isAssistant ? pathname.slice('/asistente/'.length) : pathname.slice(1);
+  const rel = ['/woodstock-private.html','/woodstock-player-shell.html'].includes(pathname) ? 'woodstock.html' : isAssistant ? pathname.slice('/asistente/'.length) : pathname.slice(1);
   let file = path.resolve(base, rel || 'index.html');
   const inside = f => f === base || f.startsWith(base + path.sep);
   const hidden = f => path.relative(base, f).split(path.sep).some(s => s.startsWith('.'));
@@ -390,6 +391,7 @@ function serveStatic(req, res, pathname) {
     const ext = path.extname(file).toLowerCase();
     if (!MIME[ext]) return send(res, 404, { error: 'No encontrado' });   // solo extensiones conocidas
     const headers = { 'Content-Type': MIME[ext], 'Content-Length': st.size, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300' };
+    if (pathname === '/woodstock-private.html') { headers['Cache-Control'] = 'no-store'; headers['Referrer-Policy'] = 'no-referrer'; }
     if (isAssistant) { headers['Content-Security-Policy'] = CSP; headers['Referrer-Policy'] = 'no-referrer'; }
     res.writeHead(200, headers);
     if (req.method === 'HEAD') return res.end();
@@ -406,11 +408,15 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/')) {
       cors(req, res);
       if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-      const handled = pathname.startsWith('/api/private-voice/') ? await privateVoice(req,res,url) : pathname.startsWith('/api/sonora/')
+      const handled = pathname.startsWith('/api/woodstock-account/') ? await woodstockAccounts.handle(req,res,url) : pathname.startsWith('/api/private-voice/') ? await privateVoice(req,res,url) : pathname.startsWith('/api/sonora/')
         ? await sonoraStore(req, res, url)
         : pathname.startsWith('/api/admin/') ? await adminApi(req, res, url) : await publicApi(req, res, url);
       if (handled === false) send(res, 404, { error: 'No encontrado' });
       return;
+    }
+    // The familiar entry URL opens the two-profile selector only in account mode.
+    if(pathname==='/woodstock.html'&&woodstockAccounts.enabled&&['GET','HEAD'].includes(req.method)){
+      res.writeHead(302,{'Location':'/woodstock-account-preview.html','Cache-Control':'no-store'});return res.end();
     }
     serveStatic(req, res, pathname);
   } catch (e) {

@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { once } = require('events');
 const githubStore = require('./sonora-github');
 const memoryStore = require('./woodstock-memory');
+const accountGateway = require('./woodstock-accounts');
 const r2Store = require('./woodstock-r2');
 const identifyStore = require('./woodstock-identify');
 const acousticStore = require('./woodstock-acoustic');
@@ -128,8 +129,13 @@ async function download(res, id) {
 }
 module.exports = async function handleSonora(req,res,url) {
   const p=url.pathname;
+  // Account mode retires both legacy shared-memory endpoints, not shared audio.
+  // An explicit deployment flag keeps them closed even if account configuration fails.
+  const privateOnly=accountGateway.enabled||process.env.WOODSTOCK_PRIVATE_ONLY==='true';
+  if(privateOnly&&(p==='/api/sonora/memory'||p==='/api/sonora/r2/connect'))
+    return reply(res,410,{error:'La memoria anterior se ha retirado. Entra en tu perfil privado de Woodstock.'});
   if(p==='/api/sonora/status' && req.method==='GET')
-    return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,r2Enabled:r2Store.enabled&&TOKEN.length>=16,r2Verified:r2Store.health().verified,streamingEnabled:r2Store.enabled&&TOKEN.length>=16,acousticEnabled:acousticStore.enabled&&acousticStore.engineReady()&&TOKEN.length>=16,acousticLinkEnabled:acousticStore.enabled&&r2Store.enabled&&TOKEN.length>=16,memoryEnabled:await memoryStore.ready()});
+    return reply(res,200,{enabled,maxFileMB:20,maxTracks:provider==='github'?githubStore.MAX_TRACKS:MAX_TRACKS,private:true,provider,r2Enabled:r2Store.enabled&&TOKEN.length>=16,r2Verified:r2Store.health().verified,streamingEnabled:r2Store.enabled&&TOKEN.length>=16,acousticEnabled:acousticStore.enabled&&acousticStore.engineReady()&&TOKEN.length>=16,acousticLinkEnabled:acousticStore.enabled&&r2Store.enabled&&TOKEN.length>=16,memoryEnabled:!privateOnly&&await memoryStore.ready()});
   if(p.startsWith('/api/sonora/fingerprint-engine/'))return acousticStore.serveEngine(req,res,url,reply);
   if(p==='/api/sonora/enrich'&&req.method==='GET'){
     if(!sameSite(req)||req.headers['x-woodstock-identify']!=='1'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reply(res,403,{error:'Origen no permitido.'});

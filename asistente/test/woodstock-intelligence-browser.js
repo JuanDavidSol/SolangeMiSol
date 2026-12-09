@@ -10,7 +10,7 @@ const wav=(seconds,hz)=>{
 const server=http.createServer((req,res)=>{
  const name=new URL(req.url,'http://localhost').pathname;
  if(name.startsWith('/api/')){res.writeHead(404);res.end('{}');return;}
- const target=path.resolve(root,'.'+name);
+ const target=path.resolve(root,'.'+(['/woodstock-private.html','/woodstock-player-shell.html'].includes(name)?'/woodstock.html':name));
  if(!target.startsWith(root+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile()){res.writeHead(404);res.end();return;}
  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.json':'application/json'};
  res.setHeader('Content-Type',mime[path.extname(target)]||'application/octet-stream');fs.createReadStream(target).pipe(res);
@@ -362,7 +362,376 @@ const server=http.createServer((req,res)=>{
  assert.match(await diag.textContent(),/#1 · text · ordinal/);
  assert.match(await diag.textContent(),/rejected/);
  assert.equal(calls,beforeDiagCalls);
+ // Account UI preview: two fixed profiles, password and recovery screens, isolated draft photos.
+ await page.goto(origin+'/woodstock-account-preview.html',{waitUntil:'domcontentloaded'});
+ assert.equal(await page.locator('#select .profile').count(),2);
+ assert.equal(await page.getByText('Agregar perfil',{exact:true}).count(),0);
+ for(const slot of [0,1]){
+   await page.locator('[data-slot="'+slot+'"]').click();
+   assert.equal(await page.locator('#login').isVisible(),true);
+   assert.equal(await page.locator('#login input[type=password]').isDisabled(),true);
+   assert.equal(await page.locator('#login-name').textContent(),slot===0?'Tu perfil':'Su perfil');
+   await page.locator('#forgot').click();
+   assert.equal(await page.locator('#recovery').isVisible(),true);
+   await page.locator('#email-recovery').click();
+   assert.equal(await page.locator('#reset').isVisible(),true);
+   assert.equal(await page.locator('#reset input[type=password]:disabled').count(),2);
+   assert.equal(await page.locator('#code-field').isVisible(),false);
+   assert.equal(await page.locator('#reset-code').isDisabled(),true);
+   await page.locator('#back').click();await page.locator('#back').click();await page.locator('#back').click();
+   assert.equal(await page.locator('#select').isVisible(),true);
+ }
+ await page.locator('#tab-profile').click();
+ await page.locator('[data-edit-slot="0"]').click();
+ await page.locator('#display-name').fill('Mi perfil');
+ await page.locator('#save').click();
+ assert.equal(await page.locator('#name-0').textContent(),'Mi perfil');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
+ await page.locator('#photo').setInputFiles({name:'profile.png',mimeType:'image/png',buffer:png});
+ await page.waitForFunction(()=>document.querySelector('#avatar-0 img')?.src.startsWith('data:image/jpeg'));
+ await page.locator('[data-edit-slot="1"]').click();
+ assert.equal(await page.locator('#avatar-edit img').count(),0);
+ await page.locator('#display-name').fill('Otro perfil');await page.locator('#save').click();
+ assert.equal(await page.locator('#name-1').textContent(),'Otro perfil');
+ await page.locator('[data-edit-slot="0"]').click();assert.equal(await page.locator('#avatar-edit img').count(),1);
+ await page.locator('#remove').click();assert.equal(await page.locator('#avatar-0 img').count(),0);
+ await page.locator('#photo').setInputFiles({name:'bad.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg/>')});
+ await page.waitForFunction(()=>document.querySelector('#photo-error').textContent.includes('JPG'));
+ await page.locator('#back').click();
+ for(const width of [320,390,768,1280]){
+   await page.setViewportSize({width,height:900});
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow at '+width);
+   await page.locator('[data-slot="1"]').click();
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'login overflow at '+width);
+   await page.locator('#back').click();
+ }
+ // Simulate authenticated account UI independently of real credentials and SMTP.
+ let activeAccount=0,pendingEmail=false,oldConfirmed=false,activeEmail='david@example.invalid',resetRequested=false;
+ const testAvatar=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=4;return c.toDataURL('image/jpeg');});
+ const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};const tastes={1:{revision:null,terms:[]},2:{revision:null,terms:[]}};const notes={1:{revision:null,enabled:false,notes:[]},2:{revision:null,enabled:false,notes:[]}};
+ await page.route('**/api/woodstock-account/**',async route=>{
+   const req=route.request(),action=new URL(req.url()).pathname.split('/').at(-1),b=req.method()==='POST'?req.postDataJSON():{};
+   const profile=()=>({slot:activeAccount,displayName:activeAccount===1?'David':'Solange',avatar:testAvatar});
+   const reply=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
+   if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David',avatar:testAvatar},{slot:2,displayName:'Solange',avatar:testAvatar}]});
+   if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
+   if(new URL(req.url()).pathname.includes('/library/stream/')){
+     assert.equal(new URL(req.url()).searchParams.get('slot'),String(activeAccount));
+     return route.fulfill({status:200,contentType:'audio/wav',body:wav(2,440)});
+   }
+   if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3',size:100,mime:'audio/mpeg'},{id:'b'.repeat(64),name:'Shared B.mp3',size:100,mime:'audio/mpeg'}]);}
+   if(action==='conversation'){
+     assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const c=notes[activeAccount];
+     if(req.method()==='POST'){assert.equal(b.revision,c.revision);const op=b.operation;if(op.type==='enable')c.enabled=op.value;if(op.type==='note')c.notes.unshift({id:'note-1',text:op.text,at:Date.now()});if(op.type==='clear')c.notes=[];if(op.type==='remove')c.notes=c.notes.filter(n=>n.id!==op.id);c.revision='rev-'+(++revision);}
+     return reply({conversation:c});
+   }
+   if(action==='preferences'){
+     assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const p=tastes[activeAccount];
+     if(req.method()==='POST'){assert.equal(b.revision,p.revision);const op=b.operation;if(op.type==='replace'){const i=p.terms.indexOf(op.term);assert(i>=0);p.terms[i]=op.next;}else{p.terms=p.terms.filter(t=>t!==op.term);if(op.type==='add')p.terms.push(op.term);if(op.type==='clear')p.terms=[];}p.revision='rev-'+(++revision);}
+     return reply({preferences:p});
+   }
+   if(action==='history'){
+     assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const h=histories[activeAccount];
+     if(req.method()==='POST'){assert.equal(b.revision,h.revision);const op=b.operation;if(op.type==='enable')h.enabled=op.value;if(op.type==='clear')h.events=[];if(op.type==='play'&&h.enabled)h.events.unshift({id:op.id,trackId:op.trackId,name:op.name,at:Date.now()});h.revision='rev-'+(++revision);}
+     return reply({history:h});
+   }
+   if(action==='collection'){
+     assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));
+     const c=personal[activeAccount];
+     if(req.method()==='POST'){
+       assert.equal(b.revision,c.revision);const op=b.operation;
+       if(op.type==='favorite'){c.favorites=c.favorites.filter(id=>id!==op.trackId);if(op.value)c.favorites.push(op.trackId);}
+       if(op.type==='create')c.playlists.push({id:'personal-'+activeAccount,name:op.name,ids:[]});
+       if(op.type==='add')c.playlists.find(p=>p.id===op.listId).ids.push(op.trackId);
+       if(op.type==='replace-playlists')c.playlists=structuredClone(op.playlists);
+       c.revision='rev-'+(++revision);
+     }
+     return reply({collection:c});
+   }
+   if(action==='me')return activeAccount?reply({profile:profile(),email:activeAccount===1?activeEmail:'solange@example.invalid'}):reply({error:'Inicia sesión.'},401);
+   if(action==='email-change'){assert.equal(activeAccount,1);assert.equal(b.currentPassword,'ExamplePassword123');assert.equal(b.email,'new@example.invalid');pendingEmail=true;return reply({ok:true});}
+   if(action==='email-verify'){assert(pendingEmail);if(b.code!=='123456')return reply({error:'Código incorrecto.'},401);if(b.which==='old'){oldConfirmed=true;return reply({complete:false});}assert(oldConfirmed);activeEmail='new@example.invalid';activeAccount=0;return reply({complete:true});}
+   if(action==='password-change'){assert.equal(activeAccount,2);assert.equal(b.currentPassword,'ExamplePassword123');assert.equal(b.password,'NewExamplePassword123');activeAccount=0;return reply({ok:true,sessionsRevoked:true});}
+   if(action==='recover'){assert.equal(b.slot,2);resetRequested=true;return reply({ok:true});}
+   if(action==='reset'){assert(resetRequested);assert.equal(b.slot,2);assert.equal(b.code,'123456');assert.equal(b.password,'ResetExamplePassword123');return reply({ok:true,sessionsRevoked:true});}
+   return reply({error:'Unexpected test action'},400);
+ });
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#mode-label').textContent.includes('ACCESO PRIVADO'));
+ assert.equal(await page.locator('#name-0').textContent(),'David');
+ assert.equal(await page.locator('#name-1').textContent(),'Solange');
+ assert.equal(await page.locator('#avatar-0 img').count(),1);
+ assert.equal(await page.locator('#avatar-1 img').count(),1);
+ await page.locator('[data-slot="0"]').click();
+ await page.locator('#login-password').fill('incorrect');await page.locator('#login-submit').click();
+ await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('incorrecta'));
+ await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.waitForURL('**/woodstock-private.html?slot=*');
+ await page.locator('#private-profile-menu > summary').click();
+ await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
+ await page.waitForURL('**/woodstock-account-preview.html');
+ await page.locator('#open-conversation').click();
+ await page.waitForFunction(()=>document.querySelector('#conversation-status').textContent.includes('disponible'));
+ assert.equal(await page.locator('#conversation-add').isDisabled(),true);
+ await page.locator('#conversation-enabled').check();
+ await page.locator('#conversation-note').fill('Example private note');
+ await page.locator('#conversation-add').click();
+ await page.waitForFunction(()=>document.querySelector('#conversation-items').textContent.includes('Example private note'));
+ let privateAiCalls=0;
+ await page.route('https://generativelanguage.googleapis.com/**',async route=>{
+   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'content-type,x-goog-api-key'}});
+   privateAiCalls++;const body=route.request().postDataJSON();
+   assert.equal(body.tools,undefined);
+   assert.deepEqual(JSON.parse(body.contents[0].parts[0].text),{pregunta:'Retomar tema',recuerdos_seleccionados:['Example private note']});
+   return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({candidates:[{content:{parts:[{text:'Respuesta de prueba privada'}]}}]})});
+ });
+ await page.locator('#memory-assistant summary').click();
+ assert.equal(await page.locator('#memory-ai-notes input:checked').count(),0);
+ await page.locator('#memory-ai-key').fill('test-only-key');
+ await page.locator('#memory-ai-question').fill('Retomar tema');
+ await page.locator('#memory-ai-send').click();
+ assert.equal(privateAiCalls,0);
+ await page.locator('#memory-ai-notes input').check();
+ await page.locator('#memory-ai-send').click();
+ await page.waitForFunction(()=>document.querySelector('#memory-ai-answer').textContent.includes('Respuesta de prueba privada'));
+ assert.equal(privateAiCalls,1);
+ assert.equal(await page.locator('#memory-ai-key').inputValue(),'');
+ assert.equal(await page.locator('#memory-ai-notes input:checked').count(),0);
+ await page.locator('#back').click();
+ assert.equal(await page.locator('#memory-ai-answer').textContent(),'');
+ await page.locator('#open-library').click();
+ await page.waitForFunction(()=>document.querySelector('#private-library-status').textContent.includes('2 canciones'));
+ await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('disponibles')&&document.querySelectorAll('#private-library-items > div').length===2);
+ assert.equal(await page.locator('#private-library-items > div').count(),2);
+ await page.waitForFunction(()=>document.querySelector('#private-history-status').textContent.includes('disponible'));
+ await page.waitForFunction(()=>document.querySelector('#private-taste-status').textContent.includes('disponibles'));
+ await page.locator('#private-taste-panel summary').click();
+ await page.locator('#private-taste-input').fill('Shared B');
+ await page.locator('#private-taste-add').click();
+ await page.waitForFunction(()=>document.querySelector('#private-taste-status').textContent.includes('actualizado'));
+ assert.match(await page.locator('#private-recommendations').textContent(),/Shared B.mp3.*Coincide con tus gustos/);
+ assert.deepEqual(tastes[2].terms,[]);
+ await page.locator('#private-history-panel summary').click();
+ assert.equal(await page.locator('#private-history-enabled').isChecked(),true);
+ await page.locator('#private-history-enabled').uncheck();
+ await page.waitForFunction(()=>document.querySelector('#private-history-status').textContent.includes('guardada'));
+ assert.equal(histories[1].enabled,false);assert.equal(histories[2].enabled,true);
+ await page.getByRole('button',{name:'Añadir a favoritas: Shared A.mp3'}).click();
+ await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('Guardado'));
+ await page.locator('#private-library-filter').selectOption('favorites');
+ assert.equal(await page.locator('#private-library-items > div').count(),1);
+ await page.locator('#private-list-name').fill('Lista David');await page.locator('#private-list-create').click();
+ await page.waitForFunction(()=>Array.from(document.querySelector('#private-library-filter').options).some(o=>o.text==='Lista David'));
+ await page.locator('#private-library-filter').selectOption('all');
+ await page.getByRole('combobox',{name:'Añadir a lista: Shared B.mp3'}).selectOption('personal-1');
+ await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('Guardado'));
+ await page.locator('#private-library-filter').selectOption('personal-1');
+ assert.equal(await page.locator('#private-library-items > div').count(),1);
+ assert.match(await page.locator('#private-library-items').textContent(),/Shared B/);
+ await page.locator('#private-library-filter').selectOption('all');
+ await page.locator('#private-library-search').fill('Shared B');
+ assert.equal(await page.locator('#private-library-items > div').count(),1);
+ await page.locator('#back').click();
+ await page.locator('#open-security').click();
+ await page.waitForFunction(()=>document.querySelector('#current-email').textContent.includes('david@example.invalid'));
+ await page.locator('#security-current').fill('ExamplePassword123');await page.locator('#security-email').fill('new@example.invalid');await page.locator('#change-email').click();
+ await page.locator('#old-email-code').fill('000000');await page.locator('#confirm-old-email').click();
+ await page.waitForFunction(()=>document.querySelector('#security-status').textContent.includes('incorrecto'));
+ await page.locator('#old-email-code').fill('123456');await page.locator('#confirm-old-email').click();
+ await page.waitForFunction(()=>document.querySelector('#security-status').textContent.includes('Código aceptado'));
+ await page.locator('#new-email-code').fill('123456');await page.locator('#confirm-new-email').click();
+ await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Correo actualizado'));
+ await page.locator('#back').click();
+ assert.equal(await page.locator('#name-0').textContent(),'David');
+ assert.equal(await page.locator('#name-1').textContent(),'Solange');
+ assert.equal(await page.locator('#avatar-0 img').count(),1);
+ assert.equal(await page.locator('#avatar-1 img').count(),1);
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#avatar-0 img')?.src.startsWith('data:image/jpeg'));
+ await page.locator('[data-slot="1"]').click();
+ await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.waitForURL('**/woodstock-private.html?slot=*');
+ await page.locator('#private-profile-menu > summary').click();
+ await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
+ await page.waitForURL('**/woodstock-account-preview.html');
+ await page.locator('#open-conversation').click();
+ await page.waitForFunction(()=>document.querySelector('#conversation-status').textContent.includes('disponible'));
+ assert.equal(await page.locator('#conversation-enabled').isChecked(),false);
+ assert.doesNotMatch(await page.locator('#conversation-items').textContent(),/Example private note/);
+ assert.equal(await page.locator('#memory-ai-notes input').count(),0);
+ assert.equal(await page.locator('#memory-ai-send').isDisabled(),true);
+ assert.equal(await page.locator('#memory-ai-answer').textContent(),'');
+ await page.locator('#back').click();
+ await page.locator('#open-library').click();
+ await page.waitForFunction(()=>document.querySelector('#private-library-status').textContent.includes('2 canciones'));
+ await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('disponibles')&&document.querySelectorAll('#private-library-items > div').length===2);
+ assert.equal(await page.locator('#private-library-items > div').count(),2);
+ assert.equal(await page.locator('#private-audio').getAttribute('src'),null);
+ assert.equal(await page.locator('#private-library-filter option').count(),2);
+ assert.equal(await page.locator('#private-library-items button[aria-pressed=true]').count(),0);
+ await page.locator('#private-library-filter').selectOption('favorites');
+ assert.equal(await page.locator('#private-library-items > div').count(),0);
+ await page.waitForFunction(()=>document.querySelector('#private-history-status').textContent.includes('disponible'));
+ assert.equal(await page.locator('#private-history-enabled').isChecked(),true);
+ assert.equal(histories[1].enabled,false);
+ await page.waitForFunction(()=>document.querySelector('#private-taste-status').textContent.includes('disponibles'));
+ assert.equal(await page.locator('#private-taste-items button').count(),0);
+ assert.doesNotMatch(await page.locator('#private-recommendations').textContent(),/Shared B.mp3/);
+ assert.deepEqual(tastes[1].terms,['Shared B']);
+ assert.deepEqual(personal[1].favorites,['a'.repeat(64)]);
+ assert.deepEqual(personal[1].playlists[0].ids,['b'.repeat(64)]);
+ await page.locator('#back').click();
+ await page.locator('#open-security').click();
+ await page.waitForFunction(()=>document.querySelector('#current-email').textContent.includes('solange@example.invalid'));
+ await page.locator('#security-current').fill('ExamplePassword123');await page.locator('#security-password').fill('NewExamplePassword123');await page.locator('#security-repeat').fill('NewExamplePassword123');await page.locator('#change-password').click();
+ await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Contraseña actualizada'));
+ await page.locator('#forgot').click();await page.locator('#email-recovery').click();
+ await page.locator('#reset-code').fill('123456');await page.locator('#new-password').fill('ResetExamplePassword123');await page.locator('#confirm-password').fill('ResetExamplePassword123');await page.locator('#reset-submit').click();
+ await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Contraseña actualizada'));
+ assert.equal(await page.locator('#reset-code').inputValue(),'');
+ assert.equal(await page.locator('#new-password').inputValue(),'');
+ // Load the complete player at a separate route, never the legacy cache or token.
+ await page.route('**/api/sonora/**',route=>{throw Error('Unexpected legacy API in private player: '+route.request().url());});
+ activeAccount=1;
+ await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
+ assert.match(await page.locator('#private-profile-menu > summary').textContent(),/David/);
+ await page.locator('#private-profile-menu > summary').click();
+ const profileButton=page.getByRole('button',{name:'Volver a mi cuenta',exact:true});
+ assert.equal(await profileButton.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+ assert.equal(await profileButton.locator('svg').count(),1);
+ await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#private-profile-menu').evaluate(el=>el.open),false);
+ assert.equal(await page.locator('#set-key').inputValue(),'');
+ assert.match(await page.locator('#playlist-select').textContent(),/Lista David/);
+ assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),1);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('sonora-ai-key')),'synthetic-test-key');
+ activeAccount=2;
+ await page.goto(origin+'/woodstock-private.html?slot=2',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
+ assert.match(await page.locator('#private-profile-menu').textContent(),/Solange/);
+ await send('Muestra mis recuerdos conversacionales','No tienes recuerdos guardados');
+ await send('Recuerda en mi memoria conversacional: Una nota de prueba','Activa tu memoria conversacional');
+ assert.equal(notes[2].notes.length,0);
+ await send('Activa mi memoria conversacional','Memoria conversacional activada');
+ await send('Recuerda en mi memoria conversacional: Una nota de prueba','Recuerdo guardado en tu cuenta privada');
+ assert.equal(notes[2].notes[0].text,'Una nota de prueba');
+ assert.equal(notes[1].notes[0].text,'Example private note');
+ assert.doesNotMatch(await page.locator('#playlist-select').textContent(),/Lista David/);
+ assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),0);
+ await page.getByRole('button',{name:'Marcar Shared B.mp3 como favorita',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#track-list .favorite-button[aria-pressed=true]'));
+ for(let i=0;i<50&&!personal[2].favorites.includes('b'.repeat(64));i++)await new Promise(r=>setTimeout(r,100));
+ assert.deepEqual(personal[2].favorites,['b'.repeat(64)]);
+ assert.deepEqual(personal[1].favorites,['a'.repeat(64)]);
+ page.once('dialog',dialog=>dialog.accept('Lista privada Solange'));
+ await page.locator('#new-playlist').click();
+ await page.waitForFunction(()=>document.querySelector('#playlist-select').textContent.includes('Lista privada Solange'));
+ assert.equal(personal[2].playlists[0].name,'Lista privada Solange');
+ assert.equal(personal[1].playlists[0].name,'Lista David');
+ page.once('dialog',dialog=>dialog.accept('Lista renombrada Solange'));
+ await page.locator('#rename-playlist').click();
+ await page.waitForFunction(()=>document.querySelector('#playlist-select').textContent.includes('Lista renombrada Solange'));
+ assert.equal(personal[2].playlists[0].name,'Lista renombrada Solange');
+ await page.locator('#chat-speak').uncheck();
+ await send('Recuerda que me gusta el jazz','Lo recordaré como gusto musical');
+ assert.deepEqual(tastes[2].terms,['me gusta el jazz']);
+ assert.deepEqual(tastes[1].terms,['Shared B']);
+ await send('Cambia mi preferencia 1 a Me gusta el rock','Cambié el gusto de tu cuenta');
+ assert.deepEqual(tastes[2].terms,['Me gusta el rock']);
+ await page.locator('#playlist-select').selectOption('');
+ await page.getByRole('button',{name:'Reproducir Shared B.mp3',exact:true}).click();
+ for(let i=0;i<50&&!histories[2].events.length;i++)await new Promise(r=>setTimeout(r,100));
+ assert.equal(histories[2].events[0]?.trackId,'b'.repeat(64));
+ assert.equal(histories[1].events.length,0);
+ await page.locator('#private-profile-menu > summary').click();
+ await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
+ await page.waitForURL('**/woodstock-account-preview.html');
+ await page.goto(origin+'/woodstock-private.html?slot=2',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
+ assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),1);
+ assert.match(await page.locator('#playlist-select').textContent(),/Lista renombrada Solange/);
+ assert.doesNotMatch(await page.locator('#playlist-select').textContent(),/Lista David/);
+ assert.match(await page.locator('#memory-preferences').textContent(),/Me gusta el rock/);
+ await send('Retoma mi recuerdo 1','Una nota de prueba');
+ await send('Olvida mi recuerdo 1','Recuerdo eliminado de tu cuenta');
+ assert.equal(notes[2].notes.length,0);
+ assert.equal(notes[1].notes[0].text,'Example private note');
+ await send('Olvida mi preferencia 1','Quité de tu cuenta el gusto');
+ assert.deepEqual(tastes[2].terms,[]);
+ assert.deepEqual(tastes[1].terms,['Shared B']);
+ await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+ await page.waitForURL('**/woodstock-account-preview.html');
  assert.equal(errors.length,0,errors.join('\n'));
+ // A fresh device context can save shared audio, then reopen a private URL with no network.
+ // Real private player auto-download, no manual click, followed by no duplicate download.
+ const autoContext=await browser.newContext();
+ try{
+   const autoPage=await autoContext.newPage(),audioBytes=wav(2,660),hash=require('node:crypto').createHash('sha256').update(audioBytes).digest('hex');let downloads=0;
+   await autoPage.route('**/api/woodstock-account/**',async route=>{
+     const path=new URL(route.request().url()).pathname,action=path.split('/').at(-1);
+     if(path.includes('/library/stream/')){downloads++;return route.fulfill({status:200,contentType:'audio/wav',body:audioBytes});}
+     if(action==='metadata')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({lyrics:'[00:00.00] Prueba de sonido original',duration:2,privateNote:'not shared'})});
+     const data={status:{enabled:true,profiles:[{slot:1,displayName:'David',avatar:null},{slot:2,displayName:'Solange',avatar:null}]},me:{profile:{slot:1,displayName:'David',avatar:null}},tracks:[{id:hash,name:'Auto offline.wav',size:audioBytes.length,mime:'audio/wav'}],collection:{collection:{revision:null,favorites:[],playlists:[]}},history:{history:{revision:null,enabled:true,events:[]}},preferences:{preferences:{revision:null,terms:[]}},conversation:{conversation:{revision:null,enabled:false,notes:[]}}}[action];
+     return route.fulfill({status:data?200:404,contentType:'application/json',body:JSON.stringify(data||{})});
+   });
+   await autoPage.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+   await autoPage.waitForFunction(()=>typeof WoodstockOffline!=='undefined');
+   assert.equal(await autoPage.evaluate(async()=>{const old=await caches.open('woodstock-private-offline-shell-v3');await old.put('/woodstock.html',new Response('old shell'));return await WoodstockOffline.prepareShell();}),true);
+   assert.equal(await autoPage.evaluate(async()=>Boolean(await (await caches.open('woodstock-private-offline-shell-v3')).match('/woodstock.html'))),true);
+   await autoPage.waitForFunction(()=>document.querySelector('#private-offline-panel')?.textContent.includes('1 de 1 canciones descargadas'),{},{timeout:30000});
+   assert.equal(downloads,1);
+   await autoPage.waitForFunction(async()=> (await WoodstockOffline.metadata()).some(r=>r.data.lyrics?.includes('Prueba de sonido original')));
+   assert.equal(await autoPage.evaluate(async()=> (await WoodstockOffline.metadata())[0].data.privateNote),undefined);
+   await autoPage.reload({waitUntil:'domcontentloaded'});
+   await autoPage.waitForFunction(()=>document.querySelector('#private-offline-panel')?.textContent.includes('1 de 1 canciones descargadas'));
+   assert.equal(await autoPage.evaluate(async()=> (await WoodstockOffline.list()).length),1);
+   assert.equal(downloads,1);
+ }finally{await autoContext.close();}
+ const offlineContext=await browser.newContext();
+ try{
+   const offlinePage=await offlineContext.newPage();const offlineErrors=[];offlinePage.on('pageerror',e=>offlineErrors.push(e.message));
+   await offlinePage.goto(origin+'/woodstock-offline.html',{waitUntil:'domcontentloaded'});
+   await offlinePage.waitForFunction(()=>typeof WoodstockOffline!=='undefined');
+   const audioBytes=Array.from(wav(2,440));
+   await offlinePage.evaluate(async bytes=>{
+     const blob=new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
+     const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+     let rejected=false;try{await WoodstockOffline.save('a'.repeat(64),'Bad',blob);}catch{rejected=true;}if(!rejected)throw Error('Invalid hash accepted');
+     await WoodstockOffline.save(id,'Offline verified.wav',blob);
+     await WoodstockOffline.saveMetadata(id,{lyrics:'[00:00.00] Prueba de sonido original',duration:2,privateNote:'not shared'});
+     const rows=await WoodstockOffline.list();if(rows.length!==1||Object.keys(rows[0]).sort().join(',')!=='blob,id,name')throw Error('Unexpected offline data');
+     const c=document.createElement('canvas');c.width=c.height=4;const avatar=c.toDataURL('image/jpeg');
+     WoodstockOffline.rememberProfiles([{slot:1,displayName:'David',avatar,email:'private@example.invalid',token:'never-cache'},{slot:2,displayName:'Solange',avatar}]);
+     if(WoodstockOffline.profiles().some(p=>Object.keys(p).sort().join(',')!=='avatar,displayName,slot'))throw Error('Private data in selector');
+     for(const scope of ['/woodstock-private.html','/woodstock-account-preview.html','/woodstock.html']){
+       const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope});
+       if(!reg.active)await new Promise((resolve,reject)=>{const w=reg.installing||reg.waiting;if(!w)return reject(Error('Missing worker'));w.addEventListener('statechange',()=>{if(w.state==='activated')resolve();else if(w.state==='redundant')reject(Error('Worker failed'));});if(w.state==='activated')resolve();});
+     }
+   },audioBytes);
+   await offlineContext.setOffline(true);
+   await offlinePage.goto(origin+'/woodstock.html',{waitUntil:'domcontentloaded'});
+   await offlinePage.waitForFunction(()=>document.querySelector('#offline-profiles')?.children.length===2);
+   assert.equal(await offlinePage.locator('#offline-profiles img').count(),2);
+   assert.equal(await offlinePage.locator('input[type=password]').count(),0);
+   await offlinePage.getByRole('button',{name:'David',exact:true}).click();
+   await offlinePage.waitForURL('**/woodstock-private.html?slot=1&offline=1');
+   await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
+   assert.match(await offlinePage.locator('#private-profile-menu > summary').textContent(),/David/);
+   assert.equal(await offlinePage.locator('#private-profile-menu').getByRole('button',{name:'Correo y contraseña'}).count(),0);
+   await offlinePage.getByRole('button',{name:'Reproducir Offline verified.wav',exact:true}).click();
+   await offlinePage.waitForFunction(()=>document.querySelector('#audio-player').currentTime>0);
+   await offlinePage.waitForFunction(()=>document.body.textContent.includes('Prueba de sonido original'));
+   await offlinePage.locator('#private-profile-menu > summary').click();
+   await offlinePage.getByRole('button',{name:'Cambiar de perfil',exact:true}).click();
+   await offlinePage.getByRole('button',{name:'Solange',exact:true}).click();
+   await offlinePage.waitForURL('**/woodstock-private.html?slot=2&offline=1');
+   await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
+   assert.match(await offlinePage.locator('#private-profile-menu > summary').textContent(),/Solange/);
+   await offlinePage.reload({waitUntil:'domcontentloaded'});
+   await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
+   assert.equal(offlineErrors.length,0,offlineErrors.join('\n'));
+ }finally{await offlineContext.close();}
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

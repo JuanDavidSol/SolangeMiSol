@@ -1,0 +1,321 @@
+'use strict';
+// Private account gateway. No admin/service key, no tokens or passwords in browser storage.
+// Feature stays disabled until two account emails, an HTTPS origin and a public Auth key are configured.
+const crypto=require('node:crypto');
+const security=require('./security');
+const trackIdOk=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const listIdOk=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v);
+function cleanCollection(value){
+  if(!value||typeof value!=='object'||!listIdOk(value.revision)||!Array.isArray(value.favorites)||!Array.isArray(value.playlists)||value.favorites.length>1000||value.playlists.length>30)return null;
+  if(value.favorites.some(id=>!trackIdOk(id))||new Set(value.favorites).size!==value.favorites.length)return null;
+  const seen=new Set();
+  for(const p of value.playlists){
+    if(!p||!listIdOk(p.id)||seen.has(p.id)||typeof p.name!=='string'||p.name!==p.name.trim()||!p.name||p.name.length>60||/[\u0000-\u001f\u007f]/.test(p.name)||!Array.isArray(p.ids)||p.ids.length>300||p.ids.some(id=>!trackIdOk(id))||new Set(p.ids).size!==p.ids.length)return null;
+    seen.add(p.id);
+  }
+  return {revision:value.revision,favorites:[...value.favorites],playlists:value.playlists.map(p=>({id:p.id,name:p.name,ids:[...p.ids]}))};
+}
+function collectionChange(state,op,newId){
+  const bad=message=>{throw Object.assign(new Error(message),{status:400});};
+  if(!op||typeof op!=='object')bad('Operación no válida.');
+  const name=typeof op.name==='string'?op.name.trim():'';
+  const validName=()=>name&&name.length<=60&&!/[\u0000-\u001f\u007f]/.test(name);
+  if(op.type==='replace-playlists'){
+    // Replace only the authenticated account's playlists, never its favorites.
+    // The caller's revision is checked before this operation and by the database CAS.
+    const next=cleanCollection({revision:state.revision||newId(),favorites:state.favorites,playlists:op.playlists});
+    if(!next)bad('Listas no válidas o límite alcanzado.');
+    state.playlists=next.playlists;
+  }else if(op.type==='favorite'){
+    if(!trackIdOk(op.trackId)||typeof op.value!=='boolean')bad('Favorita no válida.');
+    state.favorites=state.favorites.filter(id=>id!==op.trackId);
+    if(op.value){if(state.favorites.length>=1000)bad('Límite de favoritas alcanzado.');state.favorites.push(op.trackId);}
+  }else if(op.type==='create'){
+    if(!validName()||state.playlists.length>=30)bad('Nombre o límite de listas no válido.');
+    state.playlists.push({id:newId(),name,ids:[]});
+  }else{
+    const p=state.playlists.find(p=>p.id===op.listId);
+    if(!p)bad('Lista no disponible.');
+    if(op.type==='rename'){if(!validName())bad('Nombre no válido.');p.name=name;}
+    else if(op.type==='delete')state.playlists=state.playlists.filter(x=>x!==p);
+    else if(op.type==='add'||op.type==='remove'){
+      if(!trackIdOk(op.trackId))bad('Canción no válida.');
+      if(op.type==='remove')p.ids=p.ids.filter(id=>id!==op.trackId);
+      else if(!p.ids.includes(op.trackId)){if(p.ids.length>=300)bad('Límite de canciones alcanzado.');p.ids.push(op.trackId);}
+    }else bad('Operación no válida.');
+  }
+  return state;
+}
+function validLegacyHistory(value){
+  if(value===undefined)return true;
+  const validText=v=>typeof v==='string'&&v.length<=180;
+  const validKey=v=>typeof v==='string'&&v.startsWith('file:')&&v.length<=220;
+  const count=v=>Number.isSafeInteger(v)&&v>=0;
+  if(!value||typeof value!=='object'||!value.tracks||typeof value.tracks!=='object'||Array.isArray(value.tracks)||!Array.isArray(value.recent)||Object.keys(value.tracks).length>350||value.recent.length>60)return false;
+  return Object.entries(value.tracks).every(([key,r])=>validKey(key)&&r&&validText(r.title)&&validText(r.artist)&&validText(r.genre)&&[r.plays,r.finished,r.skipped,r.last].every(count))&&value.recent.every(r=>r&&validKey(r.key)&&validText(r.title)&&validText(r.artist)&&validText(r.genre)&&count(r.at));
+}
+function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,library=null){
+  const base=env.WOODSTOCK_ACCOUNT_URL||env.WOODSTOCK_MEMORY_URL||'',key=env.WOODSTOCK_ACCOUNT_PUBLIC_KEY||'';
+  const directoryKey=env.WOODSTOCK_MEMORY_STORE_KEY||'';
+  const origin=env.WOODSTOCK_ACCOUNT_ORIGIN||'';
+  let publicKey=key.startsWith('sb_publishable_');
+  if(!publicKey&&key.split('.').length===3){try{publicKey=JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role==='anon';}catch{}}
+  const enabled=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(base)&&publicKey&&key.length>24&&/^https:\/\/[^/?#]+$/.test(origin)&&directoryKey.length===64;
+  const sessions=new Map(),cookie='woodstock_account',path='/api/woodstock-account';
+  const fail=(status,message)=>Object.assign(new Error(message),{status});
+  const respond=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
+  const setCookie=(res,id='',seconds=0)=>res.setHeader('Set-Cookie',cookie+'='+id+'; Path='+path+'; HttpOnly; Secure; SameSite=Strict; Max-Age='+seconds);
+  function readId(req){const v=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookie+'='))?.slice(cookie.length+1)||'';return /^[0-9a-f]{64}$/.test(v)?v:'';}
+  function session(req){const id=readId(req),s=sessions.get(id);if(s&&s.until>clock())return s;sessions.delete(id);return null;}
+  function drop(req,res){sessions.delete(readId(req));setCookie(res);}
+  function passwordOk(v){return typeof v==='string'&&v.length>=12&&v.length<=128;}
+  function slotOf(v){return v===1||v===2?v:0;}
+  async function request(endpoint,method='GET',body,token,prefer){
+    const r=await fetcher(base+endpoint,{method,redirect:'error',signal:AbortSignal.timeout(12000),headers:{apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(prefer?{Prefer:prefer}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+    if(!r.ok)throw fail(r.status===409?409:r.status===429?429:r.status>=500?502:401,r.status===429?'Demasiadas solicitudes. Intenta más tarde.':r.status>=500?'Servicio de cuentas no disponible.':'No se pudo verificar la solicitud.');
+    const text=await r.text();return text?JSON.parse(text):null;
+  }
+  async function directory(slot,withAvatar=false){
+    const r=await fetcher(base+'/rest/v1/woodstock_account_directory?select=slot,user_id,email,display_name'+(withAvatar?',avatar_jpeg':'')+'&slot=eq.'+slot,{headers:{apikey:key,'x-woodstock-store-key':directoryKey},redirect:'error',signal:AbortSignal.timeout(12000)});
+    if(!r.ok)throw fail(503,'Directorio no disponible.');
+    const rows=JSON.parse(await r.text());const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+    if(!row||row.slot!==slot||typeof row.email!=='string')throw fail(503,'Perfil no configurado.');
+    return row;
+  }
+  async function identity(token,expectedSlot){
+    const user=await request('/auth/v1/user','GET',undefined,token);
+    if(!/^[0-9a-f-]{36}$/i.test(user?.id||'')||!user.email_confirmed_at)throw fail(401,'Cuenta no verificada.');
+    const rows=await request('/rest/v1/woodstock_accounts?select=user_id,slot,display_name,avatar_jpeg&user_id=eq.'+user.id,'GET',undefined,token);
+    const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+    if(!row||row.user_id!==user.id||!slotOf(row.slot)||(expectedSlot&&row.slot!==expectedSlot))throw fail(403,'Esta cuenta no corresponde al perfil elegido.');
+    return {...row,email:String(user.email||'').toLowerCase()};
+  }
+  function start(req,res,auth,row){
+    if(typeof auth.access_token!=='string'||!Number.isFinite(auth.expires_in)||auth.expires_in<=0)throw fail(401,'Sesión no válida.');
+    drop(req,res);const now=clock();
+    for(const [id,s] of sessions)if(s.until<=now)sessions.delete(id);
+    if(sessions.size>=500)sessions.delete(sessions.keys().next().value);
+    const id=crypto.randomBytes(32).toString('hex'),seconds=Math.floor(Math.min(auth.expires_in,3600));
+    sessions.set(id,{token:auth.access_token,userId:row.user_id,slot:row.slot,until:now+seconds*1000});
+    setCookie(res,id,seconds);
+  }
+  async function body(req,max=300000){
+    let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>max)throw fail(413,'Solicitud demasiado grande.');chunks.push(chunk);}
+    try{const obj=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!obj||typeof obj!=='object'||Array.isArray(obj))throw Error();return obj;}catch{throw fail(400,'Solicitud no válida.');}
+  }
+  function profile(row){return {slot:row.slot,displayName:row.display_name,avatar:row.avatar_jpeg||null};}
+  async function handle(req,res,url){
+    const action=url.pathname.slice(path.length+1);
+    if(action==='status'&&req.method==='GET'){
+      if(!enabled)return respond(res,200,{enabled:false});
+      try{const rows=await Promise.all([directory(1,true),directory(2,true)]);return respond(res,200,{enabled:true,profiles:rows.map(r=>({slot:r.slot,displayName:r.display_name,avatar:typeof r.avatar_jpeg==='string'&&r.avatar_jpeg.length<=180000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.avatar_jpeg)?r.avatar_jpeg:null}))});}catch{return respond(res,200,{enabled:false});}
+    }
+    if(!enabled)return respond(res,503,{error:'Acceso de cuentas aún no configurado.'});
+    // Browser mutations require exact trusted origin and JSON, not cross-site forms.
+    if(req.method!=='GET'&&(req.headers.origin!==origin||!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')))return respond(res,403,{error:'Origen no permitido.'});
+    try{
+      if(action==='login'&&req.method==='POST'){
+        const b=await body(req,4096),slot=slotOf(b.slot);
+        if(!slot||typeof b.password!=='string'||!b.password||b.password.length>128)throw fail(400,'Datos de acceso no válidos.');
+        if(!security.limit('woodstock-login:'+security.ip(req),12,60000)||!security.limit('woodstock-login-slot:'+slot,30,60000))throw fail(429,'Demasiados intentos.');
+        const auth=await request('/auth/v1/token?grant_type=password','POST',{email:(await directory(slot)).email,password:b.password});
+        const row=await identity(auth.access_token,slot);start(req,res,auth,row);return respond(res,200,{profile:profile(row),email:row.email});
+      }
+      if(action==='recover'&&req.method==='POST'){
+        const b=await body(req,4096),slot=slotOf(b.slot);
+        if(!slot)throw fail(400,'Perfil no válido.');
+        if(!security.limit('woodstock-recover:'+security.ip(req),4,600000)||!security.limit('woodstock-recover-slot:'+slot,3,600000))throw fail(429,'Demasiadas solicitudes.');
+        await request('/auth/v1/recover','POST',{email:(await directory(slot)).email});return respond(res,200,{ok:true});
+      }
+      if(action==='reset'&&req.method==='POST'){
+        const b=await body(req,4096),slot=slotOf(b.slot);
+        if(!slot||!passwordOk(b.password)||typeof b.code!=='string'||!/^\d{6}$/.test(b.code))throw fail(400,'Código de seis dígitos y contraseña de 12 a 128 caracteres requeridos.');
+        if(!security.limit('woodstock-reset:'+security.ip(req),8,600000)||!security.limit('woodstock-reset-slot:'+slot,10,600000))throw fail(429,'Demasiados intentos.');
+        const auth=await request('/auth/v1/verify','POST',{email:(await directory(slot)).email,token:b.code,type:'recovery'});
+        const row=await identity(auth.access_token,slot);
+        await request('/auth/v1/user','PUT',{password:b.password},auth.access_token);
+        for(const [id,s] of sessions)if(s.userId===row.user_id)sessions.delete(id);
+        // Revoke refresh sessions after reset; this gateway never keeps refresh tokens.
+        let revoked=true;try{await request('/auth/v1/logout?scope=global','POST',undefined,auth.access_token);}catch{revoked=false;}
+        const current=session(req);if(!current||current.userId===row.user_id)drop(req,res);
+        return respond(res,200,{ok:true,sessionsRevoked:revoked});
+      }
+      if(action==='logout'&&req.method==='POST'){
+        const s=session(req);if(s&&req.headers['x-woodstock-slot']!==String(s.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');drop(req,res);if(s){try{await request('/auth/v1/logout?scope=local','POST',undefined,s.token);}catch{}}
+        return respond(res,200,{ok:true});
+      }
+      const s=session(req);if(!s)throw fail(401,'Inicia sesión.');
+      const row=await identity(s.token,s.slot);if(row.user_id!==s.userId)throw fail(403,'Sesión no válida.');
+      if(action==='me'&&req.method==='GET')return respond(res,200,{profile:profile(row),email:row.email});
+      // Audio uses a native HTML audio element (no custom headers). Bind its URL to the
+      // selected slot and validate the authenticated session on every range request.
+      if(action.startsWith('library/')){
+        const target=action.slice('library/'.length);
+        const allowed=(/^(tracks|usage)$/.test(target)||/^tracks\/[a-f0-9]{64}\/metadata$/.test(target))&&req.method==='GET';
+        const media=/^stream\/([a-f0-9]{64})$/.test(target)&&['GET','HEAD'].includes(req.method);
+        if(!allowed&&!media)throw fail(404,'Ruta de biblioteca no disponible.');
+        if(media?url.searchParams.get('slot')!==String(row.slot):req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
+        if(!library?.enabled)throw fail(503,'Biblioteca compartida no disponible.');
+        const upstream=new URL('/api/sonora/r2/'+target,'http://localhost');
+        return await library.handle(req,res,upstream,respond);
+      }
+      if(req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
+      if(['password-change','email-change','email-verify'].includes(action)&&req.method==='POST'){
+        if(!security.limit('woodstock-security:'+security.ip(req),12,600000)||!security.limit('woodstock-security-user:'+row.user_id,10,600000))throw fail(429,'Demasiadas solicitudes.');
+        const b=await body(req,4096);
+        if(action==='email-verify'){
+          const pending=s.emailChange;
+          if(!pending||pending.until<clock()||!['old','new'].includes(b.which)||typeof b.code!=='string'||!/^\d{6}$/.test(b.code))throw fail(400,'Cambio pendiente o código no válido.');
+          const email=b.which==='old'?pending.old:pending.next;
+          if(pending.done.includes(b.which))throw fail(400,'Ese correo ya fue confirmado.');
+          await request('/auth/v1/verify','POST',{email,token:b.code,type:'email_change'});
+          pending.done.push(b.which);
+          const current=await directory(row.slot);
+          if(current.user_id===row.user_id&&current.email===pending.next){
+            for(const [id,item] of sessions)if(item.userId===row.user_id)sessions.delete(id);
+            try{await request('/auth/v1/logout?scope=global','POST',undefined,s.token);}catch{}
+            drop(req,res);return respond(res,200,{complete:true});
+          }
+          return respond(res,200,{complete:false,confirmed:pending.done});
+        }
+        if(typeof b.currentPassword!=='string'||!b.currentPassword||b.currentPassword.length>128)throw fail(400,'Introduce tu contraseña actual.');
+        const auth=await request('/auth/v1/token?grant_type=password','POST',{email:row.email,password:b.currentPassword});
+        const verified=await identity(auth.access_token,row.slot);
+        if(verified.user_id!==row.user_id)throw fail(403,'No se pudo verificar tu identidad.');
+        if(action==='password-change'){
+          if(!passwordOk(b.password)||b.password===b.currentPassword)throw fail(400,'Elige una contraseña nueva de 12 a 128 caracteres.');
+          await request('/auth/v1/user','PUT',{password:b.password,current_password:b.currentPassword},auth.access_token);
+          for(const [id,item] of sessions)if(item.userId===row.user_id)sessions.delete(id);
+          let revoked=true;try{await request('/auth/v1/logout?scope=global','POST',undefined,auth.access_token);}catch{revoked=false;}
+          drop(req,res);return respond(res,200,{ok:true,sessionsRevoked:revoked});
+        }
+        const next=typeof b.email==='string'?b.email.trim().toLowerCase():'';
+        if(next.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)||next===row.email||next===(await directory(row.slot===1?2:1)).email)throw fail(400,'Elige otro correo electrónico válido.');
+        await request('/auth/v1/user','PUT',{email:next},auth.access_token);
+        s.emailChange={old:row.email,next,done:[],until:clock()+600000};
+        // The directory follows only auth.users.email after provider confirmation.
+        return respond(res,200,{ok:true});
+      }
+      if(action==='profile'&&req.method==='POST'){
+        const b=await body(req),name=typeof b.displayName==='string'?b.displayName.trim():'',avatar=b.avatar;
+        if(!name||name.length>32||/[\u0000-\u001f\u007f]/.test(name)||!(avatar===null||typeof avatar==='string'&&avatar.length<=180000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(avatar)))throw fail(400,'Nombre o foto no válidos.');
+        const rows=await request('/rest/v1/woodstock_accounts?user_id=eq.'+row.user_id,'PATCH',{display_name:name,avatar_jpeg:avatar},s.token,'return=representation');
+        if(!Array.isArray(rows)||rows.length!==1)throw fail(403,'No se pudo actualizar el perfil.');
+        return respond(res,200,{profile:profile(rows[0])});
+      }
+      if(action==='preferences'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.preferences';
+        const rows=await request(query+'&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Preferencias no disponibles.');
+        const old=rows[0]?.payload;
+        const validTerm=v=>typeof v==='string'&&v.trim()===v&&v.length>0&&v.length<=80&&!/[\u0000-\u001f\u007f]/.test(v);
+        if(rows.length&&(!old||!listIdOk(old.revision)||!Array.isArray(old.terms)||old.terms.length>24||old.terms.some(v=>!validTerm(v))))throw fail(409,'Preferencias existentes no válidas; se conservan.');
+        const state=old||{revision:null,terms:[]};
+        if(req.method==='GET')return respond(res,200,{preferences:state});
+        const b=await body(req,4096),op=b.operation;
+        if(b.revision!==state.revision)throw fail(409,'Las preferencias cambiaron. Actualiza antes de continuar.');
+        if(!op||typeof op!=='object')throw fail(400,'Operación no válida.');
+        const term=typeof op.term==='string'?op.term.trim():'';
+        if(op.type==='clear')state.terms=[];
+        else if(op.type==='replace'&&validTerm(term)&&validTerm(op.next)){
+          const i=state.terms.findIndex(v=>v.toLowerCase()===term.toLowerCase());
+          if(i<0||state.terms.some((v,j)=>j!==i&&v.toLowerCase()===op.next.toLowerCase()))throw fail(400,'Gusto no encontrado o duplicado.');
+          state.terms[i]=op.next;
+        }
+        else if(['add','remove'].includes(op.type)&&validTerm(term)){
+          state.terms=state.terms.filter(v=>v.toLowerCase()!==term.toLowerCase());
+          if(op.type==='add'){if(state.terms.length>=24)throw fail(400,'Límite de gustos alcanzado.');state.terms.push(term);}
+        }else throw fail(400,'Gusto musical no válido.');
+        const prior=state.revision;state.revision=crypto.randomUUID();
+        const record={payload:state,updated_at:new Date(clock()).toISOString()};
+        const saved=prior===null
+          ?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'preferences'},s.token,'return=representation')
+          :await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'Las preferencias cambiaron. Actualiza antes de continuar.');
+        return respond(res,200,{preferences:state});
+      }
+      if(action==='history'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.music';
+        const rows=await request(query+'&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Historial no disponible.');
+        const old=rows[0]?.payload;
+        if(rows.length&&(!old||!listIdOk(old.revision)||typeof old.enabled!=='boolean'||!validLegacyHistory(old.legacy)||!Array.isArray(old.events)||old.events.length>200||old.events.some(e=>!e||!listIdOk(e.id)||!trackIdOk(e.trackId)||typeof e.name!=='string'||e.name.length>180||!Number.isSafeInteger(e.at))))throw fail(409,'Historial existente no válido; se conserva intacto.');
+        const state=old||{revision:null,enabled:true,events:[]};
+        if(req.method==='GET')return respond(res,200,{history:state});
+        const b=await body(req,4096),op=b.operation;
+        if(!op||typeof op!=='object')throw fail(400,'Operación no válida.');
+        if(op.type==='play'&&state.events.some(e=>e.id===op.id))return respond(res,200,{history:state});
+        if(b.revision!==state.revision)throw fail(409,'El historial cambió en otro dispositivo. Actualiza y vuelve a intentar.');
+        if(op.type==='play'){
+          if(!state.enabled)return respond(res,200,{history:state});
+          if(!listIdOk(op.id)||!trackIdOk(op.trackId)||typeof op.name!=='string')throw fail(400,'Reproducción no válida.');
+          const name=op.name.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,180);
+          if(!name)throw fail(400,'Nombre no válido.');
+          state.events=[{id:op.id,trackId:op.trackId,name,at:clock()},...state.events].slice(0,200);
+        }else if(op.type==='enable'&&typeof op.value==='boolean')state.enabled=op.value;
+        else if(op.type==='clear'){state.events=[];delete state.legacy;}
+        else throw fail(400,'Operación no válida.');
+        const prior=state.revision;state.revision=crypto.randomUUID();
+        const record={payload:state,updated_at:new Date(clock()).toISOString()};
+        const saved=prior===null
+          ?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'music'},s.token,'return=representation')
+          :await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'El historial cambió. Actualiza antes de continuar.');
+        return respond(res,200,{history:state});
+      }
+      if(action==='collection'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.personal_playlists';
+        const rows=await request(query+'&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Colección no disponible.');
+        const previous=rows.length?cleanCollection(rows[0].payload):null;
+        if(rows.length&&!previous)throw fail(409,'Colección existente no válida; se conserva intacta.');
+        const state=previous||{revision:null,favorites:[],playlists:[]};
+        if(req.method==='GET')return respond(res,200,{collection:state});
+        const b=await body(req,260000);
+        if(b.revision!==state.revision)throw fail(409,'La colección cambió en otro dispositivo. Actualiza y vuelve a intentar.');
+        collectionChange(state,b.operation,()=>crypto.randomUUID());
+        const prior=state.revision;
+        state.revision=crypto.randomUUID();
+        if(Buffer.byteLength(JSON.stringify(state))>240000)throw fail(400,'La colección alcanzó su límite de almacenamiento.');
+        const record={payload:state,updated_at:new Date(clock()).toISOString()};
+        const saved=prior===null
+          ?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'personal_playlists'},s.token,'return=representation')
+          :await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'La colección cambió. Actualiza antes de continuar.');
+        return respond(res,200,{collection:state});
+      }
+      if(action==='conversation'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.conversation';
+        const rows=await request(query+'&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Memoria conversacional no disponible.');
+        const old=rows[0]?.payload,validText=v=>typeof v==='string'&&v.trim()===v&&v.length>0&&v.length<=600&&!/[\u0000-\u001f\u007f]/.test(v);
+        if(rows.length&&(!old||!listIdOk(old.revision)||typeof old.enabled!=='boolean'||!Array.isArray(old.notes)||old.notes.length>30||old.notes.some(n=>!n||!listIdOk(n.id)||!validText(n.text)||!Number.isSafeInteger(n.at))))throw fail(409,'Memoria existente no válida; se conserva intacta.');
+        const state=old||{revision:null,enabled:false,notes:[]};
+        if(req.method==='GET')return respond(res,200,{conversation:state});
+        const b=await body(req,4096),op=b.operation;
+        if(b.revision!==state.revision)throw fail(409,'La memoria cambió en otro dispositivo. Actualiza antes de continuar.');
+        if(!op||typeof op!=='object')throw fail(400,'Operación no válida.');
+        if(op.type==='enable'&&typeof op.value==='boolean')state.enabled=op.value;
+        else if(op.type==='clear')state.notes=[];
+        else if(op.type==='remove'&&listIdOk(op.id))state.notes=state.notes.filter(n=>n.id!==op.id);
+        else if(op.type==='note'){
+          if(!state.enabled)throw fail(403,'Activa tu memoria antes de guardar.');
+          const value=typeof op.text==='string'?op.text.trim():'';
+          if(!validText(value)||state.notes.length>=30)throw fail(400,'Escribe una nota de 1 a 600 caracteres y conserva hasta 30.');
+          state.notes.unshift({id:crypto.randomUUID(),text:value,at:clock()});
+        }else throw fail(400,'Operación no válida.');
+        const prior=state.revision;state.revision=crypto.randomUUID();
+        const record={payload:state,updated_at:new Date(clock()).toISOString()};
+        const saved=prior===null
+          ?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'conversation'},s.token,'return=representation')
+          :await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'La memoria cambió. Actualiza antes de continuar.');
+        return respond(res,200,{conversation:state});
+      }
+      return respond(res,404,{error:'Operación no disponible.'});
+    }catch(e){return respond(res,e.status||502,{error:e.status?e.message:'Servicio de cuentas no disponible.'});}
+  }
+  return {enabled,handle};
+}
+const gateway=createAccountGateway(process.env,fetch,Date.now,require('./woodstock-r2'));
+module.exports={...gateway,createAccountGateway,cleanCollection,collectionChange};

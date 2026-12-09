@@ -357,3 +357,5 @@ for(const invalid of [null,{}, {...auditPending,expires:Infinity},{...auditPendi
 }
 console.log('Additional 7.4.0 audit checks: '+(count-beforeAudit740));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
+
+require('./woodstock-account-regression')().catch(e=>{console.error(e);process.exitCode=1;});
