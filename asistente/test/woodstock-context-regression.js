@@ -231,4 +231,45 @@ for(const forms of Object.values(variants738))for(const command of forms)for(con
 for(const phrase of ['Activa Smart Mix y baja el volumen','Pon una canción de Lana Del Rey','Sí por favor','Ponla','Qué canción escuché antes','Activa normalización y Gapless'])check(()=>assert.equal(trackPlan(phrase,norm),null,phrase));
 for(const operations of [[],['play'],['play','queue'],['favorite','unfavorite'],['favorite','favorite'],['favorite','delete'],['play','favorite','queue'],null,'play'])check(()=>assert.equal(resolve({kind:'track-plan',operations},offer,state,now).type,'context-invalid'));
 console.log('Additional 7.3.8 multi-action checks: '+(count-before738));
+
+// 7.3.9: collection query snapshots and contextual ordinal commands use the same displayed IDs.
+const before739=count;
+const {musicSelectionSnapshot:snapshot739,musicSelectionAnchor:anchor739,musicSelectionMatchesAnchor:matches739,resolveMusicSelection:legacy739,queryMusicCollection:query739}=new Function(slice('function musicSelectionSnapshot(','function intelligenceIntent(')+slice('function contextFresh(','function conversationalHistoryQuestion(')+';return {musicSelectionSnapshot,musicSelectionAnchor,musicSelectionMatchesAnchor,resolveMusicSelection,queryMusicCollection};')();
+const titles739=['Mockingbird','Fly Away','I Wanna Be Yours','Say Yes to Heaven','Coincidir',...Array.from({length:9},(_,i)=>'Tema '+(i+6))];
+const lib739=titles739.map((title,i)=>({id:'s'+(i+1),title,artist:'Artist '+i,duration:200,added:100-i}));
+const state739={trackIds:lib739.map(t=>t.id),activeId:'s1',settings:{}};
+const result739=query739(lib739,{tracks:{}},[],{source:'all',sort:'newest',operation:'list',limit:5},norm,t=>t.id);
+check(()=>assert.equal(result739.total,14));
+check(()=>assert.deepEqual(result739.rows.map(r=>r.track.title),titles739.slice(0,5)));
+const snapshotExact739=snapshot739(result739,{operation:'list'},now),anchorExact739={...anchor739(snapshotExact739,now),at:now};
+check(()=>assert.equal(resolve(ordinal('Reproduce la opción 3',norm),anchorExact739,state739,now).id,'s3'));
+for(const start of [0,4,5,9,13,14])for(const limit of [1,3,5,10,30]){
+ const results=query739(lib739,{tracks:{}},[],{source:'all',sort:'newest',operation:'list',position:start+1,limit},norm,t=>t.id);
+ const snap=snapshot739(results,{operation:'list'},now),raw=anchor739(snap,now),anchor=raw?{...raw,at:now}:null;
+ check(()=>assert.equal(!!raw,results.rows.length>0));
+ check(()=>assert.equal(matches739(snap,anchor,now),!!raw));
+ check(()=>assert.equal(matches739(snap,anchor,now+600001),false));
+ check(()=>assert.equal(matches739(snap,anchor,now-1),false));
+ check(()=>assert.equal(matches739(snap,null,now),false));
+ if(!anchor)continue;
+ check(()=>assert.deepEqual(anchor.items.map(r=>r.position),results.rows.map((_,i)=>start+i+1)));
+ for(const position of [1,3,5,6,8,10,14,15]){
+  const expected=anchor.items.find(r=>r.position===position)?.id;
+  const command=ordinal('Reproduce la opción '+position,norm);
+  const resolved=resolve(command,anchor,{...state739,trackIds:state739.trackIds.slice().reverse()},now);
+  check(()=>assert.equal(resolved.id||resolved.type,expected||'context-invalid'));
+  check(()=>assert.equal(resolve(command,anchor,state739,now+600001).type,'context-invalid'));
+  const legacy=legacy739(snap,lib739.slice().reverse(),position,1,now);
+  check(()=>assert.equal(legacy.rows?.[0]?.track.id||'invalid',expected||'invalid'));
+  if(expected){
+   check(()=>assert.equal(resolve(command,anchor,{...state739,trackIds:state739.trackIds.filter(id=>id!==expected)},now).type,'context-invalid'));
+   check(()=>assert.equal(resolve(command,anchor,{...state739,trackIds:[...state739.trackIds,expected]},now).type,'context-invalid'));
+   check(()=>assert.equal(!!legacy739(snap,[...lib739,lib739.find(t=>t.id===expected)],position,1,now).error,true));
+  }
+ }
+}
+check(()=>assert.equal(anchor739({...snapshotExact739,items:[...snapshotExact739.items,snapshotExact739.items[0]]},now),null));
+check(()=>assert.equal(matches739(snapshotExact739,{...anchorExact739,items:anchorExact739.items.slice().reverse()},now),false));
+check(()=>assert.equal(matches739(snapshotExact739,{...anchorExact739,items:anchorExact739.items.map(r=>({...r,id:'different'}))},now),false));
+console.log('Additional 7.3.9 numbered-list checks: '+(count-before739));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
