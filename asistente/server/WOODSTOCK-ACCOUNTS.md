@@ -18,3 +18,7 @@ WhatsApp requiere otro proveedor de mensajería y verificación de números; no 
 ## Cambio de credenciales
 
 Mantener Secure Email Change activado (confirmación del correo anterior y nuevo), configurar la plantilla Change Email Address con `{{ .Token }}` y comprobar ambos códigos por separado. El cambio requiere la contraseña actual. El identificador UUID permanece intacto. La plantilla Reset Password también debe incluir `{{ .Token }}`. No activar el acceso hasta probar SMTP y ambas verificaciones reales. Las pruebas simuladas no comprueban la entrega ni la configuración real del proveedor. Revisar protección de contraseñas filtradas, que el asesor de seguridad reportó desactivada.
+
+## Primera integración R2
+
+La vista de cuenta autenticada puede consultar y reproducir los archivos comunes por /api/woodstock-account/library/tracks y /api/woodstock-account/library/stream/:id?slot=N. No necesita la contraseña antigua de la biblioteca, no crea cookies de streaming antiguas y revalida identidad en cada petición, incluida la lectura parcial de audio. Las rutas Connect, memoria global, escritura, eliminación y metadatos quedan fuera de la lista de rutas permitidas. La vista es deliberadamente de solo lectura; la integración completa con woodstock.html, las favoritas y preferencias privadas, el aislamiento de IndexedDB y la migración de memoria siguen pendientes. Los accesos históricos del reproductor estable siguen intactos; no afirmar que la memoria antigua sea privada por usuario hasta retirar esos accesos tras la migración.
