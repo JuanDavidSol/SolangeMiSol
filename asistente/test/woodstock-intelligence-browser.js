@@ -21,14 +21,19 @@ const server=http.createServer((req,res)=>{
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const page=await browser.newPage();const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- let calls=0,plans=0,reviews=0;
+ let calls=0,plans=0,reviews=0;let recoveryModel='';
  await page.route('**/*',route=>{
   const url=route.request().url();
   if(url.startsWith(origin))return route.continue();
+  if(url.startsWith('https://generativelanguage.googleapis.com/v1beta/models?')&&route.request().method()==='GET')return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({models:['gemini-3.5-flash-lite','gemini-2.5-flash-lite'].map(name=>({name:'models/'+name,supportedGenerationMethods:['generateContent']}))})});
   if(url.startsWith('https://generativelanguage.googleapis.com/')&&route.request().method()==='POST'){
     const body=route.request().postDataJSON(),prompt=body.contents.at(-1).parts[0].text;
     const offered=body.tools?.[0]?.functionDeclarations||[];
     calls++;
+    if(prompt==='Cuéntame una historia breve sobre un árbol'){
+      recoveryModel=url;
+      return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({candidates:[{content:{role:'model',parts:[{text:'Había una vez un árbol pequeño.'}]},finishReason:'STOP'}]})});
+    }
     if(!offered.length){
       const system=body.systemInstruction.parts[0].text;let value;
       if(system.startsWith('Eres el planificador')){plans++;const bad=prompt.includes('Activa normalización; me gustaría');const compound=prompt.includes('Quiero un fundido de seis segundos,');value={steps:compound?[{clause:0,name:'player_number',args:{action:'crossfade',value:6}},{clause:0,name:'player_studio_switch',args:{feature:'normalize',enabled:true}},{clause:0,name:'player_studio_switch',args:{feature:'smartmix',enabled:true}}]:bad?[{clause:0,name:'player_studio_switch',args:{feature:'normalize',enabled:true}},{clause:1,name:'player_number',args:{action:'volume-set',value:6}}]:[{clause:0,name:'player_number',args:{action:'crossfade',value:5}}]};}
@@ -59,6 +64,19 @@ const server=http.createServer((req,res)=>{
   await page.locator('#chat-question').fill(text);await page.locator('#chat-send').click();
   await page.waitForFunction(s=>!document.querySelector('#chat-send').disabled&&document.querySelector('#chat-feed').lastElementChild?.textContent.includes(s),expected,{timeout:20000});
  };
+ const socialCalls=calls;
+ await send('Cómo te llamas','Me llamo Woodstock');
+ await send('Cómo te llamas','Me llamo Woodstock');
+ await send('Hola','¡Hola!');
+ await send('¿Cómo estás?','Todo bien');
+ await send('¿Qué puedes hacer?','Puedo controlar');
+ assert.equal(calls,socialCalls);
+ await page.evaluate(()=>localStorage.setItem('sonora-ai-enabled','false'));
+ await send('Hola Woodstock','¡Hola!');
+ await send('¿Quién eres?','Me llamo Woodstock');
+ await send('Cuéntame una historia','activa Gemini en Ajustes');
+ assert.equal(calls,socialCalls);
+ await page.evaluate(()=>localStorage.setItem('sonora-ai-enabled','true'));
  await send('Activa Smart Mix','Smart Mix activado');
  assert.equal(await page.evaluate(()=>localStorage.getItem('woodstock-studio-smartmix')),'true');
  await send('Desactiva Smart Mix','Smart Mix desactivado');
@@ -305,6 +323,8 @@ const server=http.createServer((req,res)=>{
  assert.deepEqual(displayedRows.map(r=>r.number),[1,2,3,4,5],JSON.stringify(displayedRows));
  assert.match(displayedRows[2].text,/Intelligence-c/i,JSON.stringify(displayedRows));
  const collectionCalls=calls;
+ await send('Gracias','De nada');
+ await send('Cómo te llamas','Me llamo Woodstock');
  await send('Reproduce la opción 3','Referencia verificada');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-c'));
  await send('Pon la quinta','Referencia verificada');
@@ -325,6 +345,26 @@ const server=http.createServer((req,res)=>{
  await send('Dime la cantidad total de temas disponibles','Encontré 14 canciones que cumplen');
  await send('Reproduce la opción 8','No tengo una referencia reciente');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-h'));
+ // Actual request timeout via abortable simulated fetch; no real API key or external request.
+ await page.evaluate(()=>{
+  const original=window.fetch.bind(window);
+  window.__timeoutRequests=0;
+  window.fetch=(url,options)=>{
+   if(String(url).includes('generativelanguage.googleapis.com')&&options?.method==='POST'&&JSON.parse(options.body).contents.at(-1).parts[0].text==='Cuéntame un cuento sobre el bosque'){
+    window.__timeoutRequests++;
+    return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));
+   }
+   return original(url,options);
+  };
+ });
+ await send('Cuéntame un cuento sobre el bosque','Ahora no puedo conectar con Gemini');
+ assert.equal(await page.evaluate(()=>window.__timeoutRequests),1);
+ const beforeRecovery=calls;
+ await send('Hola','¡Hola!');
+ await send('Cómo te llamas','Me llamo Woodstock');
+ assert.equal(calls,beforeRecovery);
+ await send('Cuéntame una historia breve sobre un árbol','Había una vez un árbol pequeño');
+ assert(recoveryModel.includes('gemini-2.5-flash-lite'),recoveryModel);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}

@@ -322,3 +322,29 @@ assert.equal(queryCtx.favoriteArtistReply('Pon la canción de Lana del Rey',arti
 const untagged=[{id:'x',file:{name:'Lana Del Rey - Blue Jeans.mp3'},favorite:true},{id:'y',artist:'Lana Del Rey',favorite:false}];
 assert.equal(queryCtx.queryMusicCollection(untagged,{tracks:{}},[],{source:'favorites',artist:'Lana del Rey',sort:'title'},norm,t=>t.id).total,1);
 console.log('Woodstock artist playback and clarification checks passed');
+
+
+const socialStart=script.indexOf('function localConversationReply('),socialEnd=script.indexOf('async function routeGeminiRequest(',socialStart);
+assert.ok(socialStart>=0&&socialEnd>socialStart);
+const socialCtx=vm.createContext({});
+vm.runInContext(script.slice(socialStart,socialEnd),socialCtx);
+let socialChecks=0;
+for(const [phrases,expected] of [
+ [['Hola','Holaa','Holi','Buenas','Buenos días','Buenas tardes','Buenas noches','Hey','Qué tal','Qué fue','Hola Woodstock','Woodstock hola','Hola, Woodstock, cómo estás'],'¡Hola!'],
+ [['Cómo te llamas','¿Cómo te llamas?','Cuál es tu nombre','Quién eres','Quién eres tú','Cómo puedo llamarte','Cómo te puedo llamar','Qué nombre tienes','Tu nombre','Eres Woodstock','¿Me puedes decir cómo te llamas?','Hola, cómo te llamas'],'Me llamo Woodstock'],
+ [['Cómo estás','Cómo te va','Cómo andas','Todo bien','Cómo va todo'],'Todo bien'],
+ [['Estás ahí','Me escuchas','Me lees','Sigues ahí','Funcionas'],'Aquí estoy'],
+ [['Gracias','Muchas gracias','Mil gracias','Gracias por tu ayuda'],'De nada'],
+ [['Chao','Chau','Adiós','Hasta luego','Nos vemos'],'Hasta pronto'],
+ [['Qué puedes hacer','Qué sabes hacer','Cómo me puedes ayudar','En qué me puedes ayudar'],'Puedo controlar']
+]){
+ for(const phrase of phrases)for(const suffix of ['','!','?','  ']){
+  assert.ok(socialCtx.localConversationReply(phrase+suffix)?.includes(expected),phrase+suffix);socialChecks++;
+ }
+}
+for(const phrase of ['Hola pon Mockingbird','Hola, baja el volumen','Hola y activa Smart Mix','Gracias y ponla','Cómo te llamas y ponla','Qué canción escuchamos antes','Cómo se llama','Cómo se llama la canción','Quién eres y cambia el volumen','Habla','No me saludes','No me escuchas','Cuéntame una historia','Ya','Sí','Dale','Hola de Adele','Hola quiero escuchar música','Hola, estoy triste','Hola y guárdala']){
+ assert.equal(socialCtx.localConversationReply(phrase),null,phrase);socialChecks++;
+}
+assert.match(socialCtx.conversationUnavailableReply({enabled:true}),/no puedo conectar con Gemini/);socialChecks++;
+assert.match(socialCtx.conversationUnavailableReply({enabled:false}),/activa Gemini/);socialChecks++;
+console.log('Woodstock local conversation: '+socialChecks+' checks passed');
