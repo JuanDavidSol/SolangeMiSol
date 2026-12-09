@@ -910,7 +910,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       <details class="settings-group"><summary>✦ Interfaz Aurora</summary><div class="settings-group-body"><label class="switch"><input type="checkbox" id="au-enabled" checked> Activar minirreproductor, modo inmersivo y biblioteca visual</label><p class="settings-note">Desactiva esta opción para recuperar la presentación clásica sin modificar tus canciones ni ajustes musicales.</p></div></details>
       <details class="settings-group"><summary>♪ Sincronización de letras</summary><div class="settings-group-body"><label class="switch"><input type="checkbox" id="lyrics-ai-auto" checked> Sincronización automática con Gemini</label><p class="settings-note">Si Gemini está activado, se envía el audio y la letra a Google para calcular los tiempos. Puede consumir cuota. Desactiva esta opción para impedir nuevos envíos automáticos. Usa únicamente material autorizado.</p>            <div id="lyrics-sync-controls" class="lyrics-sync-controls" hidden>
               <span>Sincronización de letra</span>
-              <div class="lyrics-sync-buttons">
+              <div class="lyrics-sync-buttons" id="lyrics-manual-buttons">
                 <button type="button" id="lyrics-earlier" title="Mostrar la letra medio segundo antes">−0,5 s</button>
                 <output id="lyrics-offset-value" aria-live="polite">0,0 s</output>
                 <button type="button" id="lyrics-later" title="Mostrar la letra medio segundo después">+0,5 s</button>
@@ -918,7 +918,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
               </div>
               <button type="button" id="lyrics-ai-run">Sincronizar esta canción con IA</button>
               <small id="lyrics-ai-status" role="status"></small>
-              <small>Si la letra se adelanta a la voz, pulsa +0,5 s. El ajuste se guarda para esta canción.</small>
+              <small id="lyrics-manual-hint">Si la letra se adelanta a la voz, pulsa +0,5 s. El ajuste se guarda para esta canción.</small>
             </div>
 </div></details>
       <details class="settings-group" open>
@@ -988,7 +988,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       const privateSettings=new Map(),privateRecords=[];let privateCachedMetadata=new Map();
       const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
-      const privatePlaybackKeys=new Set(['sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-duck','woodstock-mic-isolation']);
+      const privatePlaybackKeys=new Set(['woodstock-lyrics-ai-auto','sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-duck','woodstock-mic-isolation']);
       let privatePlaybackState=null,privatePlaybackReady=false,privatePlaybackDirty=new Map(),privatePlaybackTimer=null,privatePlaybackTask=null,privatePlaybackResume=null,privatePlaybackQueueKey='',privatePlaybackStatus=null,privatePlaybackButton=null,privatePlaybackError=false;
       function privatePlaybackAllowed(){return privateMode&&!offlineLocal&&!privateLeaving&&navigator.onLine!==false;}
       async function accountRequest(action,slot=privateSlot,body){
@@ -4505,7 +4505,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       const lyricOffsetOutput=document.querySelector('#lyrics-offset-value');
       function lyricsDelay(track){return Number.isFinite(track?.lyricsDelay)?Math.max(-30,Math.min(30,track.lyricsDelay)):0;}
       const lyricAIOption=document.querySelector('#lyrics-ai-auto'),lyricAIButton=document.querySelector('#lyrics-ai-run'),lyricAIStatus=document.querySelector('#lyrics-ai-status');
-      lyricAIOption.checked=readSetting('woodstock-lyrics-ai-auto')!=='false';
+      lyricAIOption.checked=privateMode?readSetting('woodstock-lyrics-ai-auto')==='true':readSetting('woodstock-lyrics-ai-auto')!=='false';
+      if(privateMode){for(const id of ['lyrics-manual-buttons','lyrics-ai-run','lyrics-manual-hint']){const el=document.getElementById(id);el.hidden=true;el.style.setProperty('display','none','important');}lyricAIStatus.textContent='Los tiempos se ajustan automáticamente cuando Gemini está autorizado.';}
       let lyricAIWorking=false,lyricAICooldown=0;
       const lyricAIAttempts=new WeakMap();
       function lyricSignature(text){let h=2166136261;for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619);return (h>>>0).toString(16)+':'+text.length;}
@@ -4558,6 +4559,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return times.map(t=>Math.round(t*100)/100);
       }
       async function alignLyricsWithAI(track,manual=false){
+        if(privateMode&&manual)return;
         if(!track?.lyrics||track.remoteOnly||lyricAIWorking||(!manual&&(!lyricAIOption.checked||Date.now()<lyricAICooldown)))return;
         if(!aiSettings().enabled){if(manual)showToast('Activa Gemini en Ajustes.');return;}
         const lines=parseLrc(track.lyrics),signature=lyricSignature(track.lyrics);
@@ -4577,7 +4579,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           if(!times)throw Error('No hay suficientes tiempos coherentes.');
           if(!tracks.includes(track)||lyricSignature(track.lyrics||'')!==signature||track.lyricsDelay!==oldDelay||(!manual&&!lyricAIOption.checked))return;
           track.lyricsAlignment={signature,times};track.lyricsDelay=0;if(privateMode)savePrivateLyricTiming(track);else await writeRecord(recordFor(track));
-          if(tracks[activeIndex]===track){renderLyrics(track);lyricAIStatus.textContent='Sincronización IA aplicada. Puedes ajustar el resultado.';}
+          if(tracks[activeIndex]===track){renderLyrics(track);lyricAIStatus.textContent=privateMode?'Sincronización automática aplicada.':'Sincronización IA aplicada. Puedes ajustar el resultado.';}
         }catch{lyricAICooldown=Date.now()+120000;if(tracks[activeIndex]===track)lyricAIStatus.textContent='No se pudo validar la sincronización IA. Se conservan los tiempos anteriores.';}
         finally{lyricAIWorking=false;lyricAIButton.disabled=false;const current=tracks[activeIndex];if(current&&current!==track&&lyricAIOption.checked)alignLyricsWithAI(current);}
       }
@@ -4587,7 +4589,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const value=lyricsDelay(track);lyricOffsetOutput.value=(value>0?'+':'')+value.toFixed(1).replace('.',',')+' s';
       }
       function changeLyricsDelay(delta,reset=false){
-        const track=tracks[activeIndex];if(!track||!lyricLines.length||lyricLines[0].time===null)return;
+        const track=tracks[activeIndex];if(privateMode||!track||!lyricLines.length||lyricLines[0].time===null)return;
         track.lyricsDelay=reset?0:Math.max(-30,Math.min(30,Math.round((lyricsDelay(track)+delta)*10)/10));
         showLyricsDelay(track);lastActiveLyric=-2;updateSyncedLyrics();updateAuroraLyrics(track);
         if(privateMode)savePrivateLyricTiming(track);else writeRecord(recordFor(track));
@@ -4602,7 +4604,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if (!track.lyrics) { box.hidden = true; return; }
         if(privateMode)restorePrivateLyricTiming(track);
         let lines = calibratedLyrics(track,parseLrc(track.lyrics));
-        lyricAIStatus.textContent=track.lyricsAlignment?.signature===lyricSignature(track.lyrics)?(privateMode?(offlineLocal?'Sincronización IA de esta sesión.':'Sincronización IA personal. Se guarda con Woodstock Connect.'):'Sincronización IA guardada en este dispositivo.'):'';
+        lyricAIStatus.textContent=track.lyricsAlignment?.signature===lyricSignature(track.lyrics)?(privateMode?(offlineLocal?'Sincronización IA de esta sesión.':'Sincronización automática personal. Se guarda con Woodstock Connect.'):'Sincronización IA guardada en este dispositivo.'):(privateMode?(lyricAIOption.checked?'Se ajustará automáticamente cuando Gemini esté disponible.':'Se utilizan los tiempos originales de la letra.'):'');
         const synced = lines.length > 0;
         lyricSyncControls.hidden=!synced;showLyricsDelay(track);
         if (!synced) lines = track.lyrics.split(/\r?\n/).map(line => ({ time: null, text: line.trim() })).filter(line => line.text);
