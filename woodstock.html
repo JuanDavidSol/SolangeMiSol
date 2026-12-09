@@ -1915,17 +1915,18 @@
         core.mark=(anchor,now)=>{
           if(!core.recording||core.draft===false)return;
           if(core.draft){core.draft=false;return;}
-          const at=contextFresh(anchor,now)?anchor.at:now;
-          core.draft={...anchor,at};
+          if(Object.hasOwn(anchor,'at')&&!contextFresh(anchor,now)){core.draft=false;return;}
+          core.draft={...anchor,at:anchor.at??now};
         };
         core.ordinalAnchor=(message,normalize,previous,now)=>{
           if(contextFresh(previous,now)&&Array.isArray(previous.items))return previous;
-          if(previous?.kind==='setting'&&contextFresh(core.list,now)&&/\bde (?:la lista anterior|los resultados|la seleccion anterior|la busqueda anterior)$/.test(normalize(message)))return core.list;
+          if(previous?.kind==='setting'&&!core.choices.items.length&&contextFresh(core.list,now)&&/\bde (?:la lista anterior|los resultados|la seleccion anterior|la busqueda anterior)$/.test(normalize(message)))return core.list;
           return previous;
         };
         core.route=(route)=>{if(core.trace)core.trace.route=route;};
         core.resolve=(status,reference)=>{if(core.trace){core.trace.resolution=status;if(reference)core.trace.reference=reference;}};
         core.finish=(blocked,now)=>{
+          blocked=blocked||core.trace?.resolution==='rechazada';
           core.anchor=core.recording&&core.draft&&!blocked&&!core.choices.items.length&&contextFresh(core.draft,now)?core.draft:null;
           if(core.anchor?.items)core.list=core.anchor;
           else if(core.anchor?.kind!=='setting'||!contextFresh(core.list,now))core.list=null;
@@ -1939,7 +1940,7 @@
           if(core.log.length>30)core.log.splice(0,core.log.length-30);
           core.trace=null;
         };
-        core.abort=(now,detail)=>{core.anchor=null;core.draft=null;core.list=null;core.selection=null;core.endTrace('error',now,detail);};
+        core.abort=(now,detail)=>{core.anchor=null;core.draft=null;core.list=null;core.selection=null;core.choices.items=[];core.pendingFavorite=null;core.endTrace('error',now,detail);};
         core.end=()=>{core.recording=false;core.draft=null;};
         core.clear=()=>{core.anchor=null;core.draft=null;core.recording=false;core.selection=null;core.list=null;core.choices.items=[];core.choices.expires=0;core.pendingFavorite=null;core.trace=null;core.log.length=0;core.serial=0;};
         return core;
@@ -3164,13 +3165,13 @@
         conversationCore.resolve('resuelta',anchor?.kind||'ninguna');
         if(cmd.type==='context-track'||cmd.type==='context-track-plan'){
           const ops=cmd.type==='context-track-plan'?cmd.operations:[cmd.operation],track=tracks.find(t=>t.id===cmd.id);
-          if(!track)return 'La canción referida ya no está en la biblioteca.';
-          if(ops.some(op=>op==='play'||op==='queue')&&!canPlayTrack(track))return 'La canción referida no está disponible para reproducir. No cambié nada.';
+          if(!track){conversationCore.resolve('rechazada');return 'La canción referida ya no está en la biblioteca.';}
+          if(ops.some(op=>op==='play'||op==='queue')&&!canPlayTrack(track)){conversationCore.resolve('rechazada');return 'La canción referida no está disponible para reproducir. No cambié nada.';}
           const replies=[];
           for(let index=0;index<ops.length;index++){
             let step;
             try{step=await contextualTrackStep({id:cmd.id,operation:ops[index],restart:cmd.restart});}catch{step={ok:false,reply:'No pude completar la acción.'};}
-            if(!step.ok)return [...replies,step.reply,...(ops.length>1?['Detuve el plan en el paso '+(index+1)+'; '+(ops.length-index-1)+' acciones restantes no se ejecutaron.']:[])].join(' ');
+            if(!step.ok){conversationCore.resolve('rechazada');return [...replies,step.reply,...(ops.length>1?['Detuve el plan en el paso '+(index+1)+'; '+(ops.length-index-1)+' acciones restantes no se ejecutaron.']:[])].join(' ');}
             replies.push(step.reply);
           }
           conversationMark({kind:Array.isArray(anchor.items)?'list':'track',trackId:track.id,...(Array.isArray(anchor.items)?{items:anchor.items.slice(),at:anchor.at}:{}),...(!ops.includes('play')&&anchor.reference==='query'?{reference:'query'}:{})});
@@ -3536,8 +3537,8 @@
         chatStatus.textContent = source === 'voice' ? 'Te escuché. Procesando…' : 'Procesando…';
         let reply = '';
         const previousContext=conversationCore.begin(source,Date.now());
-        const instant=instantPlayerCommand(message);
         try {
+          const instant=instantPlayerCommand(message);
           const pending=conversationCore.pendingFavorite;
           conversationCore.pendingFavorite=null;
           const confirmation=favoriteConfirmationAnswer(message,normalizeVoiceText);
@@ -3629,11 +3630,10 @@
               reply=await routeGeminiRequest(message);
             } catch(error){
               if(!error?.routeUnavailable)throw error;
-              conversationCore.route('respaldo local');
               const memoryCommand=parseMusicMemoryCommand(message);
               const local=memoryCommand?null:fallbackPlayerCommand(message);
-              if(memoryCommand)reply=await executeMusicMemory(memoryCommand);
-              else if(local&&(local.type!=='play-query'||findVoiceMatches(local.value).length))reply=await executeVoiceCommand(local);
+              if(memoryCommand){conversationCore.route('respaldo local');reply=await executeMusicMemory(memoryCommand);}
+              else if(local&&(local.type!=='play-query'||findVoiceMatches(local.value).length)){conversationCore.route('respaldo local');reply=await executeVoiceCommand(local);}
               else throw error;
             }
             generalTurns.push({role:'user',parts:[{text:message}]},{role:'model',parts:[{text:String(reply||'')}]});
