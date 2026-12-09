@@ -376,7 +376,7 @@ function serveStatic(req, res, pathname) {
   if (pathname === '/asistente') { res.writeHead(301, { Location: '/asistente/' }); return res.end(); }
   const isAssistant = pathname.startsWith('/asistente/');
   const base = isAssistant ? cfg.PUBLIC : cfg.SITE_DIR;
-  const rel = isAssistant ? pathname.slice('/asistente/'.length) : pathname.slice(1);
+  const rel = pathname === '/woodstock-private.html' ? 'woodstock.html' : isAssistant ? pathname.slice('/asistente/'.length) : pathname.slice(1);
   let file = path.resolve(base, rel || 'index.html');
   const inside = f => f === base || f.startsWith(base + path.sep);
   const hidden = f => path.relative(base, f).split(path.sep).some(s => s.startsWith('.'));
@@ -391,6 +391,7 @@ function serveStatic(req, res, pathname) {
     const ext = path.extname(file).toLowerCase();
     if (!MIME[ext]) return send(res, 404, { error: 'No encontrado' });   // solo extensiones conocidas
     const headers = { 'Content-Type': MIME[ext], 'Content-Length': st.size, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300' };
+    if (pathname === '/woodstock-private.html') { headers['Cache-Control'] = 'no-store'; headers['Referrer-Policy'] = 'no-referrer'; }
     if (isAssistant) { headers['Content-Security-Policy'] = CSP; headers['Referrer-Policy'] = 'no-referrer'; }
     res.writeHead(200, headers);
     if (req.method === 'HEAD') return res.end();
