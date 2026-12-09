@@ -392,6 +392,7 @@ function serveStatic(req, res, pathname) {
     if (!MIME[ext]) return send(res, 404, { error: 'No encontrado' });   // solo extensiones conocidas
     const headers = { 'Content-Type': MIME[ext], 'Content-Length': st.size, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300' };
     if (pathname === '/woodstock-private.html') { headers['Cache-Control'] = 'no-store'; headers['Referrer-Policy'] = 'no-referrer'; }
+    if(['/woodstock-sw.js','/woodstock-private-sw.js'].includes(pathname))headers['Cache-Control']='no-cache, must-revalidate';
     if (isAssistant) { headers['Content-Security-Policy'] = CSP; headers['Referrer-Policy'] = 'no-referrer'; }
     res.writeHead(200, headers);
     if (req.method === 'HEAD') return res.end();
@@ -415,7 +416,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     // The familiar entry URL opens the two-profile selector only in account mode.
-    if(pathname==='/woodstock.html'&&woodstockAccounts.enabled&&['GET','HEAD'].includes(req.method)){
+    if(pathname==='/woodstock.html'&&(woodstockAccounts.enabled||process.env.WOODSTOCK_PRIVATE_ONLY==='true')&&['GET','HEAD'].includes(req.method)){
       res.writeHead(302,{'Location':'/woodstock-account-preview.html','Cache-Control':'no-store'});return res.end();
     }
     serveStatic(req, res, pathname);
