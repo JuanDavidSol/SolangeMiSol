@@ -375,7 +375,9 @@ const server=http.createServer((req,res)=>{
    assert.equal(await page.locator('#recovery').isVisible(),true);
    await page.locator('#email-recovery').click();
    assert.equal(await page.locator('#reset').isVisible(),true);
-   assert.equal(await page.locator('#reset input:disabled').count(),2);
+   assert.equal(await page.locator('#reset input[type=password]:disabled').count(),2);
+   assert.equal(await page.locator('#code-field').isVisible(),false);
+   assert.equal(await page.locator('#reset-code').isDisabled(),true);
    await page.locator('#back').click();await page.locator('#back').click();await page.locator('#back').click();
    assert.equal(await page.locator('#select').isVisible(),true);
  }
@@ -403,6 +405,50 @@ const server=http.createServer((req,res)=>{
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'login overflow at '+width);
    await page.locator('#back').click();
  }
+ // Simulate authenticated account UI independently of real credentials and SMTP.
+ let activeAccount=0,pendingEmail=false,oldConfirmed=false,activeEmail='david@example.invalid',resetRequested=false;
+ await page.route('**/api/woodstock-account/**',async route=>{
+   const req=route.request(),action=new URL(req.url()).pathname.split('/').at(-1),b=req.method()==='POST'?req.postDataJSON():{};
+   const profile=()=>({slot:activeAccount,displayName:activeAccount===1?'David':'Solange',avatar:null});
+   const reply=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
+   if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David'},{slot:2,displayName:'Solange'}]});
+   if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
+   if(action==='me')return activeAccount?reply({profile:profile(),email:activeAccount===1?activeEmail:'solange@example.invalid'}):reply({error:'Inicia sesión.'},401);
+   if(action==='email-change'){assert.equal(activeAccount,1);assert.equal(b.currentPassword,'ExamplePassword123');assert.equal(b.email,'new@example.invalid');pendingEmail=true;return reply({ok:true});}
+   if(action==='email-verify'){assert(pendingEmail);if(b.code!=='123456')return reply({error:'Código incorrecto.'},401);if(b.which==='old'){oldConfirmed=true;return reply({complete:false});}assert(oldConfirmed);activeEmail='new@example.invalid';activeAccount=0;return reply({complete:true});}
+   if(action==='password-change'){assert.equal(activeAccount,2);assert.equal(b.currentPassword,'ExamplePassword123');assert.equal(b.password,'NewExamplePassword123');activeAccount=0;return reply({ok:true,sessionsRevoked:true});}
+   if(action==='recover'){assert.equal(b.slot,2);resetRequested=true;return reply({ok:true});}
+   if(action==='reset'){assert(resetRequested);assert.equal(b.slot,2);assert.equal(b.code,'123456');assert.equal(b.password,'ResetExamplePassword123');return reply({ok:true,sessionsRevoked:true});}
+   return reply({error:'Unexpected test action'},400);
+ });
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#mode-label').textContent.includes('ACCESO PRIVADO'));
+ assert.equal(await page.locator('#name-0').textContent(),'David');
+ assert.equal(await page.locator('#name-1').textContent(),'Solange');
+ await page.locator('[data-slot="0"]').click();
+ await page.locator('#login-password').fill('incorrect');await page.locator('#login-submit').click();
+ await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('incorrecta'));
+ await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.locator('#open-security').click();
+ await page.waitForFunction(()=>document.querySelector('#current-email').textContent.includes('david@example.invalid'));
+ await page.locator('#security-current').fill('ExamplePassword123');await page.locator('#security-email').fill('new@example.invalid');await page.locator('#change-email').click();
+ await page.locator('#old-email-code').fill('000000');await page.locator('#confirm-old-email').click();
+ await page.waitForFunction(()=>document.querySelector('#security-status').textContent.includes('incorrecto'));
+ await page.locator('#old-email-code').fill('123456');await page.locator('#confirm-old-email').click();
+ await page.waitForFunction(()=>document.querySelector('#security-status').textContent.includes('Código aceptado'));
+ await page.locator('#new-email-code').fill('123456');await page.locator('#confirm-new-email').click();
+ await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Correo actualizado'));
+ await page.locator('#back').click();await page.locator('[data-slot="1"]').click();
+ await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
+ await page.locator('#open-security').click();
+ await page.waitForFunction(()=>document.querySelector('#current-email').textContent.includes('solange@example.invalid'));
+ await page.locator('#security-current').fill('ExamplePassword123');await page.locator('#security-password').fill('NewExamplePassword123');await page.locator('#security-repeat').fill('NewExamplePassword123');await page.locator('#change-password').click();
+ await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Contraseña actualizada'));
+ await page.locator('#forgot').click();await page.locator('#email-recovery').click();
+ await page.locator('#reset-code').fill('123456');await page.locator('#new-password').fill('ResetExamplePassword123');await page.locator('#confirm-password').fill('ResetExamplePassword123');await page.locator('#reset-submit').click();
+ await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('Contraseña actualizada'));
+ assert.equal(await page.locator('#reset-code').inputValue(),'');
+ assert.equal(await page.locator('#new-password').inputValue(),'');
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
