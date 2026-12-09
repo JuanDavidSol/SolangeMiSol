@@ -21,7 +21,7 @@ const server=http.createServer((req,res)=>{
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const page=await browser.newPage();const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- let calls=0,plans=0,reviews=0;
+ let calls=0,plans=0,reviews=0,resumed=0;
  await page.route('**/*',route=>{
   const url=route.request().url();
   if(url.startsWith(origin))return route.continue();
@@ -29,6 +29,15 @@ const server=http.createServer((req,res)=>{
     const body=route.request().postDataJSON(),prompt=body.contents.at(-1).parts[0].text;
     const offered=body.tools?.[0]?.functionDeclarations||[];
     calls++;
+    if(prompt==='¿Qué es la fotosíntesis?')return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({candidates:[{content:{role:'model',parts:[{text:'La fotosíntesis permite a las plantas producir energía química.'}]},finishReason:'STOP'}]})});
+    if(prompt.startsWith('{"request":"Retoma la conversación anterior"')){
+      resumed++;
+      assert.equal(offered.length,0);assert.equal(body.contents.length,1);
+      const data=JSON.parse(prompt);assert(data.memories.some(e=>e.text.includes('fotosíntesis')));
+      assert(data.memories.some(e=>e.text==='prefiero respuestas cortas'));
+      assert(!prompt.includes('synthetic-test-key'));assert(!prompt.includes('trackId'));
+      return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({candidates:[{content:{role:'model',parts:[{text:'Retomemos la fotosíntesis.'}]},finishReason:'STOP'}]})});
+    }
     if(!offered.length){
       const system=body.systemInstruction.parts[0].text;let value;
       if(system.startsWith('Eres el planificador')){plans++;const bad=prompt.includes('Activa normalización; me gustaría');const compound=prompt.includes('Quiero un fundido de seis segundos,');value={steps:compound?[{clause:0,name:'player_number',args:{action:'crossfade',value:6}},{clause:0,name:'player_studio_switch',args:{feature:'normalize',enabled:true}},{clause:0,name:'player_studio_switch',args:{feature:'smartmix',enabled:true}}]:bad?[{clause:0,name:'player_studio_switch',args:{feature:'normalize',enabled:true}},{clause:1,name:'player_number',args:{action:'volume-set',value:6}}]:[{clause:0,name:'player_number',args:{action:'crossfade',value:5}}]};}
@@ -362,6 +371,40 @@ const server=http.createServer((req,res)=>{
  assert.match(await diag.textContent(),/#1 · text · ordinal/);
  assert.match(await diag.textContent(),/rejected/);
  assert.equal(calls,beforeDiagCalls);
+ // 7.4.1: opt-in, local persistence, no automatic upload, explicit text-only recall.
+ const memoryKey='woodstock-conversation-memory-v1';
+ const memories=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'{"entries":[]}').entries,memoryKey);
+ await page.locator('#woodstock-long-memory summary').click();
+ assert.equal(await page.locator('#long-memory-enabled').isChecked(),false);
+ await send('¿Qué es la fotosíntesis?','La fotosíntesis permite');
+ assert.equal((await memories()).length,0);
+ await page.locator('#long-memory-enabled').check();
+ await send('¿Qué es la fotosíntesis?','La fotosíntesis permite');
+ assert.equal((await memories()).length,1);
+ const localBefore=calls;
+ await send('Recuerda para futuras conversaciones que prefiero respuestas cortas','Guardé esa nota');
+ await send('Recuerda para futuras conversaciones que mi contraseña es prueba','No pude guardar esa nota');
+ await send('¿De qué hablamos la última vez?','La última conversación guardada fue');
+ await send('Retoma la conversación anterior','habilita el permiso específico');
+ assert.equal(calls,localBefore);assert.equal((await memories()).length,2);
+ await send('Reproduce la opción 3','No tengo una referencia reciente');
+ assert.equal((await memories()).length,2);
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.locator('#chat-speak').uncheck();
+ await page.locator('#woodstock-long-memory summary').click();
+ assert.equal(await page.locator('#long-memory-enabled').isChecked(),true);
+ assert.equal((await memories()).length,2);
+ await send('¿De qué hablamos la última vez?','prefiero respuestas cortas');
+ await page.locator('#long-memory-share').check();
+ await send('Retoma la conversación anterior','Retomemos la fotosíntesis');
+ assert.equal(resumed,1);
+ await send('Reproduce la opción 3','No tengo una referencia reciente');
+ await page.locator('#long-memory-list > div').filter({hasText:'prefiero respuestas cortas'}).getByRole('button',{name:'Olvidar'}).click();
+ assert.equal((await memories()).length,1);
+ await page.locator('#long-memory-enabled').uncheck();
+ assert.equal(await page.locator('#long-memory-share').isChecked(),false);
+ await page.locator('#long-memory-clear').click();
+ assert.equal((await memories()).length,0);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}
