@@ -4509,6 +4509,23 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       let lyricAIWorking=false,lyricAICooldown=0;
       const lyricAIAttempts=new WeakMap();
       function lyricSignature(text){let h=2166136261;for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619);return (h>>>0).toString(16)+':'+text.length;}
+      function restorePrivateLyricTiming(t){
+        if(!privateMode||offlineLocal||!t?.lyrics||!t.cloudId)return;
+        const key='lyric:'+t.cloudId,sig=lyricSignature(t.lyrics),value=privatePlaybackDirty.get(key)||privatePlaybackState?.values?.[key];
+        if(t.privateLyricSignature===sig&&t.privateLyricValue===value)return;
+        t.privateLyricSignature=sig;t.privateLyricValue=value;
+        if(!value||value.signature!==sig){t.lyricsDelay=0;t.lyricsAlignment=null;return;}
+        t.lyricsDelay=Number.isFinite(value.delay)?Math.max(-30,Math.min(30,value.delay)):0;
+        t.lyricsAlignment=Array.isArray(value.times)&&value.times.length===parseLrc(t.lyrics).length&&value.times.every((v,i)=>Number.isFinite(v)&&v>=0&&v<=3600&&(i===0||v>=value.times[i-1]))?{signature:sig,times:value.times.slice()}:null;
+      }
+      function savePrivateLyricTiming(t){
+        if(!privateMode)return false;
+        if(offlineLocal||!privatePlaybackReady){showToast('Ajuste temporal. Inicia sesión con Internet para guardarlo en tu perfil.');return false;}
+        if(!t?.lyrics||!/^[a-f0-9]{64}$/.test(t.cloudId||''))return false;
+        const signature=lyricSignature(t.lyrics),a=t.lyricsAlignment, key='lyric:'+t.cloudId;
+        const value={signature,delay:lyricsDelay(t),times:a?.signature===signature&&Array.isArray(a.times)&&a.times.length&&a.times.length<=180?a.times.slice():null};
+        t.privateLyricSignature=signature;t.privateLyricValue=value;markPrivatePlayback(key,value);return true;
+      }
       function calibratedLyrics(track,lines){
         const saved=track.lyricsAlignment;
         if(!saved||saved.signature!==lyricSignature(track.lyrics||'')||!Array.isArray(saved.times)||saved.times.length!==lines.length)return lines;
@@ -4559,7 +4576,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const times=validateLyricAlignment(raw,lines,track.duration);
           if(!times)throw Error('No hay suficientes tiempos coherentes.');
           if(!tracks.includes(track)||lyricSignature(track.lyrics||'')!==signature||track.lyricsDelay!==oldDelay||(!manual&&!lyricAIOption.checked))return;
-          track.lyricsAlignment={signature,times};track.lyricsDelay=0;await writeRecord(recordFor(track));
+          track.lyricsAlignment={signature,times};track.lyricsDelay=0;if(privateMode)savePrivateLyricTiming(track);else await writeRecord(recordFor(track));
           if(tracks[activeIndex]===track){renderLyrics(track);lyricAIStatus.textContent='Sincronización IA aplicada. Puedes ajustar el resultado.';}
         }catch{lyricAICooldown=Date.now()+120000;if(tracks[activeIndex]===track)lyricAIStatus.textContent='No se pudo validar la sincronización IA. Se conservan los tiempos anteriores.';}
         finally{lyricAIWorking=false;lyricAIButton.disabled=false;const current=tracks[activeIndex];if(current&&current!==track&&lyricAIOption.checked)alignLyricsWithAI(current);}
@@ -4572,8 +4589,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function changeLyricsDelay(delta,reset=false){
         const track=tracks[activeIndex];if(!track||!lyricLines.length||lyricLines[0].time===null)return;
         track.lyricsDelay=reset?0:Math.max(-30,Math.min(30,Math.round((lyricsDelay(track)+delta)*10)/10));
-        showLyricsDelay(track);lastActiveLyric=-2;updateSyncedLyrics();
-        writeRecord(recordFor(track));
+        showLyricsDelay(track);lastActiveLyric=-2;updateSyncedLyrics();updateAuroraLyrics(track);
+        if(privateMode)savePrivateLyricTiming(track);else writeRecord(recordFor(track));
       }
       document.querySelector('#lyrics-earlier').addEventListener('click',()=>changeLyricsDelay(-0.5));
       document.querySelector('#lyrics-later').addEventListener('click',()=>changeLyricsDelay(0.5));
@@ -4583,8 +4600,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         holder.replaceChildren(); lyricLines = []; lastActiveLyric = -1;
         lyricSyncControls.hidden=true;
         if (!track.lyrics) { box.hidden = true; return; }
+        if(privateMode)restorePrivateLyricTiming(track);
         let lines = calibratedLyrics(track,parseLrc(track.lyrics));
-        lyricAIStatus.textContent=track.lyricsAlignment?.signature===lyricSignature(track.lyrics)?'Sincronización IA guardada en este dispositivo.':'';
+        lyricAIStatus.textContent=track.lyricsAlignment?.signature===lyricSignature(track.lyrics)?(privateMode?(offlineLocal?'Sincronización IA de esta sesión.':'Sincronización IA personal. Se guarda con Woodstock Connect.'):'Sincronización IA guardada en este dispositivo.'):'';
         const synced = lines.length > 0;
         lyricSyncControls.hidden=!synced;showLyricsDelay(track);
         if (!synced) lines = track.lyrics.split(/\r?\n/).map(line => ({ time: null, text: line.trim() })).filter(line => line.text);
@@ -5020,7 +5038,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             added: record.added || Date.now(),
             title: record.title, artist: record.artist, album: record.album, genre: record.genre, cover: record.cover, coverFromCatalog:record.coverFromCatalog, lyrics: record.lyrics, lyricsDelay:lyricsDelay(record), lyricsAlignment:record.lyricsAlignment, musicMetadata:record.musicMetadata, identifyDiagnostic:record.identifyDiagnostic, identifyAdvice:record.identifyAdvice, identifyCandidates:record.identifyCandidates, cachedFingerprint:record.cachedFingerprint, composer:record.composer, year:record.year, cloudId:record.cloudId, cloudPending:Boolean(record.cloudPending), newMusicReview:Boolean(record.newMusicReview),
           };
-          if(privateMode&&privateCachedMetadata.has(record.cloudId)){const data=privateCachedMetadata.get(record.cloudId);applyMusicMetadata(track,data);if(Number.isFinite(data.duration))track.duration=data.duration;}if(privateMode&&studioPending[record.cloudId]?.version===2)track.studioAnalysis=studioPending[record.cloudId];
+          if(privateMode&&privateCachedMetadata.has(record.cloudId)){const data=privateCachedMetadata.get(record.cloudId);applyMusicMetadata(track,data);if(Number.isFinite(data.duration))track.duration=data.duration;}if(privateMode&&studioPending[record.cloudId]?.version===2)track.studioAnalysis=studioPending[record.cloudId];if(privateMode)restorePrivateLyricTiming(track);
           tracks.push(track);
           if (!remoteOnly&&record.tagged !== 2) queueTags(file).then(tags => { Object.assign(track, tags); writeRecord(recordFor(track)); scheduleRender(); });
         }
@@ -5643,7 +5661,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       async function privateAttachLyrics(files,target=null){
         if(!privateLibraryOnline()){showToast('Conéctate para guardar letras compartidas.');return;}
         const base=name=>normalizeVoiceText(name.replace(/\.[^.]+$/,''));let count=0,failed=0;
-        for(const file of files){const track=target||tracks.find(t=>base(t.file.name)===base(file.name));if(!track){failed++;continue;}try{const lyrics=(await file.text()).slice(0,200000);if(!lyrics.trim())throw Error('Letra vacía.');await privateUpdateMetadata(track,{lyrics});track.lyricsDelay=0;track.lyricsAlignment=null;count++;}catch{failed++;}}
+        for(const file of files){const track=target||tracks.find(t=>base(t.file.name)===base(file.name));if(!track){failed++;continue;}try{const lyrics=(await file.text()).slice(0,200000);if(!lyrics.trim())throw Error('Letra vacía.');await privateUpdateMetadata(track,{lyrics});restorePrivateLyricTiming(track);count++;}catch{failed++;}}
         showToast(count+' letras compartidas guardadas.'+(failed?' '+failed+' sin guardar.':''));
       }
       async function privateProbeDuration(track,file=null){
@@ -8096,7 +8114,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(!privatePlaybackReady||!privatePlaybackAllowed()||!privatePlaybackDirty.size)return;
         if(privatePlaybackTask)return privatePlaybackTask;
         privatePlaybackTask=(async()=>{
-          const patch=Object.fromEntries(privatePlaybackDirty);
+          const patch={};for(const [key,value] of privatePlaybackDirty){if(JSON.stringify({...patch,[key]:value}).length>40000)break;patch[key]=value;}
           try{
             if(!privatePlaybackState){const r=await accountRequest('playback');privatePlaybackState=r.playback;}
             let result;try{result=await accountRequest('playback',privateSlot,{revision:privatePlaybackState.revision,patch});}
@@ -8216,7 +8234,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
                 if(privateLeaving)break;
                 if(!tracks.includes(t)||t.identifyPending||t.privateMetadataWriting||(t.privateMetadataVersion||0)!==version||privateLibraryBusy)continue;
                 if(typeof shared.lyrics==='string')t.lyrics=shared.lyrics;
-                for(const k of ['title','artist','album','genre','year'])if(typeof shared[k]==='string'&&shared[k])t[k]=shared[k];privateCachedMetadata.set(t.cloudId,data);applyMusicMetadata(t,data);if(Number.isFinite(shared.duration)&&!Number.isFinite(t.duration))t.duration=shared.duration;t.privateMetadataReady=true;queuePrivateReview(t);
+                for(const k of ['title','artist','album','genre','year'])if(typeof shared[k]==='string'&&shared[k])t[k]=shared[k];privateCachedMetadata.set(t.cloudId,data);applyMusicMetadata(t,data);restorePrivateLyricTiming(t);if(Number.isFinite(shared.duration)&&!Number.isFinite(t.duration))t.duration=shared.duration;t.privateMetadataReady=true;queuePrivateReview(t);
                 if(tracks[activeIndex]===t){extrasFor='';lyricsRenderedFor='';renderLyrics(t);updateAuroraLyrics(t);if(t.studioAnalysis?.version===2){applyStudioSound(t);renderStats(t);}}
                 intelligenceUpdateCoverage();scheduleRender();
               }catch(e){if([401,403,409].includes(e?.status))break;}
