@@ -376,7 +376,7 @@ function serveStatic(req, res, pathname) {
   if (pathname === '/asistente') { res.writeHead(301, { Location: '/asistente/' }); return res.end(); }
   const isAssistant = pathname.startsWith('/asistente/');
   const base = isAssistant ? cfg.PUBLIC : cfg.SITE_DIR;
-  const rel = pathname === '/woodstock-private.html' ? 'woodstock.html' : isAssistant ? pathname.slice('/asistente/'.length) : pathname.slice(1);
+  const rel = ['/woodstock-private.html','/woodstock-player-shell.html'].includes(pathname) ? 'woodstock.html' : isAssistant ? pathname.slice('/asistente/'.length) : pathname.slice(1);
   let file = path.resolve(base, rel || 'index.html');
   const inside = f => f === base || f.startsWith(base + path.sep);
   const hidden = f => path.relative(base, f).split(path.sep).some(s => s.startsWith('.'));
@@ -413,6 +413,10 @@ const server = http.createServer(async (req, res) => {
         : pathname.startsWith('/api/admin/') ? await adminApi(req, res, url) : await publicApi(req, res, url);
       if (handled === false) send(res, 404, { error: 'No encontrado' });
       return;
+    }
+    // The familiar entry URL opens the two-profile selector only in account mode.
+    if(pathname==='/woodstock.html'&&woodstockAccounts.enabled&&['GET','HEAD'].includes(req.method)){
+      res.writeHead(302,{'Location':'/woodstock-account-preview.html','Cache-Control':'no-store'});return res.end();
     }
     serveStatic(req, res, pathname);
   } catch (e) {
