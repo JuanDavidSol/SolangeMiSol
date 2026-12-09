@@ -101,6 +101,17 @@ async function testAccounts(){
  ha=(await historyChange(a.cookie,1,ha.revision,{type:'clear'})).output.history;
  assert.equal(ha.events.length,0);assert.equal((await history(b.cookie,2)).enabled,false);
  assert.equal((await call('memory?kind=music','DELETE',{},a.cookie,1)).status,400);
+ const taste=async(cookie,slot)=>(await call('preferences','GET',undefined,cookie,slot)).output.preferences;
+ const changeTaste=async(cookie,slot,revision,operation)=>call('preferences','POST',{revision,operation},cookie,slot);
+ assert.deepEqual(await taste(a.cookie,1),{revision:null,terms:[]});
+ const t=(await changeTaste(a.cookie,1,null,{type:'add',term:'Jazz'})).output.preferences;
+ assert.deepEqual(t.terms,['Jazz']);
+ assert.deepEqual((await taste(b.cookie,2)).terms,[]);
+ assert.equal((await changeTaste(a.cookie,1,null,{type:'add',term:'Rock'})).status,409);
+ assert.equal((await changeTaste(b.cookie,2,null,{type:'add',term:'  '})).status,400);
+ assert.equal((await call('preferences','GET',undefined,b.cookie,1)).status,409);
+ assert.deepEqual((await changeTaste(a.cookie,1,t.revision,{type:'remove',term:'jazz'})).output.preferences.terms,[]);
+ assert.equal((await call('memory?kind=preferences','DELETE',{},a.cookie,1)).status,400);
  assert.equal((await call('library/tracks')).status,401);
  assert.equal((await call('library/tracks','GET',undefined,a.cookie,2)).status,409);
  assert.equal((await call('library/tracks','GET',undefined,a.cookie,1)).output[0].id,trackId);
