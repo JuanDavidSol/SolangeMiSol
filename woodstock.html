@@ -803,7 +803,47 @@
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script>
-    (() => {
+    (async () => {
+      const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
+      const privateSettings=new Map(),privateRecords=[];
+      let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false;
+      async function accountRequest(action,slot=privateSlot){
+        const r=await fetch('/api/woodstock-account/'+action,{headers:{'X-Woodstock-Slot':String(slot)},credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)});
+        if(!r.ok)throw Error('Sesión privada no disponible.');
+        return r.json();
+      }
+      if(privateMode){
+        const cover=document.createElement('div');cover.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#eae1f1;color:#443653;display:grid;place-items:center;font:600 18px system-ui';cover.textContent='Abriendo tu Woodstock privado…';document.body.append(cover);
+        try{
+          privateSlot=Number(new URLSearchParams(location.search).get('slot'));
+          if(![1,2].includes(privateSlot))throw Error('Perfil inválido');
+          const me=await accountRequest('me');
+          if(me.profile?.slot!==privateSlot)throw Error('Perfil incorrecto');
+          privateProfile=me.profile;
+          const [inventory,collection,history,taste]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),accountRequest('history'),accountRequest('preferences')]);
+          if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists)||!Array.isArray(history.history?.events)||!Array.isArray(taste.preferences?.terms))throw Error('Datos privados no válidos');
+          const favorites=new Set(collection.collection.favorites),byId=new Map();
+          for(const t of inventory){
+            const record={id:'r2-'+t.id,cloudId:t.id,name:t.name,file:{name:t.name,size:t.size,type:t.mime||'audio/mpeg'},added:t.added||0,favorite:favorites.has(t.id),remoteOnly:true,tagged:2};
+            privateRecords.push(record);byId.set(t.id,record);
+          }
+          privateSettings.set('sonora-playlists',JSON.stringify(collection.collection.playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.filter(id=>byId.has(id)).map(id=>'r2-'+id)}))));
+          const memory={tracks:{},recent:[],preferences:taste.preferences.terms};
+          for(const event of history.history.events){
+            const t=byId.get(event.trackId);if(!t)continue;
+            const key='file:'+t.name.slice(0,180)+'|'+t.file.size,old=memory.tracks[key];
+            const title=t.name.replace(/\.[^.]+$/,'').slice(0,100);
+            memory.tracks[key]={title,artist:'',genre:'',plays:(old?.plays||0)+1,finished:0,skipped:0,last:Math.max(old?.last||0,event.at)};
+            memory.recent.push({title,artist:'',genre:'',key,at:event.at});
+          }
+          memory.recent=memory.recent.slice(0,60);
+          privateSettings.set('woodstock-music-memory-v1',JSON.stringify(memory));
+          privateSettings.set('woodstock-memory-enabled',String(history.history.enabled===true));
+          for(const key of ['woodstock-memory-share','woodstock-auto-upload','woodstock-auto-offline','woodstock-connect-enabled','woodstock-auto-identify','woodstock-auto-lyrics','woodstock-identify-ai','sonora-ai-enabled','sonora-ai-remember'])privateSettings.set(key,'false');
+          const check=await accountRequest('me');if(check.profile?.slot!==privateSlot)throw Error('Perfil cambió');
+          cover.remove();
+        }catch{cover.textContent='No se pudo abrir la sesión privada. Volviendo a perfiles…';location.replace('/woodstock-account-preview.html');return;}
+      }
       const picker = document.querySelector('#file-picker');
       const folderPicker = document.querySelector('#folder-picker');
       const list = document.querySelector('#track-list');
@@ -1086,10 +1126,12 @@
       }
 
       function readSetting(key) {
+        if(typeof privateMode!=='undefined'&&privateMode)return privateSettings.get(key)??null;
         try { return localStorage.getItem(key); } catch { return null; }
       }
 
       function saveSetting(key, value) {
+        if(typeof privateMode!=='undefined'&&privateMode){privateSettings.set(key,String(value));return;}
         try { localStorage.setItem(key, value); } catch {}
       }
 
@@ -1358,6 +1400,7 @@
       document.querySelector('#playback-rate').value = String(audio.playbackRate);
 
       function openLibraryDatabase() {
+        if(typeof privateMode!=='undefined'&&privateMode)return Promise.resolve(null);
         return new Promise(resolve => {
           if (!('indexedDB' in window)) { resolve(null); return; }
           try {
@@ -1374,6 +1417,7 @@
       const databasePromise = openLibraryDatabase();
 
       async function writeRecord(record,strict=false) {
+        if(typeof privateMode!=='undefined'&&privateMode)return;
         const database = await databasePromise;
         if (!database) {if(strict)throw Error('Almacenamiento local no disponible');return;}
         await new Promise((resolve,reject) => {
@@ -1398,6 +1442,7 @@
       }
 
       async function readRecords() {
+        if(typeof privateMode!=='undefined'&&privateMode)return privateRecords.slice();
         const database = await databasePromise;
         if (!database) return [];
         return new Promise(resolve => {
@@ -1753,12 +1798,14 @@
       // Por defecto, una nueva clave queda en memoria de sesión, no en el almacenamiento permanente.
       // Se conservan claves locales de versiones anteriores hasta que se borren explícitamente.
       function aiKey() {
+        if(typeof privateMode!=='undefined'&&privateMode)return privateApiKey;
         try { return (sessionStorage.getItem('sonora-ai-session-key') || localStorage.getItem('sonora-ai-key') || '').trim(); }
         catch { return (readSetting('sonora-ai-key') || '').trim(); }
       }
       function rememberKey() { return readSetting('sonora-ai-remember') === 'true' || Boolean(readSetting('sonora-ai-key')); }
       function setAiKey(value) {
         const key = String(value || '').trim();
+        if(typeof privateMode!=='undefined'&&privateMode){privateApiKey=key;return;}
         try {
           if (document.querySelector('#set-remember-key').checked) {
             localStorage.setItem('sonora-ai-key', key);
@@ -4240,6 +4287,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       audio.addEventListener('seeked',updateSyncedLyrics);
 
       async function attachLyrics(files) {
+        if(privateMode){showToast('La edición de archivos está deshabilitada en esta vista.');return;}
         let matched = 0;
         const base = name => normalizeVoiceText(name.replace(/\.[^.]+$/, ''));
         for (const file of files) {
@@ -4623,7 +4671,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             id: record.id || `${Date.now()}-${Math.random()}`,
             file,
             displayName: record.displayName || record.name || file.name,
-            url: remoteOnly?'/api/sonora/r2/stream/'+record.cloudId:URL.createObjectURL(file), remoteOnly, cloudMissing:Boolean(record.cloudMissing), remoteMetadataChecks:Number(record.remoteMetadataChecks||0),remoteMetadataChecked:Number(record.remoteMetadataChecked||0),
+            url: remoteOnly?(privateMode?'/api/woodstock-account/library/stream/'+record.cloudId+'?slot='+privateSlot:'/api/sonora/r2/stream/'+record.cloudId):URL.createObjectURL(file), remoteOnly, cloudMissing:Boolean(record.cloudMissing), remoteMetadataChecks:Number(record.remoteMetadataChecks||0),remoteMetadataChecked:Number(record.remoteMetadataChecked||0),
             duration: Number.isFinite(record.duration) ? record.duration : NaN,
             favorite: Boolean(record.favorite),
             added: record.added || Date.now(),
@@ -5193,6 +5241,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }finally{button.disabled=false;button.textContent='Identificar biblioteca existente';identifyBatchRunning=false;identifyStop.hidden=true;}
       });
       function addFiles(fileList,remoteMetadata=null,remoteId=null,fromCloud=false) {
+        if(privateMode){showToast('La carga de archivos está deshabilitada en esta vista.');return;}
         const lrcFiles = [...fileList].filter(file => /\.lrc$/i.test(file.name));
         if (lrcFiles.length) setTimeout(() => attachLyrics(lrcFiles), 0);
         const supported = [...fileList].filter(file => file.type.startsWith('audio/') || /\.(mp3|wav|flac|ogg|m4a|aac|opus)$/i.test(file.name));
@@ -5298,6 +5347,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         });
       }
       async function removeTrack(index) {
+        if(privateMode){showToast('Esta vista privada aún no permite eliminar canciones compartidas.');return;}
         const track=tracks[index];if(!track)return;
         if(cloudBusy||cloudSyncRunning||track.offlineDownloading){showToast('La biblioteca se está sincronizando. Intenta eliminar de nuevo.');return;}
         if(track.cloudId&&!track.cloudMissing){
@@ -6724,7 +6774,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         saveSetting('sonora-ai-enabled', String(box.checked)); aiInput.hidden = !aiSettings().enabled;
       });
       document.querySelector('#clear-key').addEventListener('click', () => {
-        try { localStorage.removeItem('sonora-ai-key'); sessionStorage.removeItem('sonora-ai-session-key'); } catch {}
+        if(privateMode)privateApiKey='';else try { localStorage.removeItem('sonora-ai-key'); sessionStorage.removeItem('sonora-ai-session-key'); } catch {}
         saveSetting('sonora-ai-remember', 'false'); saveSetting('sonora-ai-enabled', 'false'); syncSettings();
         document.querySelector('#ai-test-status').textContent = 'Clave borrada de este navegador.';
       });
@@ -7005,12 +7055,15 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         try{const u=await (await cloudRequest('/api/sonora/r2/usage')).json();cloudUsage.textContent='R2: '+(u.bytes/1e9).toFixed(3)+' GB de '+(u.limit/1e9).toFixed(2)+' GB · '+u.tracks+' canciones. Cuota del bucket, no de toda la cuenta.';cloudUsage.hidden=false;}catch{}
       }
       function storedCloudPassword() {
+        if(privateMode)return '';
         try { return localStorage.getItem(CLOUD_KEY) || ''; } catch (_) { return ''; }
       }
       function forgetStoredCloudPassword() {
+        if(privateMode)return;
         try { localStorage.removeItem(CLOUD_KEY); } catch (_) {}
       }
       function rememberCloudPassword(password) {
+        if(privateMode)return;
         if (!cloudRemember.checked || !password) { forgetStoredCloudPassword(); return; }
         try { localStorage.setItem(CLOUD_KEY, password); }
         catch (_) {
@@ -7246,6 +7299,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       const cloudAuth = () => ({ 'X-Sonora-Library-Token': cloudToken });
       function cloudMessage(message) { cloudStatus.textContent = message; }
       async function cloudRequest(url, options = {}) {
+        if(privateMode)throw Error('La sincronización antigua está deshabilitada para cuentas privadas.');
         const response = await fetch(url, {
           cache: 'no-store', signal:AbortSignal.timeout(options.method==='POST'?90000:15000), ...options,
           headers: { ...cloudAuth(), ...(options.headers || {}) }
@@ -7257,6 +7311,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return response;
       }
       async function initServerLibrary() {
+        if(privateMode){cloudMessage('Biblioteca autenticada. Sin conexión al sistema de memoria anterior.');return;}
         if(navigator.onLine===false){cloudMessage('Sin Internet · tus canciones descargadas están disponibles.');return;}
         try {
           const response = await fetch('/api/sonora/status', { cache: 'no-store',signal:AbortSignal.timeout(3500) });
@@ -7279,6 +7334,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
       }
       async function connectCloud(candidate, automatic = false) {
+        if(privateMode)return;
         if (!cloudReady || cloudBusy) return;
         if (!candidate) {
           cloudMessage('Introduce la contraseña de la biblioteca, no la clave de Gemini.');
@@ -7545,11 +7601,20 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       window.addEventListener('online',()=>reviewPendingMusic());
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)reviewPendingMusic();});
       autoIdentify.addEventListener('change',()=>{if(autoIdentify.checked)reviewPendingMusic();});
-      if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
+      if(!privateMode&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
+      if(privateMode){
+        const banner=document.createElement('div');banner.style.cssText='padding:12px;margin:12px;border:1px solid #aaa;border-radius:12px;background:#eee5f5;color:#443653;font:14px system-ui';const text=document.createElement('p');text.textContent='Vista privada de prueba · '+privateProfile.displayName+'. Música compartida; tus favoritas, listas y ajustes se cargan de tu perfil. Los cambios hechos en este reproductor duran solo esta sesión. Guarda cambios permanentes en la pantalla de cuenta.';const back=document.createElement('button');back.textContent='Volver a mi cuenta';back.onclick=()=>location.replace('/woodstock-account-preview.html');banner.append(text,back);document.body.prepend(banner);
+        for(const id of ['cloud-library','cloud-access-prompt','file-picker','folder-picker','connect-enabled','memory-sync-now','memory-clear-cloud','cloud-auto-upload','cloud-auto-offline','set-remember-key','cloud-connect','cloud-upload','cloud-download']){const el=document.getElementById(id);if(el){el.hidden=true;el.disabled=true;}}
+        const leave=()=>{if(privateLeaving)return;privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
+        const check=async()=>{try{const me=await accountRequest('me');if(me.profile?.slot!==privateSlot)leave();}catch{leave();}};
+        setInterval(check,15000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
+        window.addEventListener('pagehide',()=>{privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}});
+        window.addEventListener('pageshow',e=>{if(e.persisted)leave();});
+      }
       syncSettings();
       applyAuroraSetting();
       restoreLibrary().then(()=>{try{const saved=JSON.parse(readSetting('woodstock-connect-local-queue')||'[]');if(Array.isArray(saved))queue=saved.filter(id=>tracks.some(t=>t.id===id)).slice(0,500);}catch{}connectLocalReady=true;renderQueue();showOfflineStatus();updateConnectStatus('Connect · conecta tu biblioteca privada.');return initServerLibrary();}).finally(()=>{automaticLibraryReady=true;reviewPendingMusic();});
-      if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
+      if(!privateMode&&navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
     })();
   </script>
 </body>
