@@ -274,6 +274,23 @@ const server=http.createServer((req,res)=>{
  await send('¿Qué fue lo último que escuchamos?','¿Quieres que la ponga de nuevo?');
  await send('Ya pues, ponla','Referencia verificada');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-b'));
+ // 7.3.8: execute two verified mutations on the same reference.
+ await send('¿Qué canción escuchamos antes?','¿Quieres que la ponga de nuevo?');
+ await send('Ponla y guárdala','Marcada como favorita:');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
+ assert.equal(await previousRow.locator('.favorite-button').getAttribute('aria-pressed'),'true');
+ assert((await page.locator('#chat-feed').evaluate(e=>e.lastElementChild.textContent)).includes('Reproduciendo'));
+ await send('Quítala de mis favoritas y añádela a la cola','Añadida a la cola:');
+ assert.equal(await previousRow.locator('.favorite-button').getAttribute('aria-pressed'),'false');
+ assert((await page.locator('#queue-panel').textContent()).includes('Intelligence-a'));
+ await send('¿Qué canción escuchamos antes?','¿Quieres que la ponga de nuevo?');
+ const beforeMixedQueue=await page.locator('#queue-panel').textContent();
+ await send('Ponla y borra todo','No cambié nada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
+ assert.equal(await page.locator('#queue-panel').textContent(),beforeMixedQueue);
+ await send('¿Qué canción escuchamos antes?','¿Quieres que la ponga de nuevo?');
+ await send('Guárdala y quítala de mis favoritas','No cambié nada');
+ assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-a'));
  assert.equal(calls,historyCalls);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
