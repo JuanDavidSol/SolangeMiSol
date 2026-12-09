@@ -842,8 +842,10 @@
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
       const privateSettings=new Map(),privateRecords=[];
+      const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
       async function accountRequest(action,slot=privateSlot,body){
+        if(offlineLocal)throw Error('Los datos privados requieren iniciar sesión con Internet.');
         const headers={'X-Woodstock-Slot':String(slot)};if(body!==undefined)headers['Content-Type']='application/json';
         const r=await fetch('/api/woodstock-account/'+action,{headers,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
         if(!r.ok)throw Object.assign(Error('No se pudo confirmar la operación privada (HTTP '+r.status+').'),{status:r.status});
@@ -854,6 +856,14 @@
         try{
           privateSlot=Number(new URLSearchParams(location.search).get('slot'));
           if(![1,2].includes(privateSlot))throw Error('Perfil inválido');
+          if(offlineLocal){
+            const display=WoodstockOffline.profiles().find(p=>p.slot===privateSlot);privateProfile=display||{slot:privateSlot,displayName:'Perfil '+privateSlot,avatar:null};
+            privateCollectionState={revision:null,favorites:[],playlists:[]};privateHistoryState={revision:null,enabled:false,events:[]};privatePreferencesState={revision:null,terms:[]};privateConversationState={revision:null,enabled:false,notes:[]};
+            let copies=[];try{copies=await WoodstockOffline.list();}catch{}
+            for(const t of copies){privateRecords.push({id:'r2-'+t.id,cloudId:t.id,name:t.name,file:new File([t.blob],t.name,{type:t.blob.type||'audio/mpeg'}),added:0,favorite:false,remoteOnly:false,tagged:2});privateDesiredFavorites.set(t.id,false);}
+            privateSettings.set('woodstock-memory-enabled','false');privateSettings.set('sonora-playlists','[]');
+            for(const key of ['woodstock-memory-share','woodstock-auto-upload','woodstock-auto-offline','woodstock-connect-enabled','woodstock-auto-identify','woodstock-auto-lyrics','woodstock-identify-ai','sonora-ai-enabled','sonora-ai-remember'])privateSettings.set(key,'false');
+          }else{
           const me=await accountRequest('me');
           if(me.profile?.slot!==privateSlot)throw Error('Perfil incorrecto');
           privateProfile=me.profile;
@@ -882,8 +892,9 @@
           privateSettings.set('woodstock-memory-enabled',String(history.history.enabled===true));
           for(const key of ['woodstock-memory-share','woodstock-auto-upload','woodstock-auto-offline','woodstock-connect-enabled','woodstock-auto-identify','woodstock-auto-lyrics','woodstock-identify-ai','sonora-ai-enabled','sonora-ai-remember'])privateSettings.set(key,'false');
           const check=await accountRequest('me');if(check.profile?.slot!==privateSlot)throw Error('Perfil cambió');
+          }
           cover.remove();
-        }catch{cover.textContent='No se pudo abrir la sesión privada. Volviendo a perfiles…';if(navigator.onLine===false&&navigator.serviceWorker?.controller)location.replace('/woodstock-private.html?offline=1');else location.replace('/woodstock-account-preview.html');return;}
+        }catch{cover.textContent='No se pudo abrir la sesión privada. Volviendo a perfiles…';if(!offlineLocal&&navigator.onLine===false&&navigator.serviceWorker?.controller)location.replace('/woodstock-private.html?slot='+privateSlot+'&offline=1');else location.replace('/woodstock-account-preview.html');return;}
       }
       const picker = document.querySelector('#file-picker');
       const folderPicker = document.querySelector('#folder-picker');
@@ -1473,7 +1484,7 @@
       const databasePromise = openLibraryDatabase();
 
       function privateWrite(action,operation){
-        if(navigator.onLine===false)return Promise.reject(Error('Los cambios de cuenta necesitan conexión.'));
+        if(offlineLocal||navigator.onLine===false)return Promise.reject(Error('Los cambios de cuenta necesitan conexión.'));
         privatePending++;
         const task=privateWrites.then(async()=>{
           if(privateLeaving||privateWriteFailed)throw Error('Guardado detenido; vuelve a abrir tu cuenta.');
@@ -7774,10 +7785,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         menuButton('Volver a mi cuenta',()=>navigateAccount('/woodstock-account-preview.html'),'profile','mint');
         menuButton('Correo y contraseña',()=>navigateAccount('/woodstock-account-preview.html?view=security'),'security');
         const signOut=async()=>{await privateWrites;await accountRequest('logout',privateSlot,{});privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
-        const divider=document.createElement('div');divider.className='profile-menu-divider';menu.append(divider);menuButton('Cambiar de usuario',signOut,'switch');menuButton('Cerrar sesión',signOut,'logout','rose');menu.append(status);profileMenu.append(summary,menu);document.querySelector('.topbar').prepend(profileMenu);
+        const divider=document.createElement('div');divider.className='profile-menu-divider';menu.append(divider);if(offlineLocal){for(const b of menu.querySelectorAll('button'))b.remove();menuButton('Cambiar de perfil',()=>location.assign('/woodstock-account-preview.html?offline=1'),'switch');menuButton('Entrar a mi cuenta con Internet',()=>location.assign('/woodstock-account-preview.html'),'profile','mint');status.textContent='Modo sin conexión · solo música local';}else{menuButton('Cambiar de usuario',signOut,'switch');menuButton('Cerrar sesión',signOut,'logout','rose');}menu.append(status);profileMenu.append(summary,menu);document.querySelector('.topbar').prepend(profileMenu);
         document.addEventListener('click',e=>{if(!profileMenu.contains(e.target))profileMenu.open=false;});
         profileMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){profileMenu.open=false;summary.focus();}});
-        const accountGroup=document.createElement('details');accountGroup.className='settings-group';const accountHeading=document.createElement('summary');accountHeading.textContent='♡ Mi cuenta';const accountBody=document.createElement('div');accountBody.className='settings-group-body';const accountLink=document.createElement('button');accountLink.type='button';accountLink.textContent='Administrar perfil y seguridad';accountLink.onclick=()=>navigateAccount('/woodstock-account-preview.html');accountBody.append(accountLink);accountGroup.append(accountHeading,accountBody);document.querySelector('#settings-title').after(accountGroup);
+        const accountGroup=document.createElement('details');accountGroup.className='settings-group';const accountHeading=document.createElement('summary');accountHeading.textContent='♡ Mi cuenta';const accountBody=document.createElement('div');accountBody.className='settings-group-body';const accountLink=document.createElement('button');accountLink.type='button';accountLink.textContent='Administrar perfil y seguridad';accountLink.onclick=()=>navigateAccount('/woodstock-account-preview.html');accountBody.append(accountLink);accountGroup.append(accountHeading,accountBody);document.querySelector('#settings-title').after(accountGroup);if(offlineLocal){accountGroup.hidden=true;const notice=document.createElement('p');notice.className='settings-note';notice.textContent='Sin conexión · Los cambios de cuenta y Gemini no están disponibles.';document.querySelector('#settings-title').after(notice);}
         const offlinePanel=document.createElement('details');offlinePanel.className='cloud-library';offlinePanel.id='private-offline-panel';
         const offlineHeading=document.createElement('summary');offlineHeading.textContent='↓ Música sin conexión';
         const offlineBody=document.createElement('div');offlineBody.className='cloud-content';
@@ -7787,10 +7798,10 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const controls=document.createElement('div');controls.className='cloud-actions';controls.append(openOffline);offlineBody.append(offlineHelp,controls,offlineStatus);offlinePanel.append(offlineHeading,offlineBody);document.querySelector('#cloud-library').after(offlinePanel);
         let offlineShellReady=false,downloading=false,offlineLibraryReady=false,offlineDownloadTimer=null,offlineRetryAt=0;const failedOfflineCopies=new Map();
         const refreshOffline=()=>{const ready=tracks.filter(t=>!t.remoteOnly&&t.file instanceof Blob).length;offlineStatus.textContent=ready+' de '+tracks.length+' canciones descargadas. '+(offlineShellReady?'Interfaz sin conexión preparada.':'Interfaz sin conexión aún no confirmada.');openOffline.disabled=!offlineShellReady;};
-        const ensureShell=async()=>{try{if(!('serviceWorker' in navigator))throw Error('Sin Service Worker');const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-private.html'});navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-account-preview.html'}).catch(()=>{});if(!reg.active)await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Instalación pendiente')),12000))]);const cache=await caches.open('woodstock-private-offline-shell-v2');offlineShellReady=Boolean(reg.active&&await cache.match('/woodstock-offline.html')&&await cache.match('/woodstock-offline-store.js'));}catch{offlineShellReady=false;}if(!downloading)refreshOffline();schedulePrivateOffline();};
+        const ensureShell=async()=>{try{if(!('serviceWorker' in navigator))throw Error('Sin Service Worker');const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-private.html'});navigator.serviceWorker.register('/woodstock-private-sw.js',{scope:'/woodstock-account-preview.html'}).catch(()=>{});if(!reg.active)await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Instalación pendiente')),12000))]);const cache=await caches.open('woodstock-private-offline-shell-v3');offlineShellReady=Boolean(reg.active&&await cache.match('/woodstock-offline.html')&&await cache.match('/woodstock-offline-store.js'));}catch{offlineShellReady=false;}if(!downloading)refreshOffline();schedulePrivateOffline();};
         function schedulePrivateOffline(delay=1200){
           clearTimeout(offlineDownloadTimer);
-          if(!offlineLibraryReady||!offlineShellReady||downloading||privateLeaving||navigator.onLine===false||!tracks.some(t=>t.remoteOnly&&/^[a-f0-9]{64}$/.test(t.cloudId||'')))return;
+          if(offlineLocal||!offlineLibraryReady||!offlineShellReady||downloading||privateLeaving||navigator.onLine===false||!tracks.some(t=>t.remoteOnly&&/^[a-f0-9]{64}$/.test(t.cloudId||'')))return;
           offlineDownloadTimer=setTimeout(runPrivateOffline,Math.max(delay,offlineRetryAt-Date.now(),0));
         }
         async function runPrivateOffline(){
@@ -7825,24 +7836,24 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             schedulePrivateOffline();
           }
         }
-        ensureShell();navigator.serviceWorker?.addEventListener('controllerchange',ensureShell);
-        accountRequest('status').then(data=>{if(data.enabled&&Array.isArray(data.profiles))WoodstockOffline.rememberProfiles(data.profiles);}).catch(()=>{});
+        if(offlineLocal){offlineShellReady=true;refreshOffline();}else{ensureShell();navigator.serviceWorker?.addEventListener('controllerchange',ensureShell);}
+        if(!offlineLocal)accountRequest('status').then(data=>{if(data.enabled&&Array.isArray(data.profiles))WoodstockOffline.rememberProfiles(data.profiles);}).catch(()=>{});
         window.addEventListener('online',()=>{offlineRetryAt=0;failedOfflineCopies.clear();refreshOffline();schedulePrivateOffline();});
         window.addEventListener('offline',()=>{clearTimeout(offlineDownloadTimer);refreshOffline();});
-        openOffline.onclick=()=>{location.assign('/woodstock-private.html?offline=1');};
+        openOffline.onclick=()=>{location.assign('/woodstock-private.html?slot='+privateSlot+'&offline=1');};
         window.addEventListener('load',()=>{if(!downloading)refreshOffline();});
         window.addEventListener('woodstock-library-ready',()=>{offlineLibraryReady=true;refreshOffline();schedulePrivateOffline();});
         if(navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
         const memoryGuide=document.createElement('details'),memoryTitle=document.createElement('summary'),memoryInstructions=document.createElement('p');
         memoryTitle.textContent='Mi memoria conversacional privada';
         memoryInstructions.textContent='Escribe o di: «Activa mi memoria conversacional», «Recuerda en mi memoria conversacional: ...», «Muestra mis recuerdos conversacionales», «Retoma mi recuerdo 1» u «Olvida mi recuerdo 1». Para enviar un solo recuerdo a Gemini, escribe «Consulta mi recuerdo 1 con Gemini: tu pregunta». No se guarda el chat completo ni se envían recuerdos automáticamente. Puedes pausar la memoria cuando quieras.';
-        memoryGuide.append(memoryTitle,memoryInstructions);document.querySelector('#chat-feed').before(memoryGuide);
+        memoryGuide.append(memoryTitle,memoryInstructions);document.querySelector('#chat-feed').before(memoryGuide);if(offlineLocal){memoryGuide.hidden=true;const banner=document.createElement('p');banner.className='cloud-status';banner.textContent='Sin conexión · música descargada y controles locales. Las memorias personales no se han cargado.';document.querySelector('.intro').append(banner);}
         for(const id of ['cloud-library','cloud-access-prompt','file-picker','folder-picker','connect-enabled','memory-sync-now','memory-clear-cloud','cloud-auto-upload','cloud-auto-offline','set-remember-key','cloud-connect','cloud-upload','cloud-download']){const el=document.getElementById(id);if(el){el.hidden=true;el.disabled=true;}}
         const leave=()=>{if(privateLeaving)return;privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
-        const check=async()=>{if(navigator.onLine===false)return;try{const me=await accountRequest('me');if(me.profile?.slot!==privateSlot)leave();}catch(e){if([401,403,409].includes(e?.status))leave();}};
+        const check=async()=>{if(offlineLocal||navigator.onLine===false)return;try{const me=await accountRequest('me');if(me.profile?.slot!==privateSlot)leave();}catch(e){if([401,403,409].includes(e?.status))leave();}};
         setInterval(check,15000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
         window.addEventListener('pagehide',()=>{privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}});
-        window.addEventListener('pageshow',e=>{if(e.persisted)leave();});
+        window.addEventListener('pageshow',e=>{if(e.persisted&&!offlineLocal)leave();});
       }
       syncSettings();
       applyAuroraSetting();
