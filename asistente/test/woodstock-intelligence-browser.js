@@ -407,7 +407,7 @@ const server=http.createServer((req,res)=>{
  }
  // Simulate authenticated account UI independently of real credentials and SMTP.
  let activeAccount=0,pendingEmail=false,oldConfirmed=false,activeEmail='david@example.invalid',resetRequested=false;
- const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;
+ const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};
  await page.route('**/api/woodstock-account/**',async route=>{
    const req=route.request(),action=new URL(req.url()).pathname.split('/').at(-1),b=req.method()==='POST'?req.postDataJSON():{};
    const profile=()=>({slot:activeAccount,displayName:activeAccount===1?'David':'Solange',avatar:null});
@@ -415,6 +415,11 @@ const server=http.createServer((req,res)=>{
    if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David'},{slot:2,displayName:'Solange'}]});
    if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
    if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3'},{id:'b'.repeat(64),name:'Shared B.mp3'}]);}
+   if(action==='history'){
+     assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const h=histories[activeAccount];
+     if(req.method()==='POST'){assert.equal(b.revision,h.revision);const op=b.operation;if(op.type==='enable')h.enabled=op.value;if(op.type==='clear')h.events=[];if(op.type==='play'&&h.enabled)h.events.unshift({id:op.id,trackId:op.trackId,name:op.name,at:Date.now()});h.revision='rev-'+(++revision);}
+     return reply({history:h});
+   }
    if(action==='collection'){
      assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));
      const c=personal[activeAccount];
@@ -447,6 +452,12 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#private-library-status').textContent.includes('2 canciones'));
  await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('disponibles'));
  assert.equal(await page.locator('#private-library-items > div').count(),2);
+ await page.waitForFunction(()=>document.querySelector('#private-history-status').textContent.includes('disponible'));
+ await page.locator('#private-history-panel summary').click();
+ assert.equal(await page.locator('#private-history-enabled').isChecked(),true);
+ await page.locator('#private-history-enabled').uncheck();
+ await page.waitForFunction(()=>document.querySelector('#private-history-status').textContent.includes('guardada'));
+ assert.equal(histories[1].enabled,false);assert.equal(histories[2].enabled,true);
  await page.getByRole('button',{name:'Añadir a favoritas: Shared A.mp3'}).click();
  await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('Guardado'));
  await page.locator('#private-library-filter').selectOption('favorites');
@@ -483,6 +494,9 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.locator('#private-library-items button[aria-pressed=true]').count(),0);
  await page.locator('#private-library-filter').selectOption('favorites');
  assert.equal(await page.locator('#private-library-items > div').count(),0);
+ await page.waitForFunction(()=>document.querySelector('#private-history-status').textContent.includes('disponible'));
+ assert.equal(await page.locator('#private-history-enabled').isChecked(),true);
+ assert.equal(histories[1].enabled,false);
  assert.deepEqual(personal[1].favorites,['a'.repeat(64)]);
  assert.deepEqual(personal[1].playlists[0].ids,['b'.repeat(64)]);
  await page.locator('#back').click();
