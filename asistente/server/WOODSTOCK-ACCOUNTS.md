@@ -1,0 +1,16 @@
+# Activación de las dos cuentas de Woodstock (7.5.0, desarrollo)
+
+No publicar como sustituto de Woodstock 7.4.0 hasta completar el aislamiento del reproductor, el cierre de sesión y la migración explícita de recuerdos.
+
+1. En WoodstockMemory, Authentication > Users, invitar a los dos titulares con sus correos reales; verificar cada correo y vincular sus UUID a los slots 1 y 2 de public.woodstock_accounts. No habilitar registro público. No reutilizar contraseñas ni enviarlas por chat.
+2. Configurar un proveedor SMTP propio y comprobar la entrega de correo a ambos titulares. En la plantilla **Reset Password**, incluir el código de un solo uso `{{ .Token }}` (seis dígitos). Configurar vencimiento corto y límites de envío. El formulario usa verify con tipo recovery, no acepta un token de acceso como código.
+3. Configurar en el servidor, mediante variables de entorno (nunca en HTML):
+   - WOODSTOCK_ACCOUNT_URL: URL de WoodstockMemory.
+   - WOODSTOCK_ACCOUNT_PUBLIC_KEY: clave publishable (o anon legado). Nunca service_role ni secret.
+   - WOODSTOCK_ACCOUNT_ORIGIN: origen HTTPS exacto de la página, sin barra final.
+   - WOODSTOCK_ACCOUNT_1_EMAIL y WOODSTOCK_ACCOUNT_2_EMAIL: correos individuales.
+4. La ruta /woodstock-account-preview.html solo habilita los controles reales cuando /api/woodstock-account/status informa enabled. Se usa cookie opaca HttpOnly, Secure, SameSite=Strict y sesión de servidor de máximo una hora, sin refresh token. Un reinicio del servidor obliga a entrar de nuevo. Las fotos reales se ven y editan tras iniciar sesión; las tarjetas sin autenticar usan avatares genéricos, para no exponer perfiles privados.
+5. Probar contraseña incorrecta, acceso independiente, recuperación y código caducado, cierre de sesión, dos pestañas y edición propia. Las pruebas del repositorio simulan el proveedor; no sustituyen las pruebas de entrega y autenticación reales.
+6. Pendiente: integrar sesión con biblioteca compartida y reemplazar todas las rutas y claves locales de memoria global por datos individuales; migrar recuerdos antiguos únicamente tras confirmar su titular; bloquear acceso antiguo a memorias cuando se active multiusuario; probar reproductor real completo. No conectar ambas cuentas al flujo anterior mientras esto esté pendiente.
+
+WhatsApp requiere otro proveedor de mensajería y verificación de números; no está habilitado.
