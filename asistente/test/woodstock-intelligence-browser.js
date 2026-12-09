@@ -708,16 +708,20 @@ const server=http.createServer((req,res)=>{
    assert.equal(await offlinePage.locator('#offline-profiles img').count(),2);
    assert.equal(await offlinePage.locator('input[type=password]').count(),0);
    await offlinePage.getByRole('button',{name:'David',exact:true}).click();
-   await offlinePage.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('1 canciones disponibles'));
-   assert.equal(await offlinePage.locator('#private-profile-menu').count(),0);
-   await offlinePage.getByRole('button',{name:'Offline verified.wav',exact:true}).click();
-   await offlinePage.waitForFunction(()=>document.querySelector('#audio').currentTime>0);
+   await offlinePage.waitForURL('**/woodstock-private.html?slot=1&offline=1');
+   await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
+   assert.match(await offlinePage.locator('#private-profile-menu > summary').textContent(),/David/);
+   assert.equal(await offlinePage.locator('#private-profile-menu').getByRole('button',{name:'Correo y contraseña'}).count(),0);
+   await offlinePage.getByRole('button',{name:'Reproducir Offline verified.wav',exact:true}).click();
+   await offlinePage.waitForFunction(()=>document.querySelector('#audio-player').currentTime>0);
+   await offlinePage.locator('#private-profile-menu > summary').click();
    await offlinePage.getByRole('button',{name:'Cambiar de perfil',exact:true}).click();
    await offlinePage.getByRole('button',{name:'Solange',exact:true}).click();
-   assert.equal(await offlinePage.locator('#offline-welcome').textContent(),'Hola, Solange.');
-   await offlinePage.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
-   await offlinePage.getByRole('button',{name:'David',exact:true}).click();
-   await offlinePage.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('1 canciones disponibles'));
+   await offlinePage.waitForURL('**/woodstock-private.html?slot=2&offline=1');
+   await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
+   assert.match(await offlinePage.locator('#private-profile-menu > summary').textContent(),/Solange/);
+   await offlinePage.reload({waitUntil:'domcontentloaded'});
+   await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
    assert.equal(offlineErrors.length,0,offlineErrors.join('\n'));
  }finally{await offlineContext.close();}
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
