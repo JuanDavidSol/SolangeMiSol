@@ -333,4 +333,27 @@ for(const total of [50,100,200]){
  c.reset();check(()=>assert.equal(c.pending,null));
 }
 console.log('Additional 7.4.0 session lifecycle checks: '+(count-before740));
+
+// 7.4.0 hardening: a confirmation authorizes only the original unique track, for two minutes.
+const beforeAudit740=count;
+const verified740=new Function(slice('function exactFavoriteCandidates(','async function routeGeminiRequest(')+';return verifiedPendingFavorite;')();
+const auditLibrary=[{id:'a',title:'Mockingbird',artist:'Eminem'},{id:'b',title:'Other',artist:'Other'}];
+const auditCommand={type:'favorite-track',title:'Mockingbird',artist:'Eminem',value:true};
+const auditPending={trackId:'a',command:auditCommand,expires:now+120000};
+for(const delta of [-1,0,1,119999,120000,120001,600000])for(const [library,unique] of [[auditLibrary,true],[auditLibrary.slice().reverse(),true],[auditLibrary.slice(1),false],[[{...auditLibrary[0],id:'c'},auditLibrary[1]],false],[[{...auditLibrary[0],title:'Changed'},auditLibrary[1]],false],[[...auditLibrary,{...auditLibrary[0],id:'c'}],false],[[...auditLibrary,{...auditLibrary[1],id:'a'}],false]]){
+ check(()=>assert.equal(verified740(auditPending,library,now+delta,norm),delta>=0&&delta<=120000&&unique?auditCommand:null));
+}
+for(const invalid of [null,{}, {...auditPending,expires:Infinity},{...auditPending,expires:now-1},{...auditPending,command:{...auditCommand,value:'true'}},{...auditPending,command:{...auditCommand,type:'play'}}])check(()=>assert.equal(verified740(invalid,auditLibrary,now,norm),null));
+{
+ const c=core740();
+ turn740(c,now,'gemini',()=>{c.pending=auditPending;},true,true);
+ check(()=>assert.equal(c.pending,null));
+ turn740(c,now+10,'search',()=>{c.choices={items:['s1','s2'],expires:now+120000};});
+ turn740(c,now+20,'query',()=>{
+  c.selection=snapshot739(result739,{},now+20);c.choices={items:[],expires:0};c.mark(anchor739(c.selection,now+20),now+20);
+ });
+ check(()=>assert.equal(c.anchor.kind,'list'));check(()=>assert.equal(c.choices.items.length,0));
+ check(()=>assert.equal(resolve(ordinal('Reproduce la opción 3',norm),c.anchor,state739,now+21).id,'s3'));
+}
+console.log('Additional 7.4.0 audit checks: '+(count-beforeAudit740));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
