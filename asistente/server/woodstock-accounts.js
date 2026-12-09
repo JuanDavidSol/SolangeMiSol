@@ -56,7 +56,7 @@ function validLegacyHistory(value){
 }
 function cleanPlayback(v){
   if(!v||typeof v!=='object'||Array.isArray(v))return null;
-  const out={};const bool=['woodstock-lyrics-ai-auto','sonora-shuffle','sonora-skipsilence','sonora-accent','sonora-replies','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation'];
+  const out={};const bool=['sonora-ai-enabled','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-skipsilence','sonora-accent','sonora-replies','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation'];
   const ranges={'sonora-volume':[0,1],'sonora-rate':[.5,2],'sonora-crossfade':[0,15],'sonora-voice-rate':[.5,2],'sonora-last-volume':[0,1]};
   for(const [k,x] of Object.entries(v)){
     if(k==='queue'){if(!Array.isArray(x)||x.length>500||x.some(id=>!trackIdOk(id)))return null;out[k]=x.slice();}
@@ -68,10 +68,26 @@ function cleanPlayback(v){
     }
     else if(bool.includes(k)&&['true','false'].includes(x))out[k]=x;
     else if(Object.hasOwn(ranges,k)&&typeof x==='string'&&x.trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=ranges[k][0]&&Number(x)<=ranges[k][1])out[k]=x;
+    else if(k==='sonora-ai-model'&&typeof x==='string'&&/^gemini-[A-Za-z0-9._-]{1,93}$/.test(x))out[k]=x;
     else if(k==='sonora-repeat'&&['off','all','one'].includes(x))out[k]=x;
     else if(k==='sonora-eq'&&typeof x==='string'){let a;try{a=JSON.parse(x)}catch{return null}if(!Array.isArray(a)||a.length!==5||a.some(n=>!Number.isFinite(n)||Math.abs(n)>15))return null;out[k]=JSON.stringify(a);}
     else return null;
   }return out;
+}
+function validGeminiKey(x){return typeof x==='string'&&/^[A-Za-z0-9_-]{20,256}$/.test(x);}
+function geminiCipherKey(secret){return crypto.createHash('sha256').update('woodstock-gemini-credential-v1\0'+secret).digest();}
+function sealGeminiKey(value,userId,secret){
+  if(!validGeminiKey(value))throw Error('Invalid credential');
+  const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',geminiCipherKey(secret),iv);
+  cipher.setAAD(Buffer.from('gemini:'+userId));
+  const ciphertext=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);
+  return {version:1,encrypted:Buffer.concat([iv,cipher.getAuthTag(),ciphertext]).toString('base64url')};
+}
+function openGeminiKey(payload,userId,secret){
+  if(payload?.version!==1||typeof payload.encrypted!=='string'||payload.encrypted.length>400||!/^[A-Za-z0-9_-]+$/.test(payload.encrypted))throw Error('Invalid credential');
+  const bytes=Buffer.from(payload.encrypted,'base64url');if(bytes.length<48)throw Error('Invalid credential');
+  const cipher=crypto.createDecipheriv('aes-256-gcm',geminiCipherKey(secret),bytes.subarray(0,12));cipher.setAAD(Buffer.from('gemini:'+userId));cipher.setAuthTag(bytes.subarray(12,28));
+  const value=Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString('utf8');if(!validGeminiKey(value))throw Error('Invalid credential');return value;
 }
 function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,library=null){
   const base=env.WOODSTOCK_ACCOUNT_URL||env.WOODSTOCK_MEMORY_URL||'',key=env.WOODSTOCK_ACCOUNT_PUBLIC_KEY||'';
@@ -280,6 +296,22 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         const rows=await request('/rest/v1/woodstock_accounts?user_id=eq.'+row.user_id,'PATCH',{display_name:name,avatar_jpeg:avatar},s.token,'return=representation');
         if(!Array.isArray(rows)||rows.length!==1)throw fail(403,'No se pudo actualizar el perfil.');
         return respond(res,200,{profile:profile(rows[0])});
+      }
+      if(action==='gemini-credential'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.gemini_credential';
+        if(req.method==='GET'){
+          const rows=await request(query+'&select=payload','GET',undefined,s.token);
+          if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Credencial no disponible.');
+          if(!rows.length)return respond(res,200,{remembered:false,key:''});
+          try{return respond(res,200,{remembered:true,key:openGeminiKey(rows[0].payload,row.user_id,directoryKey)});}catch{throw fail(409,'La clave guardada no pudo recuperarse. Vuelve a introducirla.');}
+        }
+        const b=await body(req,2048);
+        if(b.remember===false){await request(query,'DELETE',undefined,s.token);return respond(res,200,{remembered:false});}
+        if(b.remember!==true||!validGeminiKey(b.key))throw fail(400,'Introduce una clave de Gemini válida.');
+        const record={user_id:row.user_id,kind:'gemini_credential',payload:sealGeminiKey(b.key,row.user_id,directoryKey),updated_at:new Date(clock()).toISOString()};
+        const saved=await request('/rest/v1/woodstock_private_memory?on_conflict=user_id,kind','POST',record,s.token,'resolution=merge-duplicates,return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'No se confirmó el guardado de la clave.');
+        return respond(res,200,{remembered:true});
       }
       if(action==='playback'&&['GET','POST'].includes(req.method)){
         const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.playback';
