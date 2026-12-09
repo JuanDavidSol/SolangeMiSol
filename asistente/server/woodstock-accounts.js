@@ -61,6 +61,11 @@ function cleanPlayback(v){
   for(const [k,x] of Object.entries(v)){
     if(k==='queue'){if(!Array.isArray(x)||x.length>500||x.some(id=>!trackIdOk(id)))return null;out[k]=x.slice();}
     else if(k==='resume'){if(x===null){out[k]=null;continue;}if(!x||!trackIdOk(x.id)||!Number.isFinite(x.position)||x.position<0||x.position>3600)return null;out[k]={id:x.id,position:x.position};}
+    else if(/^lyric:[a-f0-9]{64}$/.test(k)){
+      if(!x||typeof x.signature!=='string'||!/^[a-f0-9]{1,8}:\d{1,6}$/.test(x.signature)||!Number.isFinite(x.delay)||Math.abs(x.delay)>30)return null;
+      const times=x.times;if(times!==null&&(!Array.isArray(times)||!times.length||times.length>180||!times.every((v,i)=>Number.isFinite(v)&&v>=0&&v<=3600&&(i===0||v>=times[i-1]))))return null;
+      out[k]={signature:x.signature,delay:Math.round(x.delay*10)/10,times:times===null?null:times.slice()};
+    }
     else if(bool.includes(k)&&['true','false'].includes(x))out[k]=x;
     else if(Object.hasOwn(ranges,k)&&typeof x==='string'&&x.trim()!==''&&Number.isFinite(Number(x))&&Number(x)>=ranges[k][0]&&Number(x)<=ranges[k][1])out[k]=x;
     else if(k==='sonora-repeat'&&['off','all','one'].includes(x))out[k]=x;
@@ -288,6 +293,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         if(!patch||!Object.keys(patch).length)throw fail(400,'Ajustes no válidos.');
         if(b.revision!==state.revision)throw fail(409,'Los ajustes cambiaron en otro dispositivo.');
         const prior=state.revision;state.revision=crypto.randomUUID();state.values={...state.values,...patch};
+        if(Buffer.byteLength(JSON.stringify(state))>245000)throw fail(413,'El almacenamiento de ajustes personales alcanzó su límite.');
         const record={payload:state,updated_at:new Date(clock()).toISOString()};
         const saved=prior===null?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'playback'},s.token,'return=representation'):await request(query+'&'+encodeURIComponent('payload->>revision')+'=eq.'+prior,'PATCH',record,s.token,'return=representation');
         if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'Los ajustes cambiaron en otro dispositivo.');
