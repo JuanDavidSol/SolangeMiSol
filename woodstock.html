@@ -5291,6 +5291,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       async function completeMusicFields(track){
         if(!tracks.includes(track)||!isIdentified(track))return;
+        if(privateMode&&!privateLibraryOnline())return;
+        if(privateMode&&!Number.isFinite(track.duration))await privateProbeDuration(track);
         const m=track.musicMetadata||{};
         identifyStatus.textContent='Completando ficha de '+labelOf(track)+'…';
         const q=new URLSearchParams({title:m.title||track.title||'',artist:m.artist||track.artist||'',album:m.album||track.album||'',duration:Number.isFinite(track.duration)?String(track.duration):'',recordingId:m.recordingId||''});
