@@ -3,7 +3,44 @@
 // Feature stays disabled until two account emails, an HTTPS origin and a public Auth key are configured.
 const crypto=require('node:crypto');
 const security=require('./security');
-const kinds=new Set(['music','conversation','preferences','favorites','personal_playlists']);
+const kinds=new Set(['music','conversation','preferences']);
+const trackIdOk=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const listIdOk=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v);
+function cleanCollection(value){
+  if(!value||typeof value!=='object'||!listIdOk(value.revision)||!Array.isArray(value.favorites)||!Array.isArray(value.playlists)||value.favorites.length>1000||value.playlists.length>30)return null;
+  if(value.favorites.some(id=>!trackIdOk(id))||new Set(value.favorites).size!==value.favorites.length)return null;
+  const seen=new Set();
+  for(const p of value.playlists){
+    if(!p||!listIdOk(p.id)||seen.has(p.id)||typeof p.name!=='string'||p.name!==p.name.trim()||!p.name||p.name.length>60||/[\u0000-\u001f\u007f]/.test(p.name)||!Array.isArray(p.ids)||p.ids.length>300||p.ids.some(id=>!trackIdOk(id))||new Set(p.ids).size!==p.ids.length)return null;
+    seen.add(p.id);
+  }
+  return {revision:value.revision,favorites:[...value.favorites],playlists:value.playlists.map(p=>({id:p.id,name:p.name,ids:[...p.ids]}))};
+}
+function collectionChange(state,op,newId){
+  const bad=message=>{throw Object.assign(new Error(message),{status:400});};
+  if(!op||typeof op!=='object')bad('Operación no válida.');
+  const name=typeof op.name==='string'?op.name.trim():'';
+  const validName=()=>name&&name.length<=60&&!/[\u0000-\u001f\u007f]/.test(name);
+  if(op.type==='favorite'){
+    if(!trackIdOk(op.trackId)||typeof op.value!=='boolean')bad('Favorita no válida.');
+    state.favorites=state.favorites.filter(id=>id!==op.trackId);
+    if(op.value){if(state.favorites.length>=1000)bad('Límite de favoritas alcanzado.');state.favorites.push(op.trackId);}
+  }else if(op.type==='create'){
+    if(!validName()||state.playlists.length>=30)bad('Nombre o límite de listas no válido.');
+    state.playlists.push({id:newId(),name,ids:[]});
+  }else{
+    const p=state.playlists.find(p=>p.id===op.listId);
+    if(!p)bad('Lista no disponible.');
+    if(op.type==='rename'){if(!validName())bad('Nombre no válido.');p.name=name;}
+    else if(op.type==='delete')state.playlists=state.playlists.filter(x=>x!==p);
+    else if(op.type==='add'||op.type==='remove'){
+      if(!trackIdOk(op.trackId))bad('Canción no válida.');
+      if(op.type==='remove')p.ids=p.ids.filter(id=>id!==op.trackId);
+      else if(!p.ids.includes(op.trackId)){if(p.ids.length>=300)bad('Límite de canciones alcanzado.');p.ids.push(op.trackId);}
+    }else bad('Operación no válida.');
+  }
+  return state;
+}
 function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,library=null){
   const base=env.WOODSTOCK_ACCOUNT_URL||env.WOODSTOCK_MEMORY_URL||'',key=env.WOODSTOCK_ACCOUNT_PUBLIC_KEY||'';
   const directoryKey=env.WOODSTOCK_MEMORY_STORE_KEY||'';
@@ -22,7 +59,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
   function slotOf(v){return v===1||v===2?v:0;}
   async function request(endpoint,method='GET',body,token,prefer){
     const r=await fetcher(base+endpoint,{method,redirect:'error',signal:AbortSignal.timeout(12000),headers:{apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(prefer?{Prefer:prefer}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
-    if(!r.ok)throw fail(r.status===429?429:r.status>=500?502:401,r.status===429?'Demasiadas solicitudes. Intenta más tarde.':r.status>=500?'Servicio de cuentas no disponible.':'No se pudo verificar la solicitud.');
+    if(!r.ok)throw fail(r.status===409?409:r.status===429?429:r.status>=500?502:401,r.status===429?'Demasiadas solicitudes. Intenta más tarde.':r.status>=500?'Servicio de cuentas no disponible.':'No se pudo verificar la solicitud.');
     const text=await r.text();return text?JSON.parse(text):null;
   }
   async function directory(slot){
@@ -153,6 +190,26 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         if(!Array.isArray(rows)||rows.length!==1)throw fail(403,'No se pudo actualizar el perfil.');
         return respond(res,200,{profile:profile(rows[0])});
       }
+      if(action==='collection'&&['GET','POST'].includes(req.method)){
+        const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.personal_playlists';
+        const rows=await request(query+'&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Colección no disponible.');
+        const previous=rows.length?cleanCollection(rows[0].payload):null;
+        if(rows.length&&!previous)throw fail(409,'Colección existente no válida; se conserva intacta.');
+        const state=previous||{revision:null,favorites:[],playlists:[]};
+        if(req.method==='GET')return respond(res,200,{collection:state});
+        const b=await body(req,12000);
+        if(b.revision!==state.revision)throw fail(409,'La colección cambió en otro dispositivo. Actualiza y vuelve a intentar.');
+        collectionChange(state,b.operation,()=>crypto.randomUUID());
+        const prior=state.revision;
+        state.revision=crypto.randomUUID();
+        const record={payload:state,updated_at:new Date(clock()).toISOString()};
+        const saved=prior===null
+          ?await request('/rest/v1/woodstock_private_memory','POST',{...record,user_id:row.user_id,kind:'personal_playlists'},s.token,'return=representation')
+          :await request(query+'&payload->>revision=eq.'+prior,'PATCH',record,s.token,'return=representation');
+        if(!Array.isArray(saved)||saved.length!==1)throw fail(409,'La colección cambió. Actualiza antes de continuar.');
+        return respond(res,200,{collection:state});
+      }
       if(action==='memory'){
         const kind=url.searchParams.get('kind');if(!kinds.has(kind))throw fail(400,'Tipo de memoria no válido.');
         const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.'+kind;
@@ -171,4 +228,4 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
   return {enabled,handle};
 }
 const gateway=createAccountGateway(process.env,fetch,Date.now,require('./woodstock-r2'));
-module.exports={...gateway,createAccountGateway};
+module.exports={...gateway,createAccountGateway,cleanCollection,collectionChange};
