@@ -38,6 +38,7 @@ const server=http.createServer((req,res)=>{
     }
     assert(offered.some(d=>d.name==='player_studio_query'));
     let parts=[{functionCall:{name:'player_studio_query',args:{scope:'studio'}}}];
+    if(prompt==='¿Está en favoritas Intelligence-h?')parts=[{functionCall:{name:'player_favorite_track',args:{title:'Intelligence-h',enabled:true}}}];
     if(prompt.includes('cinco resultados ordenados por título'))parts=[{functionCall:{name:'player_query_tracks',args:{source:'all',sort:'title',operation:'list',limit:5,position:1}}}];
     if(prompt.includes('resultados del seis al diez'))parts=[{functionCall:{name:'player_query_tracks',args:{source:'all',sort:'title',operation:'list',limit:5,position:6}}}];
     if(prompt.includes('cantidad total de temas disponibles'))parts=[{functionCall:{name:'player_query_tracks',args:{source:'all',sort:'title',operation:'count'}}}];
@@ -298,6 +299,10 @@ const server=http.createServer((req,res)=>{
  // 7.3.9: the reported bug -- a tool result with 14 matches, 5 visible, then choose option 3.
  await page.locator('#file-picker').setInputFiles(Array.from({length:12},(_,i)=>({name:'Intelligence-'+String.fromCharCode(99+i)+'.wav',mimeType:'audio/wav',buffer:wav(6,660+i*20)})));
  await page.waitForFunction(()=>document.querySelector('#library-count').textContent.includes('14 TEMAS')&&document.querySelectorAll('.track-duration').length===14);
+ // An older set of local search choices must not mask the new tool list.
+ await page.evaluate(()=>localStorage.setItem('sonora-ai-enabled','false'));
+ await send('Busca canciones Intelligence','Encontré estas opciones');
+ await page.evaluate(()=>localStorage.setItem('sonora-ai-enabled','true'));
  await send('Muéstrame cinco resultados ordenados por título','Hay más resultados disponibles.');
  const displayed=await page.locator('#chat-feed').evaluate(e=>e.lastElementChild.textContent);
  assert(displayed.includes('Encontré 14 canciones.'));
@@ -325,6 +330,38 @@ const server=http.createServer((req,res)=>{
  await send('Dime la cantidad total de temas disponibles','Encontré 14 canciones que cumplen');
  await send('Reproduce la opción 8','No tengo una referencia reciente');
  assert((await page.locator('#now-title').textContent()).toLowerCase().includes('intelligence-h'));
+ // 7.4.0: verify the actual session diagnostics, reference transition and clearing.
+ await page.locator('#woodstock-diagnostics summary').click();
+ const diag=page.locator('#woodstock-diagnostics-output');
+ assert.match(await diag.textContent(),/ordinal/);
+ assert.match(await diag.textContent(),/rejected/);
+ assert.match(await diag.textContent(),/action-verified/);
+ assert(!/Intelligence-|synthetic-test-key|Reproduce la opción/.test(await diag.textContent()));
+ // Expired confirmation must not mutate even if Gemini had proposed a real track.
+ const auditRow=page.locator('.track').filter({hasText:'Intelligence-h'});
+ await send('¿Está en favoritas Intelligence-h?','¿Confirmas que quieres');
+ const beforeConfirm=await auditRow.locator('.favorite-button').getAttribute('aria-pressed');
+ await page.evaluate(()=>{window.__auditNow=Date.now;Date.now=()=>window.__auditNow()+121000;});
+ try{await send('Sí','La confirmación anterior caducó');}
+ finally{await page.evaluate(()=>{Date.now=window.__auditNow;delete window.__auditNow;});}
+ assert.equal(await auditRow.locator('.favorite-button').getAttribute('aria-pressed'),beforeConfirm);
+ await send('¿Está en favoritas Intelligence-h?','¿Confirmas que quieres');
+ await send('Sí','favorita');
+ assert.equal(await auditRow.locator('.favorite-button').getAttribute('aria-pressed'),'true');
+ const beforeDiagCalls=calls;
+ for(let i=0;i<10;i++){
+  await send('¿Qué canción está sonando?','La canción actual es');
+  await send('Guárdala','Marcada como favorita');
+  await send('Quítala de mis favoritas','Quitada de favoritas');
+ }
+ assert.equal(calls,beforeDiagCalls);
+ assert.equal((await diag.textContent()).split('\n\n').length,12);
+ await page.locator('#chat-clear').click();
+ assert.equal(await diag.textContent(),'Todavía no hay peticiones.');
+ await send('Reproduce la opción 3','No tengo una referencia reciente');
+ assert.match(await diag.textContent(),/#1 · text · ordinal/);
+ assert.match(await diag.textContent(),/rejected/);
+ assert.equal(calls,beforeDiagCalls);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
  }finally{await browser?.close();server.close();}

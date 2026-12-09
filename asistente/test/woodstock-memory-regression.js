@@ -146,7 +146,7 @@ assert.equal(favCtx.favoriteConfirmationFromHistory('sí', [{role:'user',parts:[
 assert.equal(favCtx.explicitFavoriteIntent('Quiero que pongas a la canción Lana del Rey a mis favoritos',favTracks,[],norm).type,'favorite-clarify-artist');
 const uniqueSong=[favTracks[0]];
 assert.equal(favCtx.explicitFavoriteIntent('Quiero que pongas la canción Say Yes To Heaven a mis favoritos',uniqueSong,[],norm).type,'favorite-track');
-assert.ok(script.includes('pendingFavoriteConfirmation=null; lastMusicSelection=null; chatFeed.replaceChildren()'));
+assert.ok(script.includes('woodstockContext.reset(); chatFeed.replaceChildren();renderWoodstockDiagnostics()'));
 console.log('Woodstock favorite confirmation checks passed');
 
 const rankStart=script.indexOf('function rankedMemoryTracks('),rankEnd=script.indexOf('function musicMemorySummary(',rankStart);
