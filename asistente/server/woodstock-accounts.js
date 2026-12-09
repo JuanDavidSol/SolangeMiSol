@@ -6,11 +6,11 @@ const security=require('./security');
 const kinds=new Set(['music','conversation','preferences','favorites','personal_playlists']);
 function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now){
   const base=env.WOODSTOCK_ACCOUNT_URL||env.WOODSTOCK_MEMORY_URL||'',key=env.WOODSTOCK_ACCOUNT_PUBLIC_KEY||'';
-  const emails=[env.WOODSTOCK_ACCOUNT_1_EMAIL||'',env.WOODSTOCK_ACCOUNT_2_EMAIL||''].map(v=>v.trim().toLowerCase());
+  const directoryKey=env.WOODSTOCK_MEMORY_STORE_KEY||'';
   const origin=env.WOODSTOCK_ACCOUNT_ORIGIN||'';
   let publicKey=key.startsWith('sb_publishable_');
   if(!publicKey&&key.split('.').length===3){try{publicKey=JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role==='anon';}catch{}}
-  const enabled=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(base)&&publicKey&&key.length>24&&/^https:\/\/[^/?#]+$/.test(origin)&&emails.every(e=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))&&emails[0]!==emails[1];
+  const enabled=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(base)&&publicKey&&key.length>24&&/^https:\/\/[^/?#]+$/.test(origin)&&directoryKey.length===64;
   const sessions=new Map(),cookie='woodstock_account',path='/api/woodstock-account';
   const fail=(status,message)=>Object.assign(new Error(message),{status});
   const respond=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
@@ -25,13 +25,20 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now){
     if(!r.ok)throw fail(r.status===429?429:r.status>=500?502:401,r.status===429?'Demasiadas solicitudes. Intenta más tarde.':r.status>=500?'Servicio de cuentas no disponible.':'No se pudo verificar la solicitud.');
     const text=await r.text();return text?JSON.parse(text):null;
   }
+  async function directory(slot){
+    const r=await fetcher(base+'/rest/v1/woodstock_account_directory?select=slot,user_id,email,display_name&slot=eq.'+slot,{headers:{apikey:key,'x-woodstock-store-key':directoryKey},redirect:'error',signal:AbortSignal.timeout(12000)});
+    if(!r.ok)throw fail(503,'Directorio no disponible.');
+    const rows=JSON.parse(await r.text());const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+    if(!row||row.slot!==slot||typeof row.email!=='string')throw fail(503,'Perfil no configurado.');
+    return row;
+  }
   async function identity(token,expectedSlot){
     const user=await request('/auth/v1/user','GET',undefined,token);
     if(!/^[0-9a-f-]{36}$/i.test(user?.id||'')||!user.email_confirmed_at)throw fail(401,'Cuenta no verificada.');
     const rows=await request('/rest/v1/woodstock_accounts?select=user_id,slot,display_name,avatar_jpeg&user_id=eq.'+user.id,'GET',undefined,token);
     const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
-    if(!row||row.user_id!==user.id||!slotOf(row.slot)||(expectedSlot&&row.slot!==expectedSlot)||String(user.email||'').toLowerCase()!==emails[row.slot-1])throw fail(403,'Esta cuenta no corresponde al perfil elegido.');
-    return row;
+    if(!row||row.user_id!==user.id||!slotOf(row.slot)||(expectedSlot&&row.slot!==expectedSlot))throw fail(403,'Esta cuenta no corresponde al perfil elegido.');
+    return {...row,email:String(user.email||'').toLowerCase()};
   }
   function start(req,res,auth,row){
     if(typeof auth.access_token!=='string'||!Number.isFinite(auth.expires_in)||auth.expires_in<=0)throw fail(401,'Sesión no válida.');
@@ -49,7 +56,10 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now){
   function profile(row){return {slot:row.slot,displayName:row.display_name,avatar:row.avatar_jpeg||null};}
   async function handle(req,res,url){
     const action=url.pathname.slice(path.length+1);
-    if(action==='status'&&req.method==='GET')return respond(res,200,{enabled});
+    if(action==='status'&&req.method==='GET'){
+      if(!enabled)return respond(res,200,{enabled:false});
+      try{const rows=await Promise.all([directory(1),directory(2)]);return respond(res,200,{enabled:true,profiles:rows.map(r=>({slot:r.slot,displayName:r.display_name}))});}catch{return respond(res,200,{enabled:false});}
+    }
     if(!enabled)return respond(res,503,{error:'Acceso de cuentas aún no configurado.'});
     // Browser mutations require exact trusted origin and JSON, not cross-site forms.
     if(req.method!=='GET'&&(req.headers.origin!==origin||!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')))return respond(res,403,{error:'Origen no permitido.'});
@@ -58,20 +68,20 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now){
         const b=await body(req,4096),slot=slotOf(b.slot);
         if(!slot||typeof b.password!=='string'||!b.password||b.password.length>128)throw fail(400,'Datos de acceso no válidos.');
         if(!security.limit('woodstock-login:'+security.ip(req),12,60000)||!security.limit('woodstock-login-slot:'+slot,30,60000))throw fail(429,'Demasiados intentos.');
-        const auth=await request('/auth/v1/token?grant_type=password','POST',{email:emails[slot-1],password:b.password});
-        const row=await identity(auth.access_token,slot);start(req,res,auth,row);return respond(res,200,{profile:profile(row)});
+        const auth=await request('/auth/v1/token?grant_type=password','POST',{email:(await directory(slot)).email,password:b.password});
+        const row=await identity(auth.access_token,slot);start(req,res,auth,row);return respond(res,200,{profile:profile(row),email:row.email});
       }
       if(action==='recover'&&req.method==='POST'){
         const b=await body(req,4096),slot=slotOf(b.slot);
         if(!slot)throw fail(400,'Perfil no válido.');
         if(!security.limit('woodstock-recover:'+security.ip(req),4,600000)||!security.limit('woodstock-recover-slot:'+slot,3,600000))throw fail(429,'Demasiadas solicitudes.');
-        await request('/auth/v1/recover','POST',{email:emails[slot-1]});return respond(res,200,{ok:true});
+        await request('/auth/v1/recover','POST',{email:(await directory(slot)).email});return respond(res,200,{ok:true});
       }
       if(action==='reset'&&req.method==='POST'){
         const b=await body(req,4096),slot=slotOf(b.slot);
         if(!slot||!passwordOk(b.password)||typeof b.code!=='string'||!/^\d{6}$/.test(b.code))throw fail(400,'Código de seis dígitos y contraseña de 12 a 128 caracteres requeridos.');
         if(!security.limit('woodstock-reset:'+security.ip(req),8,600000)||!security.limit('woodstock-reset-slot:'+slot,10,600000))throw fail(429,'Demasiados intentos.');
-        const auth=await request('/auth/v1/verify','POST',{email:emails[slot-1],token:b.code,type:'recovery'});
+        const auth=await request('/auth/v1/verify','POST',{email:(await directory(slot)).email,token:b.code,type:'recovery'});
         const row=await identity(auth.access_token,slot);
         await request('/auth/v1/user','PUT',{password:b.password},auth.access_token);
         for(const [id,s] of sessions)if(s.userId===row.user_id)sessions.delete(id);
@@ -86,8 +96,44 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now){
       }
       const s=session(req);if(!s)throw fail(401,'Inicia sesión.');
       const row=await identity(s.token,s.slot);if(row.user_id!==s.userId)throw fail(403,'Sesión no válida.');
-      if(action==='me'&&req.method==='GET')return respond(res,200,{profile:profile(row)});
+      if(action==='me'&&req.method==='GET')return respond(res,200,{profile:profile(row),email:row.email});
       if(req.headers['x-woodstock-slot']!==String(row.slot))throw fail(409,'El perfil activo cambió en otra pestaña.');
+      if(['password-change','email-change','email-verify'].includes(action)&&req.method==='POST'){
+        if(!security.limit('woodstock-security:'+security.ip(req),12,600000)||!security.limit('woodstock-security-user:'+row.user_id,10,600000))throw fail(429,'Demasiadas solicitudes.');
+        const b=await body(req,4096);
+        if(action==='email-verify'){
+          const pending=s.emailChange;
+          if(!pending||pending.until<clock()||!['old','new'].includes(b.which)||typeof b.code!=='string'||!/^\d{6}$/.test(b.code))throw fail(400,'Cambio pendiente o código no válido.');
+          const email=b.which==='old'?pending.old:pending.next;
+          if(pending.done.includes(b.which))throw fail(400,'Ese correo ya fue confirmado.');
+          await request('/auth/v1/verify','POST',{email,token:b.code,type:'email_change'});
+          pending.done.push(b.which);
+          const current=await directory(row.slot);
+          if(current.user_id===row.user_id&&current.email===pending.next){
+            for(const [id,item] of sessions)if(item.userId===row.user_id)sessions.delete(id);
+            try{await request('/auth/v1/logout?scope=global','POST',undefined,s.token);}catch{}
+            drop(req,res);return respond(res,200,{complete:true});
+          }
+          return respond(res,200,{complete:false,confirmed:pending.done});
+        }
+        if(typeof b.currentPassword!=='string'||!b.currentPassword||b.currentPassword.length>128)throw fail(400,'Introduce tu contraseña actual.');
+        const auth=await request('/auth/v1/token?grant_type=password','POST',{email:row.email,password:b.currentPassword});
+        const verified=await identity(auth.access_token,row.slot);
+        if(verified.user_id!==row.user_id)throw fail(403,'No se pudo verificar tu identidad.');
+        if(action==='password-change'){
+          if(!passwordOk(b.password)||b.password===b.currentPassword)throw fail(400,'Elige una contraseña nueva de 12 a 128 caracteres.');
+          await request('/auth/v1/user','PUT',{password:b.password,current_password:b.currentPassword},auth.access_token);
+          for(const [id,item] of sessions)if(item.userId===row.user_id)sessions.delete(id);
+          let revoked=true;try{await request('/auth/v1/logout?scope=global','POST',undefined,auth.access_token);}catch{revoked=false;}
+          drop(req,res);return respond(res,200,{ok:true,sessionsRevoked:revoked});
+        }
+        const next=typeof b.email==='string'?b.email.trim().toLowerCase():'';
+        if(next.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)||next===row.email||next===(await directory(row.slot===1?2:1)).email)throw fail(400,'Elige otro correo electrónico válido.');
+        await request('/auth/v1/user','PUT',{email:next},auth.access_token);
+        s.emailChange={old:row.email,next,done:[],until:clock()+600000};
+        // The directory follows only auth.users.email after provider confirmation.
+        return respond(res,200,{ok:true});
+      }
       if(action==='profile'&&req.method==='POST'){
         const b=await body(req),name=typeof b.displayName==='string'?b.displayName.trim():'',avatar=b.avatar;
         if(!name||name.length>32||/[\u0000-\u001f\u007f]/.test(name)||!(avatar===null||typeof avatar==='string'&&avatar.length<=180000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(avatar)))throw fail(400,'Nombre o foto no válidos.');
