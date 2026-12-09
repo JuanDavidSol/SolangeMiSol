@@ -407,6 +407,7 @@ const server=http.createServer((req,res)=>{
  }
  // Simulate authenticated account UI independently of real credentials and SMTP.
  let activeAccount=0,pendingEmail=false,oldConfirmed=false,activeEmail='david@example.invalid',resetRequested=false;
+ const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;
  await page.route('**/api/woodstock-account/**',async route=>{
    const req=route.request(),action=new URL(req.url()).pathname.split('/').at(-1),b=req.method()==='POST'?req.postDataJSON():{};
    const profile=()=>({slot:activeAccount,displayName:activeAccount===1?'David':'Solange',avatar:null});
@@ -414,6 +415,18 @@ const server=http.createServer((req,res)=>{
    if(action==='status')return reply({enabled:true,profiles:[{slot:1,displayName:'David'},{slot:2,displayName:'Solange'}]});
    if(action==='login'){if(b.password!=='ExamplePassword123')return reply({error:'Contraseña incorrecta.'},401);activeAccount=b.slot;return reply({profile:profile()});}
    if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3'},{id:'b'.repeat(64),name:'Shared B.mp3'}]);}
+   if(action==='collection'){
+     assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));
+     const c=personal[activeAccount];
+     if(req.method()==='POST'){
+       assert.equal(b.revision,c.revision);const op=b.operation;
+       if(op.type==='favorite'){c.favorites=c.favorites.filter(id=>id!==op.trackId);if(op.value)c.favorites.push(op.trackId);}
+       if(op.type==='create')c.playlists.push({id:'personal-'+activeAccount,name:op.name,ids:[]});
+       if(op.type==='add')c.playlists.find(p=>p.id===op.listId).ids.push(op.trackId);
+       c.revision='rev-'+(++revision);
+     }
+     return reply({collection:c});
+   }
    if(action==='me')return activeAccount?reply({profile:profile(),email:activeAccount===1?activeEmail:'solange@example.invalid'}):reply({error:'Inicia sesión.'},401);
    if(action==='email-change'){assert.equal(activeAccount,1);assert.equal(b.currentPassword,'ExamplePassword123');assert.equal(b.email,'new@example.invalid');pendingEmail=true;return reply({ok:true});}
    if(action==='email-verify'){assert(pendingEmail);if(b.code!=='123456')return reply({error:'Código incorrecto.'},401);if(b.which==='old'){oldConfirmed=true;return reply({complete:false});}assert(oldConfirmed);activeEmail='new@example.invalid';activeAccount=0;return reply({complete:true});}
@@ -432,9 +445,23 @@ const server=http.createServer((req,res)=>{
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
  await page.locator('#open-library').click();
  await page.waitForFunction(()=>document.querySelector('#private-library-status').textContent.includes('2 canciones'));
- assert.equal(await page.locator('#private-library-items button').count(),2);
+ await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('disponibles'));
+ assert.equal(await page.locator('#private-library-items > div').count(),2);
+ await page.getByRole('button',{name:'Añadir a favoritas: Shared A.mp3'}).click();
+ await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('Guardado'));
+ await page.locator('#private-library-filter').selectOption('favorites');
+ assert.equal(await page.locator('#private-library-items > div').count(),1);
+ await page.locator('#private-list-name').fill('Lista David');await page.locator('#private-list-create').click();
+ await page.waitForFunction(()=>Array.from(document.querySelector('#private-library-filter').options).some(o=>o.text==='Lista David'));
+ await page.locator('#private-library-filter').selectOption('all');
+ await page.getByRole('combobox',{name:'Añadir a lista: Shared B.mp3'}).selectOption('personal-1');
+ await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('Guardado'));
+ await page.locator('#private-library-filter').selectOption('personal-1');
+ assert.equal(await page.locator('#private-library-items > div').count(),1);
+ assert.match(await page.locator('#private-library-items').textContent(),/Shared B/);
+ await page.locator('#private-library-filter').selectOption('all');
  await page.locator('#private-library-search').fill('Shared B');
- assert.equal(await page.locator('#private-library-items button').count(),1);
+ assert.equal(await page.locator('#private-library-items > div').count(),1);
  await page.locator('#back').click();
  await page.locator('#open-security').click();
  await page.waitForFunction(()=>document.querySelector('#current-email').textContent.includes('david@example.invalid'));
@@ -449,8 +476,15 @@ const server=http.createServer((req,res)=>{
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
  await page.locator('#open-library').click();
  await page.waitForFunction(()=>document.querySelector('#private-library-status').textContent.includes('2 canciones'));
- assert.equal(await page.locator('#private-library-items button').count(),2);
+ await page.waitForFunction(()=>document.querySelector('#private-collection-status').textContent.includes('disponibles'));
+ assert.equal(await page.locator('#private-library-items > div').count(),2);
  assert.equal(await page.locator('#private-audio').getAttribute('src'),null);
+ assert.equal(await page.locator('#private-library-filter option').count(),2);
+ assert.equal(await page.locator('#private-library-items button[aria-pressed=true]').count(),0);
+ await page.locator('#private-library-filter').selectOption('favorites');
+ assert.equal(await page.locator('#private-library-items > div').count(),0);
+ assert.deepEqual(personal[1].favorites,['a'.repeat(64)]);
+ assert.deepEqual(personal[1].playlists[0].ids,['b'.repeat(64)]);
  await page.locator('#back').click();
  await page.locator('#open-security').click();
  await page.waitForFunction(()=>document.querySelector('#current-email').textContent.includes('solange@example.invalid'));
