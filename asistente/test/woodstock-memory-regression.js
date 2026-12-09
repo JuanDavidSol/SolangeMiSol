@@ -146,7 +146,7 @@ assert.equal(favCtx.favoriteConfirmationFromHistory('sí', [{role:'user',parts:[
 assert.equal(favCtx.explicitFavoriteIntent('Quiero que pongas a la canción Lana del Rey a mis favoritos',favTracks,[],norm).type,'favorite-clarify-artist');
 const uniqueSong=[favTracks[0]];
 assert.equal(favCtx.explicitFavoriteIntent('Quiero que pongas la canción Say Yes To Heaven a mis favoritos',uniqueSong,[],norm).type,'favorite-track');
-assert.ok(script.includes('pendingFavoriteConfirmation=null; lastMusicSelection=null; chatFeed.replaceChildren()'));
+assert.ok(script.includes('conversationCore.clear(); chatFeed.replaceChildren()'));
 console.log('Woodstock favorite confirmation checks passed');
 
 const rankStart=script.indexOf('function rankedMemoryTracks('),rankEnd=script.indexOf('function musicMemorySummary(',rankStart);
@@ -322,3 +322,60 @@ assert.equal(queryCtx.favoriteArtistReply('Pon la canción de Lana del Rey',arti
 const untagged=[{id:'x',file:{name:'Lana Del Rey - Blue Jeans.mp3'},favorite:true},{id:'y',artist:'Lana Del Rey',favorite:false}];
 assert.equal(queryCtx.queryMusicCollection(untagged,{tracks:{}},[],{source:'favorites',artist:'Lana del Rey',sort:'title'},norm,t=>t.id).total,1);
 console.log('Woodstock artist playback and clarification checks passed');
+
+
+// 7.4.0: conversation core transitions use the production source, not a mock state machine.
+const coreStart=script.indexOf('function createConversationCore('),coreEnd=script.indexOf('const conversationCore=createConversationCore()',coreStart);
+const freshStart=script.indexOf('function contextFresh('),freshEnd=script.indexOf('function conversationalHistoryQuestion(',freshStart);
+const centralCtx=vm.createContext({});
+vm.runInContext(script.slice(coreStart,coreEnd)+script.slice(contextStart,contextEnd)+script.slice(freshStart,freshEnd),centralCtx);
+const createCore=centralCtx.createConversationCore,coreNorm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+let coreChecks=0;
+function coreCheck(fn){fn();coreChecks++;}
+const t740=1800000000000,rows740=[{id:'one',position:1},{id:'two',position:2},{id:'three',position:3}];
+function publishList(core,now,rows=rows740){
+ core.begin('text',now);core.route('Gemini');
+ core.selection={items:rows,expires:now+600000};
+ core.mark(centralCtx.musicSelectionAnchor(core.selection,now),now);core.finish(false,now+1);core.end();
+}
+function publishSetting(core,now){core.begin('text',now);core.route('plan de ajustes');core.mark({kind:'setting',target:'volume',value:.6},now);core.finish(false,now+1);core.end();}
+for(const turns of [1,5,50,100,200])for(const interval of [10,100,3000,12000]){
+ const core=createCore();publishList(core,t740);
+ for(let j=1;j<=turns;j++)publishSetting(core,t740+j*interval);
+ const now=t740+turns*interval+2,previous=core.begin('voice',now);
+ const explicit=core.ordinalAnchor('reproduce la opción 3 de la lista anterior',coreNorm,previous,now);
+ const implicit=core.ordinalAnchor('reproduce la opción 3',coreNorm,previous,now);
+ coreCheck(()=>assert.equal(explicit?.kind,now-t740<=600000?'list':'setting'));
+ coreCheck(()=>assert.equal(implicit?.kind,'setting'));
+ if(explicit?.kind==='list')coreCheck(()=>assert.equal(explicit.items[2].id,'three'));
+ coreCheck(()=>assert.equal(core.log.length,Math.min(30,turns+1)));
+ coreCheck(()=>assert.equal(core.trace.source,'voz'));
+ core.end();
+}
+for(const cause of ['blocked','ambiguous','new conversation','error','clear','new list']){
+ const core=createCore();publishList(core,t740);
+ core.begin('text',t740+10);
+ if(cause==='blocked'){core.resolve('rechazada');core.finish(false,t740+11);}
+ if(cause==='ambiguous'){core.mark({kind:'track',trackId:'one'},t740+10);core.mark({kind:'track',trackId:'two'},t740+10);core.finish(false,t740+11);}
+ if(cause==='new conversation')core.finish(false,t740+11);
+ if(cause==='error')core.abort(t740+11,'tiempo de espera');
+ if(cause==='clear')core.clear();
+ if(cause==='new list'){core.mark({kind:'list',items:[{id:'new',position:3}]},t740+10);core.finish(false,t740+11);}
+ core.end();
+ coreCheck(()=>assert.equal(core.list?.items[0]?.id||null,cause==='new list'?'new':null));
+ coreCheck(()=>assert.equal(core.log.at(-1)?.outcome,cause==='clear'?undefined:cause==='error'?'error':cause==='blocked'?'rechazada':cause==='new list'?'referencia registrada':'respuesta'));
+}
+const core740=createCore();publishList(core740,t740);
+const saved740=core740.begin('text',t740+599999);
+core740.mark({...saved740,trackId:'three'},t740+600001);core740.finish(false,t740+600001);core740.end();
+coreCheck(()=>assert.equal(core740.anchor,null));
+coreCheck(()=>assert.equal(core740.list,null));
+core740.begin('voice',t740+600010);core740.route('selección numerada');core740.resolve('rechazada','ninguna');core740.finish(false,t740+600011);core740.end();
+coreCheck(()=>assert.equal(core740.log.at(-1).outcome,'rechazada'));
+coreCheck(()=>assert.equal(core740.log.at(-1).duration,1));
+coreCheck(()=>assert.equal(JSON.stringify(core740.log).includes('three'),false));
+core740.choices.items=['one'];core740.pendingFavorite={trackId:'one'};core740.clear();
+coreCheck(()=>assert.equal(core740.choices.items.length,0));
+coreCheck(()=>assert.equal(core740.pendingFavorite,null));
+coreCheck(()=>assert.equal(core740.log.length,0));
+console.log('Woodstock conversation core: '+coreChecks+' checks passed (up to 200 turns, expiry, privacy and diagnostic lifecycle)');
