@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
-const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan,conversationalTrackQuestion:question,conversationalPreviousTrack:previous,conversationalHistoryQuestion:historyQuestion,contextualOrdinalIntent:ordinal,contextualMentionedTracks:mentions,contextualHistoryRows:historyRows,conversationalPreviousRecorded:recorded,contextualPlayAcceptance:accept}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan,conversationalTrackQuestion,conversationalPreviousTrack,conversationalHistoryQuestion,contextualOrdinalIntent,contextualMentionedTracks,contextualHistoryRows,conversationalPreviousRecorded,contextualPlayAcceptance};')();
+const {normalizeControlIntent:norm,voiceNumbers:num,contextualIntent:intent,contextualResolve:resolve,contextFresh:fresh,universalLibrarySelection:select,contextualQueuePlan:queuePlan,conversationalTrackQuestion:question,conversationalPreviousTrack:previous,conversationalHistoryQuestion:historyQuestion,contextualOrdinalIntent:ordinal,contextualMentionedTracks:mentions,contextualHistoryRows:historyRows,conversationalPreviousRecorded:recorded,contextualPlayAcceptance:accept,contextualTrackPlan:trackPlan}=new Function(slice('function djIntent(','function smartMixPlan(')+slice('function intelligenceIntent(','const readOnlyPlayerActions=')+slice('function cleanVoiceCommand(','function semanticMusicIntent(')+';return {normalizeControlIntent,voiceNumbers,contextualIntent,contextualResolve,contextFresh,universalLibrarySelection,contextualQueuePlan,conversationalTrackQuestion,conversationalPreviousTrack,conversationalHistoryQuestion,contextualOrdinalIntent,contextualMentionedTracks,contextualHistoryRows,conversationalPreviousRecorded,contextualPlayAcceptance,contextualTrackPlan};')();
 let count=0;const check=fn=>{fn();count++;};
 const now=1800000000000,state={settings:{crossfade:6,volume:.5},trackIds:['a','b','c'],activeId:'a'};
 const g={kind:'goal',at:now,goal:{type:'universal-library',operation:'play',artist:'Lana Del Rey',window:'week',energy:'high',uniqueArtists:true,limit:10},ids:['a','b'],trackId:'a'};
@@ -209,4 +209,26 @@ for(const phrase of ['Ya','Ya pues','Listo','Perfecto','De una','Sí pero no','S
  check(()=>assert.equal(accept(phrase,offer,norm,now),null,phrase));
 }
 console.log('Additional 7.3.7 compositional checks: '+(count-before737));
+
+// 7.3.8: bounded multi-action plans, no partial execution for invalid requests.
+const before738=count;
+const variants738={play:['ponla','reprodúcela','pon ese mismo tema','vuelve a ponerla'],favorite:['guárdala','márcala como favorita','ponlo como favorito','guarda esa misma canción como favorita'],unfavorite:['quítala de mis favoritas','retira ese mismo tema de mis favoritos','sácala de mis favoritas'],queue:['añádela a la cola','ponla al final de la cola','incluye esa canción en mi cola de reproducción']};
+for(const [first,forms1] of Object.entries(variants738))for(const [second,forms2] of Object.entries(variants738))for(const left of forms1)for(const right of forms2)for(const sep of [' y ',' y luego ',' y después ']){
+ const phrase=left+sep+right,p=trackPlan(phrase,norm);
+ const valid=first!==second&&!([first,second].includes('play')&&[first,second].includes('queue'))&&!([first,second].includes('favorite')&&[first,second].includes('unfavorite'));
+ check(()=>assert.equal(p?.kind,valid?'track-plan':'invalid',phrase));
+ check(()=>assert.deepEqual(valid?resolve(p,offer,state,now):{type:resolve(p,offer,state,now).type},valid?{type:'context-track-plan',id:'b',operations:[first,second]}:{type:'context-invalid'},phrase));
+ check(()=>assert.equal(resolve(p,null,state,now).type,'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,offer,state,now+600001).type,'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,offer,{...state,trackIds:['a','c']},now).type,'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,offer,{...state,trackIds:['a','b','b']},now).type,'context-invalid',phrase));
+ check(()=>assert.equal(resolve(p,{...offer,reference:'active'},state,now).type,'context-invalid',phrase));
+}
+for(const forms of Object.values(variants738))for(const command of forms)for(const other of ['borra todo','no la pongas','no la guardes','baja el volumen','pon otra canción','quita los archivos','haz algo diferente','reproduce la opción 2'])for(const sep of [' y ',' y luego '])for(const phrase of [command+sep+other,other+sep+command]){
+ check(()=>assert.equal(trackPlan(phrase,norm)?.kind,'invalid',phrase));
+ check(()=>assert.equal(resolve(trackPlan(phrase,norm),offer,state,now).type,'context-invalid',phrase));
+}
+for(const phrase of ['Activa Smart Mix y baja el volumen','Pon una canción de Lana Del Rey','Sí por favor','Ponla','Qué canción escuché antes','Activa normalización y Gapless'])check(()=>assert.equal(trackPlan(phrase,norm),null,phrase));
+for(const operations of [[],['play'],['play','queue'],['favorite','unfavorite'],['favorite','favorite'],['favorite','delete'],['play','favorite','queue'],null,'play'])check(()=>assert.equal(resolve({kind:'track-plan',operations},offer,state,now).type,'context-invalid'));
+console.log('Additional 7.3.8 multi-action checks: '+(count-before738));
 console.log('Conversational context: '+count+' checks passed (typed corrections, references, refinements, expiry and stale-state rejection)');
