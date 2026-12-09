@@ -585,7 +585,13 @@ const server=http.createServer((req,res)=>{
  activeAccount=1;
  await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
- assert.match(await page.locator('body').textContent(),/Vista privada de prueba · David/);
+ assert.match(await page.locator('#private-profile-menu > summary').textContent(),/David/);
+ await page.locator('#private-profile-menu > summary').click();
+ const profileButton=page.getByRole('button',{name:'Volver a mi cuenta',exact:true});
+ assert.equal(await profileButton.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+ assert.equal(await profileButton.locator('svg').count(),1);
+ await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#private-profile-menu').evaluate(el=>el.open),false);
  assert.equal(await page.locator('#set-key').inputValue(),'');
  assert.match(await page.locator('#playlist-select').textContent(),/Lista David/);
  assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),1);
