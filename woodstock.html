@@ -2,11 +2,11 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#183c35">
   <link rel="manifest" href="/woodstock-manifest.json">
   <link rel="icon" href="/woodstock-icon.svg" type="image/svg+xml">
-  <title>WOODSTOCK 7.4.0 | Música y asistente de Snoopy</title>
+  <title>WOODSTOCK 7.5.0 | Música y asistente de Snoopy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -471,6 +471,96 @@
     @media(max-width:700px){.private-profile{order:-1}.private-profile-label strong{max-width:90px}}
 </style>
 <link rel="stylesheet" href="/solange-theme.css?v=2">
+
+<style id="woodstock-mobile-style">
+.mobile-dock{display:none}
+@media(max-width:700px){
+ :root{--mobile-dock-height:66px;--mobile-surface:#fff9fc;--mobile-line:#ead3e1;--mobile-ink:#554052;--mobile-accent:#b64569;--mobile-selected:#f4e0ec}
+ html[data-solange-theme="dark"]{--mobile-surface:#2e2535;--mobile-line:#574058;--mobile-ink:#f1dfed;--mobile-accent:#f1a9c8;--mobile-selected:#503750}
+ html{scroll-padding-top:16px;scroll-padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+ body{min-width:0}
+ .page{display:flex;flex-direction:column;width:100%;padding:12px max(12px,env(safe-area-inset-right)) calc(92px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));gap:12px;min-width:0}
+ .page>*{min-width:0;max-width:100%}
+ .topbar{padding:5px 0 12px;gap:8px;flex-wrap:wrap;align-items:center}
+ .topbar .brand{flex:1;min-width:0;font-size:12px;overflow-wrap:anywhere}
+ .topbar .brand small{font-size:10px}
+ .topbar .brand-mark{width:30px;flex:none}
+ .topbar .settings-button{min-height:44px;min-width:44px;margin-left:auto;padding:0 9px}
+ .topbar .top-links{display:flex;justify-content:space-between;gap:5px;width:100%;flex-wrap:wrap;margin:0}
+ .top-links a{min-height:36px;display:inline-flex;align-items:center;padding:6px 9px}
+ .private-profile>summary{padding:4px 8px 4px 4px;min-height:44px}
+ .private-profile-avatar{width:34px;height:34px}.private-profile-label strong{max-width:72px}
+ .private-profile-menu{max-width:calc(100vw - 24px);z-index:1200}
+ .intro{padding:4px 3px 0}.intro h1{font-size:clamp(26px,7vw,38px);line-height:1.12}
+ .intro .eyebrow{font-size:10px}.intro-snoopy{width:42px;height:42px;vertical-align:middle}
+ .player{display:flex;flex-direction:column;align-items:stretch;gap:16px;padding:18px 14px;border-radius:24px;min-height:0;overflow:hidden}
+ .dj-stage{order:-1;gap:12px;align-content:start;padding:16px 0 0}
+ .dj-stage .disc{width:clamp(145px,46vw,225px);position:relative;opacity:1;inset:auto}
+ .dj-stage .disc.has-cover::before{width:55%}
+ .dj-stage .disc-spectrum{display:block;inset:-22px;width:calc(100% + 44px);height:calc(100% + 44px)}
+ .dj-equalizer{max-width:min(80%,240px);aspect-ratio:3/1}
+ .player-info{width:100%;text-align:center;min-width:0}
+ .player-label{font-size:10px;margin:0 0 7px}.player-title{font-size:clamp(22px,6vw,30px);max-width:none;overflow-wrap:anywhere;line-height:1.16}
+ .player-subtitle{font-size:12px;white-space:normal;overflow-wrap:anywhere;margin:6px 0 14px}
+ .empty-player{justify-items:center}.transport{justify-content:center;gap:8px;margin:8px 0 14px;flex-wrap:wrap}
+ .transport button{width:44px;min-height:44px;flex:none;font-size:17px}
+ .transport .main-play{width:58px;min-height:58px;font-size:23px}
+ .transport-count{order:2;flex-basis:100%;font-size:12px;min-height:15px}
+ #previous{order:0}#shuffle{order:-1}#next{order:1}
+ #audio-player{width:100%;height:46px;max-width:100%}
+ .player-options{gap:10px;justify-content:space-between;text-align:left;font-size:12px}
+ .player-options label{flex-wrap:wrap;max-width:100%}
+ .player-options label:first-child{flex:1 1 100%}
+ .player-options input[type=range]{flex:1;min-width:60px;width:auto}
+ #volume-note{font-size:10px;line-height:1.4}
+ .eq{text-align:left;border-top:1px solid var(--mobile-line);padding:8px 0;margin:0;font-size:13px}
+ .eq summary{min-height:38px;padding:7px 0;cursor:pointer}
+ .eq-body{gap:12px;max-width:100%}.eq-bands{flex:1 1 100%;justify-content:space-evenly;gap:4px}
+ .lyrics-lines{max-height:38vh;padding:5px 0}.lyrics-lines p{font-size:18px;line-height:1.55;padding:7px 0}
+ .au-tools{justify-content:center}.au-tools button{min-height:44px}
+ .library,.sonora-chat,.cloud-library{margin:0;padding:14px;border-radius:20px;min-width:0}
+ #drop-zone{order:1}#sonora-chat{order:2}.page>section[aria-labelledby=ai-dj-title]{order:3}.page>section[aria-labelledby=music-memory-title]{order:4}
+ .page>.notice,.page>.footer{order:6}
+ .library-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+ .library-tools button,.library-tools label{min-height:44px;flex:1 1 auto}
+ #filter-library{flex:1 1 100%;order:-1;width:100%;height:48px;margin:0;font-size:16px}
+ .library-filters{gap:6px}.library-filters button,.library-filters select{min-height:44px;max-width:100%;font-size:12px}
+ .sort-label{margin:0;flex:1 1 auto}.sort-label select{min-width:0}
+ .track-list{max-height:none;overflow:visible}
+ .track{grid-template-columns:42px minmax(0,1fr) 40px 40px 40px;gap:3px;padding:7px 0;min-height:68px;align-items:center}
+ .track-play{width:40px;min-height:40px}
+ .track-duration{display:none}
+ .track .favorite-button,.track .menu-button,.track .remove-button{width:40px;min-height:44px;font-size:18px}
+ .track-name{font-size:14px}.track-meta{font-size:11px;white-space:normal;overflow-wrap:anywhere}
+ #track-menu{max-height:calc(100dvh - 120px);overflow:auto;z-index:1400}#track-menu button{min-height:44px;font-size:14px}
+ .section-heading{align-items:center}.section-heading h2{font-size:23px}
+ .chat-heading{flex-wrap:wrap;gap:8px}.chat-feed{max-height:48vh;min-height:160px}
+ .chat-compose{gap:8px}.chat-compose textarea{font-size:16px;min-height:72px;flex-basis:100%}
+ .chat-compose button,.chat-actions button,.voice-hints button{min-height:44px}
+ .chat-actions,.cloud-actions{flex-wrap:wrap;gap:8px}
+ .cloud-actions input:not([type=checkbox]):not([type=radio]){min-width:0;max-width:100%;width:100%;font-size:16px}
+ .cloud-actions button{min-height:44px;max-width:100%;white-space:normal}
+ .cloud-actions label{min-width:0;max-width:100%;overflow-wrap:anywhere}
+ .settings-body{padding:16px;gap:12px;min-width:0}.settings-body *{max-width:100%}
+ .settings-body button,.settings-body select,.settings-body input[type=text],.settings-body input[type=password]{min-height:44px;font-size:16px}
+ dialog#settings{width:calc(100% - 16px);max-height:calc(100dvh - 24px);border-radius:20px;overflow:auto}
+ #au-immersive{padding:calc(12px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom))}
+ .au-immersive-layout{min-height:auto;gap:16px}.au-immersive-main .au-art{width:min(64vw,240px)}
+ .au-immersive-actions button{min-height:52px;min-width:52px}.au-lyrics{max-height:45vh}
+ body .solange-theme-toggle{bottom:calc(76px + env(safe-area-inset-bottom));left:12px;right:auto;width:44px;height:44px}
+ body.au-mini-visible .solange-theme-toggle{bottom:calc(156px + env(safe-area-inset-bottom))}
+ .mobile-dock{position:fixed;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;inset:auto 0 0;z-index:1100;padding:5px 10px calc(5px + env(safe-area-inset-bottom));background:var(--mobile-surface);border-top:1px solid var(--mobile-line);box-shadow:0 -7px 22px #59384e12;color:var(--mobile-ink)}
+ .mobile-dock button{appearance:none;border:0;border-radius:13px;min-width:0;min-height:54px;background:transparent;color:inherit;display:grid;justify-items:center;align-content:center;gap:4px;font:600 11px/1.1 system-ui,sans-serif;cursor:pointer;padding:4px 2px}
+ .mobile-dock button[aria-current=true]{background:var(--mobile-selected);color:var(--mobile-accent)}
+ .mobile-dock svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+ .au-mini{bottom:calc(var(--mobile-dock-height) + 7px + env(safe-area-inset-bottom));left:10px;right:10px;transform:none;width:auto;gap:5px;padding:8px;grid-template-columns:34px minmax(0,1fr) auto}
+ .au-mini-actions button{min-height:38px;min-width:34px;padding:5px}
+ body.au-mini-visible .page{padding-bottom:calc(178px + env(safe-area-inset-bottom))}
+ .toast{bottom:calc(150px + env(safe-area-inset-bottom));z-index:1500}
+}
+@media(max-width:359px){.page{padding-left:8px;padding-right:8px}.topbar .brand-mark{display:none}.track{grid-template-columns:38px minmax(0,1fr) 35px 35px 35px}.track-play{width:36px}.track .favorite-button,.track .menu-button,.track .remove-button{width:35px}.transport{gap:5px}.transport button{width:42px}.au-mini-actions button{min-width:30px}}
+@media(prefers-reduced-motion:reduce){.mobile-dock *{transition:none}}
+</style>
 <script src="/solange-theme.js?v=1" data-page="music"></script>
 </head>
 <body>
@@ -708,6 +798,12 @@
     <p class="notice">La música que añades normalmente se guarda en este navegador. Solo se envía al almacenamiento compartido si pulsas «Subir música local» después de conectar la biblioteca. El reconocimiento de voz puede utilizar el servicio de tu navegador. Comparte únicamente audio propio o con permiso.</p>
     <footer class="footer">WOODSTOCK / MI BIBLIOTECA</footer>
   </main>
+<nav class="mobile-dock" aria-label="Navegación móvil de Woodstock">
+<button type="button" data-mobile-target="player" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3m9 6h-3"/></svg>Sonando</button>
+<button type="button" data-mobile-target="library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M9 5v14M14 5v14M19 6l3 12"/></svg>Biblioteca</button>
+<button type="button" data-mobile-target="assistant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12h-9l-5 4v-4H4zM8 10h8m-8 3h5"/></svg>Woodstock</button>
+<button type="button" data-mobile-target="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="8"/></svg>Ajustes</button>
+</nav>
   <aside class="aurora-ui au-mini" id="au-mini" aria-label="Minirreproductor" hidden>
     <div class="au-art" id="au-mini-art">♫</div>
     <div class="au-mini-info"><strong id="au-mini-title"></strong><small id="au-mini-sub"></small></div>
@@ -896,6 +992,12 @@
           }
           cover.remove();
         }catch{cover.textContent='No se pudo abrir la sesión privada. Volviendo a perfiles…';if(!offlineLocal&&navigator.onLine===false&&navigator.serviceWorker?.controller)location.replace('/woodstock-private.html?slot='+privateSlot+'&offline=1');else location.replace('/woodstock-account-preview.html?view=profile');return;}
+      }
+      const dock=document.querySelector('.mobile-dock');
+      const mobileTargets={player:document.querySelector('.player'),library:document.querySelector('#drop-zone'),assistant:document.querySelector('#sonora-chat')};
+      if(dock){
+        const selectDock=key=>dock.querySelectorAll('button').forEach(b=>{if(b.dataset.mobileTarget===key)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');});
+        dock.addEventListener('click',e=>{const b=e.target.closest('[data-mobile-target]');if(!b)return;const key=b.dataset.mobileTarget;if(key==='settings'){document.querySelector('#open-settings').click();return;}selectDock(key);mobileTargets[key]?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});});
       }
       const picker = document.querySelector('#file-picker');
       const folderPicker = document.querySelector('#folder-picker');
