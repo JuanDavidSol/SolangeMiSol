@@ -6,10 +6,18 @@ const fingerprint='AQABz0qUkZK4oOfhL-CPc4e5C_wW2H2QH9uDL4cvoT8UNQ-eHtsE8cceeFJx-
 const expected='9ff43b6a-4f16-427c-93c2-92307ca505e0';
 async function run(server){
   const token=process.env.SONORA_LIBRARY_TOKEN||'';
-  if(!process.env.WOODSTOCK_ACOUSTID_APP_KEY||!process.env.WOODSTOCK_ACOUSTID_USER_KEY||token.length<16)return;
   const address=server.address();
   const base='http://'+(address.address==='::'?'[::1]':address.address==='0.0.0.0'?'127.0.0.1':address.address.includes(':')?'['+address.address+']':address.address)+':'+address.port;
   const say=(name,value)=>console.info('[Woodstock prueba real] '+name+': '+value);
+  // Check only public account readiness and redirect, without logging names, photos or credentials.
+  try{
+    const entry=await fetch(base+'/woodstock.html',{redirect:'manual',signal:AbortSignal.timeout(10000)});
+    say('Entrada de perfiles',entry.status===302&&entry.headers.get('location')==='/woodstock-account-preview.html'?'OK':'ERROR HTTP '+entry.status);await entry.body?.cancel();
+    const account=await fetch(base+'/api/woodstock-account/status',{signal:AbortSignal.timeout(20000)});
+    const directory=await account.json();
+    say('Cuentas privadas',account.ok&&directory.enabled===true&&directory.profiles?.length===2?'OK dos perfiles':'NO DISPONIBLE');
+  }catch{say('Cuentas privadas','NO CONFIRMADO');}
+  if(!process.env.WOODSTOCK_ACOUSTID_APP_KEY||!process.env.WOODSTOCK_ACOUSTID_USER_KEY||token.length<16)return;
   const call=(route,options={})=>fetch(base+'/api/sonora/'+route,{...options,redirect:'error',signal:AbortSignal.timeout(90000)});
   try{
     const status=await call('status');const config=await status.json();
