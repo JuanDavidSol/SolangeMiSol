@@ -1814,8 +1814,9 @@
         if (!/^[a-zA-Z0-9._-]{4,100}$/.test(preferred)) throw new Error('El nombre del modelo no es válido.');
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
+        let model=preferred;
         try {
-          let model=preferred, alternatives=null, lastCapacityError=null;
+          let alternatives=null, lastCapacityError=null;
           if((geminiAvailability.get(preferred)||0)>Date.now()){
             try{alternatives=await availableGeminiFallbacks(key,preferred,controller.signal);}catch(error){if(error.name==='AbortError')throw error;}
             if(alternatives?.length)model=alternatives.shift();
@@ -1873,7 +1874,11 @@
           }
           throw lastCapacityError||new Error('No hay otro modelo Gemini disponible.');
         } catch (error) {
-          if (error.name === 'AbortError') throw new Error('Gemini no respondió en '+Math.round(timeoutMs/1000)+' segundos. Prueba la conexión en Ajustes o elige otro modelo disponible.');
+          if (error.name === 'AbortError') {
+            // A timed-out routing model is temporarily avoided on the next Gemini request.
+            if(playerTools==='route'&&!fastReply)geminiAvailability.set(model,Date.now()+30000);
+            throw new Error('Gemini no respondió en '+Math.round(timeoutMs/1000)+' segundos. Prueba la conexión en Ajustes o elige otro modelo disponible.');
+          }
           if (error instanceof TypeError) throw new Error('No se pudo conectar con Google. Comprueba internet, permisos y que uses http o https.');
           throw error;
         } finally { clearTimeout(timer); }
@@ -2983,10 +2988,10 @@
         const raw=String(message||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
         if(!raw)return null;
         const name='(?:woodstock|wood stock|pajarito)';
-        const greeting='(?:hola|holi|holis|holaa+|hey|buenas|buenos dias|buen dia|buenas tardes|buenas noches|que tal|que fue|habla)';
+        const greeting='(?:hola|holi|holis|holaa+|hey|buenas|buenos dias|buen dia|buenas tardes|buenas noches|que tal|que fue)';
         if(new RegExp('^'+greeting+'(?: '+name+')?(?: (?:como estas|como te va|que tal|todo bien))?$').test(raw)||new RegExp('^'+name+' '+greeting+'$').test(raw))return '¡Hola! Soy Woodstock, el pequeño amigo de Snoopy. ¿Cómo estás? ¿Charlamos o escuchamos algo?';
         const t=raw.replace(new RegExp('^(?:'+greeting+' )?'+name+' '),'').replace(new RegExp(' '+name+'$'),'').replace(new RegExp('^'+greeting+' (?=\\S)'),'').replace(/^(?:por favor|me puedes decir|puedes decirme|podrias decirme|dime) /,'').replace(/ por favor$/,'');
-        if(/^(?:como te llamas|como se llama[s]?|cual es tu nombre|que nombre tienes|quien eres|quien eres tu|como te puedo llamar|como puedo llamarte|como te dicen|tu nombre|eres woodstock)$/.test(t))return '¡Me llamo Woodstock! Soy el pajarito amigo de Snoopy y tu asistente musical. Puedes hablar conmigo o pedirme que controle tu reproductor.';
+        if(/^(?:eres woodstock|tu eres woodstock)$/.test(raw)||/^(?:como te llamas|como se llama usted|cual es tu nombre|que nombre tienes|quien eres|quien eres tu|como te puedo llamar|como puedo llamarte|como te dicen|tu nombre|eres woodstock)$/.test(t))return '¡Me llamo Woodstock! Soy el pajarito amigo de Snoopy y tu asistente musical. Puedes hablar conmigo o pedirme que controle tu reproductor.';
         if(/^(?:como estas|como te va|como andas|como va todo|todo bien|que tal estas|que tal te va)$/.test(t))return '¡Todo bien por aquí! Listo para acompañarte. ¿Y tú, cómo estás?';
         if(/^(?:estas ahi|sigues ahi|me escuchas|me lees|estas disponible|funcionas|estas activo)$/.test(t))return '¡Aquí estoy! Recibí tu mensaje y puedo ayudarte con el reproductor.';
         if(/^(?:gracias|muchas gracias|mil gracias|muchisimas gracias|te agradezco|gracias por ayudarme|gracias por tu ayuda)$/.test(t))return '¡De nada! Me alegra poder acompañarte.';
