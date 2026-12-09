@@ -806,7 +806,7 @@
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
       const privateSettings=new Map(),privateRecords=[];
-      let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
+      let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
       async function accountRequest(action,slot=privateSlot,body){
         const headers={'X-Woodstock-Slot':String(slot)};if(body!==undefined)headers['Content-Type']='application/json';
         const r=await fetch('/api/woodstock-account/'+action,{headers,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
@@ -823,7 +823,7 @@
           privateProfile=me.profile;
           const [inventory,collection,history,taste]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),accountRequest('history'),accountRequest('preferences')]);
           if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists)||!Array.isArray(history.history?.events)||!Array.isArray(taste.preferences?.terms))throw Error('Datos privados no válidos');
-          privateCollectionState=collection.collection;privateHistoryState=history.history;
+          privateCollectionState=collection.collection;privateHistoryState=history.history;privatePreferencesState=taste.preferences;
           const favorites=new Set(collection.collection.favorites),byId=new Map();
           for(const t of inventory){
             const record={id:'r2-'+t.id,cloudId:t.id,name:t.name,file:{name:t.name,size:t.size,type:t.mime||'audio/mpeg'},added:t.added||0,favorite:favorites.has(t.id),remoteOnly:true,tagged:2};
@@ -1330,9 +1330,16 @@
         if(/^(?:olvida|borra|elimina) (?:mis gustos musicales|mis preferencias musicales|mi memoria musical)$/.test(t))return {type:'memory-clear-help'};
         return null;
       }
+      async function savePrivateTaste(operation){
+        if(!privatePreferencesState)return false;
+        try{
+          const state=await privateWrite('preferences',operation);
+          musicMemory.preferences=state.terms.slice();saveMusicMemory();return true;
+        }catch{return false;}
+      }
       function memoryLabel(row){return (row.artist?row.artist+' – ':'')+row.title;}
       async function executeMusicMemory(cmd){
-        if(cmd.type==='memory-clear-help'){document.querySelector('#music-memory-panel').open=true;return 'Puedes borrar tu memoria musical desde Mi memoria musical, con el botón Borrar memoria de este dispositivo o Borrar memoria compartida. No se borrará tu música.';}
+        if(cmd.type==='memory-clear-help'){document.querySelector('#music-memory-panel').open=true;if(typeof privateMode!=='undefined'&&privateMode)return 'Puedes borrar tus gustos o tu historial desde tu pantalla de cuenta. No se borrará tu música.';return 'Puedes borrar tu memoria musical desde Mi memoria musical, con el botón Borrar memoria de este dispositivo o Borrar memoria compartida. No se borrará tu música.';}
         if(!musicMemoryEnabled)return 'Tu memoria musical está en pausa. Puedes activarla en Mi memoria musical.';
         const summary=musicMemorySummary();
         if(cmd.type==='memory-remember'){
@@ -1342,7 +1349,13 @@
             cmd={...cmd,value:(/^no /i.test(cmd.value)?'No me gusta ':'Me gusta ')+memoryLabel(memoryTrackMetadata(current))};
           }
           const normalized=normalizeVoiceText(cmd.value);
-          if(!musicMemory.preferences.some(p=>normalizeVoiceText(p)===normalized)){musicMemory.preferences.unshift(cmd.value);saveMusicMemory();}
+          if(!musicMemory.preferences.some(p=>normalizeVoiceText(p)===normalized)){
+            if(typeof privateMode!=='undefined'&&privateMode){
+              if(cmd.value.length>80)return 'Resume ese gusto en 80 caracteres o menos para guardarlo en tu cuenta.';
+              if(musicMemory.preferences.length>=24)return 'Ya tienes 24 gustos guardados. Quita alguno antes de añadir otro.';
+              if(!await savePrivateTaste({type:'add',term:cmd.value}))return 'No pude confirmar el guardado de tu gusto musical.';
+            }else{musicMemory.preferences.unshift(cmd.value);saveMusicMemory();}
+          }
           return 'Lo recordaré como gusto musical: '+cmd.value+'. Puedes revisarlo o borrarlo en Mi memoria musical.';
         }
         if(cmd.type==='memory-summary'){
@@ -1424,11 +1437,11 @@
         privatePending++;
         const task=privateWrites.then(async()=>{
           if(privateLeaving||privateWriteFailed)throw Error('Guardado detenido; vuelve a abrir tu cuenta.');
-          const state=action==='collection'?privateCollectionState:privateHistoryState;
+          const state=action==='collection'?privateCollectionState:action==='preferences'?privatePreferencesState:privateHistoryState;
           if(!state)throw Error('No se cargaron los datos privados.');
           const result=await accountRequest(action,privateSlot,{revision:state.revision,operation});
           if(!result[action]||typeof result[action].revision!=='string'&&result[action].revision!==null)throw Error('Respuesta de guardado no válida.');
-          if(action==='collection')privateCollectionState=result.collection;else privateHistoryState=result.history;
+          if(action==='collection')privateCollectionState=result.collection;else if(action==='preferences')privatePreferencesState=result.preferences;else privateHistoryState=result.history;
           return result[action];
         });
         privateWrites=task.catch(()=>{privateWriteFailed=true;showToast('Guardado privado no confirmado. Vuelve a abrir tu cuenta antes de realizar más cambios.');}).finally(()=>{privatePending--;});
@@ -5915,11 +5928,17 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const local=musicMemory.preferences,remote=typeof memoryOther!=='undefined'?memoryOther.preferences:[];
           if(cmd.type==='preference-list'){
             document.querySelector('#music-memory-panel').open=true;
+            if(typeof privateMode!=='undefined'&&privateMode)return (local.length?'Tus gustos de tu cuenta:\n'+local.map((p,i)=>(i+1)+'. '+p).join('\n'):'No hay gustos guardados en tu cuenta.')+'\nPuedes decir «olvida mi preferencia 2» o «cambia mi preferencia 2 a Me gusta el jazz».';
             return (local.length?'Tus gustos de este dispositivo:\n'+local.map((p,i)=>(i+1)+'. '+p).join('\n'):'No hay gustos guardados en este dispositivo.')+(remote.length?'\nGustos de otros dispositivos (no editables aquí): '+remote.join('; ')+'.':'')+'\nPuedes decir «olvida mi preferencia 2» o «cambia mi preferencia 2 a Me gusta el jazz».';
           }
           const result=planPreferenceEdit(local,remote,cmd,normalizeVoiceText);
           if(result.error)return result.error;
           if(result.value&&!/\b(?:musica|musical|canciones?|temas?|pistas?|artistas?|cantantes?|bandas?|album|genero|escuchar|jazz|rock|pop|salsa|cumbia|reggaeton|clasica|baladas?|metal|rap|hip hop|electronica|blues|indie|instrumental)\b/.test(normalizeVoiceText(result.value))&&!tracks.some(t=>[t.artist,t.title,t.genre].some(v=>normalizeVoiceText(v)&&normalizeVoiceText(result.value).endsWith(' '+normalizeVoiceText(v)))))return 'Indícame un gusto musical concreto. No cambié nada.';
+          if(typeof privateMode!=='undefined'&&privateMode){
+            if(result.value&&result.value.length>80)return 'Resume el gusto en 80 caracteres o menos. No cambié nada.';
+            if(!await savePrivateTaste(result.value?{type:'replace',term:result.old,next:result.value}:{type:'remove',term:result.old}))return 'No pude confirmar el cambio de tu gusto musical.';
+            return result.value?'Cambié el gusto de tu cuenta «'+result.old+'» por «'+result.value+'».':'Quité de tu cuenta el gusto «'+result.old+'». No borré canciones ni historial.';
+          }
           musicMemory.preferences=result.next;saveMusicMemory();
           return result.value?'Cambié el gusto local «'+result.old+'» por «'+result.value+'».':'Quité de este dispositivo el gusto «'+result.old+'». No borré canciones ni historial.';
         }
@@ -7655,7 +7674,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       autoIdentify.addEventListener('change',()=>{if(autoIdentify.checked)reviewPendingMusic();});
       if(!privateMode&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/woodstock-sw.js',{scope:'/woodstock.html'}).catch(()=>{});
       if(privateMode){
-        const banner=document.createElement('div');banner.style.cssText='padding:12px;margin:12px;border:1px solid #aaa;border-radius:12px;background:#eee5f5;color:#443653;font:14px system-ui';const text=document.createElement('p');text.textContent='Vista privada de prueba · '+privateProfile.displayName+'. Música compartida; tus favoritas, listas y ajustes se cargan de tu perfil. Las favoritas, listas y nuevas reproducciones se guardan en tu cuenta. Los cambios de gustos y otros ajustes todavía duran solo esta sesión; edítalos permanentemente desde tu cuenta.';const back=document.createElement('button');back.textContent='Volver a mi cuenta';back.onclick=async()=>{back.disabled=true;await privateWrites;location.replace('/woodstock-account-preview.html');};banner.append(text,back);document.body.prepend(banner);
+        const banner=document.createElement('div');banner.style.cssText='padding:12px;margin:12px;border:1px solid #aaa;border-radius:12px;background:#eee5f5;color:#443653;font:14px system-ui';const text=document.createElement('p');text.textContent='Vista privada de prueba · '+privateProfile.displayName+'. Música compartida; tus favoritas, listas y ajustes se cargan de tu perfil. Las favoritas, listas, gustos y nuevas reproducciones se guardan en tu cuenta. Otros ajustes todavía duran solo esta sesión.';const back=document.createElement('button');back.textContent='Volver a mi cuenta';back.onclick=async()=>{back.disabled=true;await privateWrites;location.replace('/woodstock-account-preview.html');};banner.append(text,back);document.body.prepend(banner);
         for(const id of ['cloud-library','cloud-access-prompt','file-picker','folder-picker','connect-enabled','memory-sync-now','memory-clear-cloud','cloud-auto-upload','cloud-auto-offline','set-remember-key','cloud-connect','cloud-upload','cloud-download']){const el=document.getElementById(id);if(el){el.hidden=true;el.disabled=true;}}
         const leave=()=>{if(privateLeaving)return;privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
         const check=async()=>{try{const me=await accountRequest('me');if(me.profile?.slot!==privateSlot)leave();}catch{leave();}};
