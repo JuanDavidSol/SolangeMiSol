@@ -958,7 +958,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         <p class="settings-note">Opcional y desactivada por defecto. Con Gemini puedes conversar sobre temas generales o controlar tu música. En el modo biblioteca se envían a Google tu solicitud y los metadatos de una selección de canciones (no los archivos de audio); en peticiones musicales también puede enviarse tu resumen musical si lo tienes habilitado; en el modo libre solo se envía la conversación. La clave se usa desde este navegador y se guardará en el dispositivo si decides recordarla. No uses claves en dispositivos compartidos; Google aplica cuotas y posibles cargos.</p>
         <label class="switch"><input type="checkbox" id="set-ai"> Usar IA</label>
         <label>Clave de Gemini (Google AI Studio)<input id="set-key" type="password" autocomplete="off" spellcheck="false" placeholder="Clave de Gemini…"></label>
-        <label class="switch"><input type="checkbox" id="set-remember-key"> Recordar clave en este navegador (menos seguro)</label>
+        <label class="switch"><input type="checkbox" id="set-remember-key"> <span id="remember-gemini-label">Recordar clave en este navegador (menos seguro)</span></label>
         <label>Modelo de Gemini<input id="set-model" type="text" list="gemini-models" spellcheck="false" autocomplete="off"></label>
         <datalist id="gemini-models"><option value="gemini-3.5-flash-lite"></option><option value="gemini-3.7-flash"></option><option value="gemini-3.1-flash-lite"></option></datalist>
         <button id="list-models" type="button">Buscar modelos disponibles</button>
@@ -988,7 +988,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       const privateSettings=new Map(),privateRecords=[];let privateCachedMetadata=new Map();
       const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
-      const privatePlaybackKeys=new Set(['woodstock-lyrics-ai-auto','sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-duck','woodstock-mic-isolation']);
+      const privatePlaybackKeys=new Set(['sonora-ai-enabled','sonora-ai-model','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-duck','woodstock-mic-isolation']);
       let privatePlaybackState=null,privatePlaybackReady=false,privatePlaybackDirty=new Map(),privatePlaybackTimer=null,privatePlaybackTask=null,privatePlaybackResume=null,privatePlaybackQueueKey='',privatePlaybackStatus=null,privatePlaybackButton=null,privatePlaybackError=false;
       function privatePlaybackAllowed(){return privateMode&&!offlineLocal&&!privateLeaving&&navigator.onLine!==false;}
       async function accountRequest(action,slot=privateSlot,body){
@@ -1026,6 +1026,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           if(me.profile?.slot!==privateSlot)throw Error('Perfil incorrecto');
           privateProfile=me.profile;welcomeProfile(privateProfile);
           try{const response=await accountRequest('playback');const state=response.playback;if(state&&state.values&&typeof state.values==='object'){privatePlaybackState=state;for(const [key,value] of Object.entries(state.values))if(privatePlaybackKeys.has(key)&&typeof value==='string')privateSettings.set(key,value);privatePlaybackResume=state.values.resume||null;}}catch{privatePlaybackError=true;}
+          try{const credential=await accountRequest('gemini-credential');if(credential.remembered===true&&typeof credential.key==='string'){privateApiKey=credential.key;privateSettings.set('sonora-ai-remember','true');}}catch{privateSettings.set('sonora-ai-remember','false');}
           const [inventory,collection,history,taste,conversation]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),accountRequest('history'),accountRequest('preferences'),accountRequest('conversation')]);
           if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists)||!Array.isArray(history.history?.events)||!Array.isArray(taste.preferences?.terms)||typeof conversation.conversation?.enabled!=='boolean'||!Array.isArray(conversation.conversation?.notes))throw Error('Datos privados no válidos');
           privateCollectionState=collection.collection;privateHistoryState=history.history;privatePreferencesState=taste.preferences;privateConversationState=conversation.conversation;
@@ -1049,7 +1050,8 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           memory.recent=memory.recent.sort((a,b)=>b.at-a.at).slice(0,60);
           privateSettings.set('woodstock-music-memory-v1',JSON.stringify(memory));
           privateSettings.set('woodstock-memory-enabled',String(history.history.enabled===true));
-          for(const key of ['woodstock-memory-share','woodstock-auto-upload','woodstock-auto-offline','woodstock-connect-enabled','woodstock-auto-lyrics','woodstock-identify-ai','sonora-ai-enabled','sonora-ai-remember'])privateSettings.set(key,'false');
+          for(const key of ['woodstock-memory-share','woodstock-auto-upload','woodstock-auto-offline','woodstock-connect-enabled','woodstock-auto-lyrics'])privateSettings.set(key,'false');
+          for(const key of ['woodstock-identify-ai','sonora-ai-enabled','sonora-ai-remember'])if(!privateSettings.has(key))privateSettings.set(key,'false');
           privateSettings.set('woodstock-auto-identify','true');
           try{privateSettings.set('woodstock-auto-lyrics',String(localStorage.getItem('woodstock-shared-lyrics-consent-v1')==='true'));}catch{}
           const check=await accountRequest('me');if(check.profile?.slot!==privateSlot)throw Error('Perfil cambió');
@@ -2080,6 +2082,19 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           }
         } catch {}
       }
+      let geminiCredentialWrites=Promise.resolve(),geminiCredentialVersion=0;
+      function persistPrivateGeminiKey(remember,key=aiKey()){
+        if(!privateMode||offlineLocal||privateLeaving)return Promise.resolve(false);
+        const status=document.querySelector('#ai-test-status'),version=++geminiCredentialVersion;
+        if(remember&&!/^[A-Za-z0-9_-]{20,256}$/.test(key)){status.textContent='Introduce una clave válida antes de recordarla.';return Promise.resolve(false);}
+        geminiCredentialWrites=geminiCredentialWrites.catch(()=>{}).then(async()=>{
+          try{const result=await accountRequest('gemini-credential',privateSlot,remember?{remember:true,key}:{remember:false});
+            if(result.remembered!==remember)throw Error('Guardado no confirmado.');
+            if(version===geminiCredentialVersion&&!privateLeaving){privateSettings.set('sonora-ai-remember',String(remember));document.querySelector('#set-remember-key').checked=remember;status.textContent=remember?'Clave cifrada guardada en tu cuenta.':'Clave recordada eliminada de tu cuenta.';}
+            return true;
+          }catch{if(version===geminiCredentialVersion&&!privateLeaving){document.querySelector('#set-remember-key').checked=rememberKey();status.textContent='No se confirmó el cambio de la clave guardada. Vuelve a intentarlo.';}return false;}
+        });return geminiCredentialWrites;
+      }
       const modelSelector = document.querySelector('#gemini-model-select');
       function chooseModelInSelector(model) {
         const chosen = String(model || '').trim();
@@ -2094,12 +2109,12 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       }
       function saveSelectedModel(model, message = true) {
         const chosen = String(model || '').trim();
-        if (!chosen) return;
+        if (!chosen||privateMode&&!/^gemini-[A-Za-z0-9._-]{1,93}$/.test(chosen)) return;
         saveSetting('sonora-ai-model', chosen);
         document.querySelector('#set-model').value = chosen;
         chooseModelInSelector(chosen);
         if (message) document.querySelector('#ai-test-status').textContent =
-          '✓ Modelo ' + chosen + ' guardado en este navegador. Puedes probar la conexión.';
+          'Modelo ' + chosen + (privateMode?' · se guarda en tu cuenta.':' guardado en este navegador.') + ' Puedes probar la conexión.';
       }
       function aiSettings() {
         const key = aiKey();
@@ -7222,15 +7237,20 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         speak('¡Piu piu! Hola, soy Woodstock. Qué bonito es compartir música contigo. ¿Escuchamos una canción?', true);
       });
       document.querySelector('#set-key').addEventListener('input', event => setAiKey(event.target.value));
-      document.querySelector('#set-remember-key').addEventListener('change', event => { saveSetting('sonora-ai-remember', String(event.target.checked)); setAiKey(aiKey()); });
+      document.querySelector('#set-key').addEventListener('change',()=>{if(privateMode&&document.querySelector('#set-remember-key').checked&&aiKey())persistPrivateGeminiKey(true);});
+      document.querySelector('#set-remember-key').addEventListener('change', event => {
+        if(privateMode){const remember=event.target.checked;if(remember&&!/^[A-Za-z0-9_-]{20,256}$/.test(aiKey())){event.target.checked=rememberKey();document.querySelector('#ai-test-status').textContent='Introduce una clave válida antes de recordarla.';return;}persistPrivateGeminiKey(remember);return;}
+        saveSetting('sonora-ai-remember', String(event.target.checked)); setAiKey(aiKey());
+      });
       document.querySelector('#set-model').addEventListener('input', event => {
         const model = event.target.value.trim();
         // Guardar mientras se escribe, pero no añadir opciones incompletas al menú.
-        saveSetting('sonora-ai-model', model);
+        if(!privateMode||/^gemini-[A-Za-z0-9._-]{1,93}$/.test(model))saveSetting('sonora-ai-model', model);
         modelSelector.value = Array.from(modelSelector.options).some(opt => opt.value === model) ? model : '';
       });
       document.querySelector('#set-model').addEventListener('change', event => {
         const model = event.target.value.trim();
+        if(privateMode&&!/^gemini-[A-Za-z0-9._-]{1,93}$/.test(model)){event.target.value=readSetting('sonora-ai-model')||AI_DEFAULT_MODEL;return;}
         if (model) chooseModelInSelector(model);
       });
       modelSelector.addEventListener('change', event => saveSelectedModel(event.target.value));
@@ -7242,8 +7262,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         }
         saveSetting('sonora-ai-enabled', String(box.checked)); aiInput.hidden = !aiSettings().enabled;
       });
-      document.querySelector('#clear-key').addEventListener('click', () => {
-        if(privateMode)privateApiKey='';else try { localStorage.removeItem('sonora-ai-key'); sessionStorage.removeItem('sonora-ai-session-key'); } catch {}
+      document.querySelector('#clear-key').addEventListener('click', async () => {
+        if(privateMode){privateApiKey='';saveSetting('sonora-ai-enabled','false');syncSettings();await persistPrivateGeminiKey(false);return;}else try { localStorage.removeItem('sonora-ai-key'); sessionStorage.removeItem('sonora-ai-session-key'); } catch {}
         saveSetting('sonora-ai-remember', 'false'); saveSetting('sonora-ai-enabled', 'false'); syncSettings();
         document.querySelector('#ai-test-status').textContent = 'Clave borrada de este navegador.';
       });
@@ -8153,7 +8173,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const menuButton=(text,action,kind,tone)=>{const button=document.createElement('button');button.type='button';button.dataset.tone=tone||'lilac';const icon=document.createElement('span');icon.className='profile-menu-icon';icon.setAttribute('aria-hidden','true');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');for(const d of iconPaths[kind]){const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);svg.append(path);}icon.append(svg);const caption=document.createElement('span');caption.textContent=text;button.append(icon,caption);button.onclick=async()=>{button.disabled=true;try{await action();}catch{status.textContent='No se pudo completar la acción. Intenta nuevamente.';}finally{button.disabled=false;}};menu.append(button);return button;};
         menuButton('Volver a mi cuenta',()=>navigateAccount('/woodstock-account-preview.html?view=profile'),'profile','mint');
         menuButton('Correo y contraseña',()=>navigateAccount('/woodstock-account-preview.html?view=security'),'security');
-        const signOut=async()=>{await finishPrivatePlayback();await privateWrites;await accountRequest('logout',privateSlot,{});privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
+        const signOut=async()=>{await finishPrivatePlayback();await privateWrites;await geminiCredentialWrites;await accountRequest('logout',privateSlot,{});privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
         const divider=document.createElement('div');divider.className='profile-menu-divider';menu.append(divider);if(offlineLocal){for(const b of menu.querySelectorAll('button'))b.remove();menuButton('Cambiar de perfil',()=>location.assign('/woodstock-account-preview.html?offline=1'),'switch');menuButton('Entrar a mi cuenta con Internet',()=>location.assign('/woodstock-account-preview.html'),'profile','mint');status.textContent='Modo sin conexión · solo música local';}else{menuButton('Cambiar de usuario',signOut,'switch');menuButton('Cerrar sesión',signOut,'logout','rose');}menu.append(status);profileMenu.append(summary,menu);document.querySelector('.topbar').prepend(profileMenu);
         document.addEventListener('click',e=>{if(!profileMenu.contains(e.target))profileMenu.open=false;});
         profileMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){profileMenu.open=false;summary.focus();}});
@@ -8256,7 +8276,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         for(const id of ['auto-identify','acoustid-link-panel','acoustid-status','enrich-library','identify-report-button','identify-progress','identify-report','identify-status']){const el=document.getElementById(id);if(el)musicBody.append(['auto-identify','enrich-library','identify-report-button'].includes(id)?el.closest('.cloud-actions'):el);}
         identifyStatus.textContent='Identificación por sonido (AcoustID) y por catálogo. Los datos sin coincidencia confirmada quedarán pendientes.';
         musicPanel.append(musicSummary,musicBody);document.querySelector('#drop-zone').before(musicPanel);if(offlineLocal)musicPanel.hidden=true;
-        for(const id of ['cloud-library','cloud-access-prompt','connect-enabled','memory-sync-now','memory-clear-cloud','cloud-auto-upload','cloud-auto-offline','set-remember-key','cloud-connect','cloud-upload','cloud-download']){const el=document.getElementById(id);if(el){el.hidden=true;el.disabled=true;}}
+        for(const id of ['cloud-library','cloud-access-prompt','connect-enabled','memory-sync-now','memory-clear-cloud','cloud-auto-upload','cloud-auto-offline','cloud-connect','cloud-upload','cloud-download']){const el=document.getElementById(id);if(el){el.hidden=true;el.disabled=true;}}
+        document.getElementById('remember-gemini-label').textContent='Recordar mi clave cifrada en mi cuenta';if(offlineLocal){document.getElementById('set-remember-key').disabled=true;document.getElementById('set-key').disabled=true;}
         const leave=()=>{if(privateLeaving)return;privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
         const check=async()=>{if(offlineLocal||navigator.onLine===false)return;try{const me=await accountRequest('me');if(me.profile?.slot!==privateSlot)leave();}catch(e){if([401,403,409].includes(e?.status))leave();}};
         setInterval(check,15000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
