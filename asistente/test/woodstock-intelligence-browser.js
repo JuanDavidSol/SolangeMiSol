@@ -442,6 +442,7 @@ const server=http.createServer((req,res)=>{
        if(op.type==='favorite'){c.favorites=c.favorites.filter(id=>id!==op.trackId);if(op.value)c.favorites.push(op.trackId);}
        if(op.type==='create')c.playlists.push({id:'personal-'+activeAccount,name:op.name,ids:[]});
        if(op.type==='add')c.playlists.find(p=>p.id===op.listId).ids.push(op.trackId);
+       if(op.type==='replace-playlists')c.playlists=structuredClone(op.playlists);
        c.revision='rev-'+(++revision);
      }
      return reply({collection:c});
@@ -592,6 +593,16 @@ const server=http.createServer((req,res)=>{
  for(let i=0;i<50&&!personal[2].favorites.includes('b'.repeat(64));i++)await new Promise(r=>setTimeout(r,100));
  assert.deepEqual(personal[2].favorites,['b'.repeat(64)]);
  assert.deepEqual(personal[1].favorites,['a'.repeat(64)]);
+ page.once('dialog',dialog=>dialog.accept('Lista privada Solange'));
+ await page.locator('#new-playlist').click();
+ await page.waitForFunction(()=>document.querySelector('#playlist-select').textContent.includes('Lista privada Solange'));
+ assert.equal(personal[2].playlists[0].name,'Lista privada Solange');
+ assert.equal(personal[1].playlists[0].name,'Lista David');
+ page.once('dialog',dialog=>dialog.accept('Lista renombrada Solange'));
+ await page.locator('#rename-playlist').click();
+ await page.waitForFunction(()=>document.querySelector('#playlist-select').textContent.includes('Lista renombrada Solange'));
+ assert.equal(personal[2].playlists[0].name,'Lista renombrada Solange');
+ await page.locator('#playlist-select').selectOption('');
  await page.getByRole('button',{name:'Reproducir Shared B.mp3',exact:true}).click();
  for(let i=0;i<50&&!histories[2].events.length;i++)await new Promise(r=>setTimeout(r,100));
  assert.equal(histories[2].events[0]?.trackId,'b'.repeat(64));
@@ -601,6 +612,8 @@ const server=http.createServer((req,res)=>{
  await page.goto(origin+'/woodstock-private.html?slot=2',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
  assert.equal(await page.locator('#track-list .favorite-button[aria-pressed=true]').count(),1);
+ assert.match(await page.locator('#playlist-select').textContent(),/Lista renombrada Solange/);
+ assert.doesNotMatch(await page.locator('#playlist-select').textContent(),/Lista David/);
  await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
  await page.waitForURL('**/woodstock-account-preview.html');
  assert.equal(errors.length,0,errors.join('\n'));
