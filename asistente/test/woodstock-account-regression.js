@@ -7,17 +7,19 @@ async function testAccounts(){
  const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
  const emails=['one@example.invalid','two@example.invalid'];
  const profiles=ids.map((user_id,i)=>({user_id,slot:i+1,display_name:'User '+(i+1),avatar_jpeg:null}));
- const env={WOODSTOCK_ACCOUNT_URL:url,WOODSTOCK_ACCOUNT_PUBLIC_KEY:'sb_publishable_test_key_only_for_tests',WOODSTOCK_ACCOUNT_ORIGIN:origin,WOODSTOCK_ACCOUNT_1_EMAIL:emails[0],WOODSTOCK_ACCOUNT_2_EMAIL:emails[1]};
- let now=Date.now(),calls=[],rows=[],passwords=['FirstPassword123','SecondPassword123'];
+ const env={WOODSTOCK_ACCOUNT_URL:url,WOODSTOCK_ACCOUNT_PUBLIC_KEY:'sb_publishable_test_key_only_for_tests',WOODSTOCK_ACCOUNT_ORIGIN:origin,WOODSTOCK_MEMORY_STORE_KEY:'f'.repeat(64)};
+ let now=Date.now(),calls=[],rows=[],pendingEmail=null,passwords=['FirstPassword123','SecondPassword123'];
  const response=(payload,status=200)=>({ok:status<400,status,text:async()=>payload===null?'':JSON.stringify(payload)});
  const fake=async(uri,o)=>{
   const p=new URL(uri),b=o.body?JSON.parse(o.body):null,token=o.headers.Authorization?.slice(7),i=['mock-token-1','mock-token-2'].indexOf(token);
   calls.push({path:p.pathname,method:o.method,token,body:b});
+  if(p.pathname==='/rest/v1/woodstock_account_directory'){assert.equal(o.headers['x-woodstock-store-key'],env.WOODSTOCK_MEMORY_STORE_KEY);const n=Number(p.searchParams.get('slot').slice(3))-1;return response([{slot:n+1,user_id:ids[n],email:emails[n],display_name:profiles[n].display_name}]);}
   if(p.pathname==='/auth/v1/token'){const n=emails.indexOf(b.email);return n>=0&&b.password===passwords[n]?response({access_token:'mock-token-'+(n+1),expires_in:3600}):response(null,400);}
   if(p.pathname==='/auth/v1/recover')return response({});
+  if(p.pathname==='/auth/v1/verify'&&b.type==='email_change'){if(!pendingEmail||b.token!=='123456'||![pendingEmail.old,pendingEmail.next].includes(b.email))return response(null,400);pendingEmail.done.add(b.email);if(pendingEmail.done.size===2){emails[pendingEmail.i]=pendingEmail.next;pendingEmail=null;}return response({});}
   if(p.pathname==='/auth/v1/verify'){const n=emails.indexOf(b.email);return n>=0&&b.type==='recovery'&&b.token==='123456'?response({access_token:'mock-token-'+(n+1),expires_in:3600}):response(null,400);}
   if(i<0)return response(null,401);
-  if(p.pathname==='/auth/v1/user'){if(o.method==='PUT'){passwords[i]=b.password;return response({id:ids[i]});}return response({id:ids[i],email:emails[i],email_confirmed_at:'2026-01-01'});}
+  if(p.pathname==='/auth/v1/user'){if(o.method==='PUT'){if(b.email)pendingEmail={i,old:emails[i],next:b.email,done:new Set()};else passwords[i]=b.password;return response({id:ids[i]});}return response({id:ids[i],email:emails[i],email_confirmed_at:'2026-01-01'});}
   if(p.pathname==='/auth/v1/logout')return response(null,204);
   if(p.pathname==='/rest/v1/woodstock_accounts'){
     assert.equal(p.searchParams.get('user_id'),'eq.'+ids[i]);
@@ -35,7 +37,7 @@ async function testAccounts(){
  const gateway=createAccountGateway(env,fake,()=>now);
  assert.equal(gateway.enabled,true);
  assert.equal(createAccountGateway({...env,WOODSTOCK_ACCOUNT_PUBLIC_KEY:'sb_secret_do_not_use'},fake).enabled,false);
- assert.equal(createAccountGateway({...env,WOODSTOCK_ACCOUNT_2_EMAIL:emails[0]},fake).enabled,false);
+ assert.equal(createAccountGateway({...env,WOODSTOCK_MEMORY_STORE_KEY:''},fake).enabled,false);
  let sequence=0;
  async function call(action,method='GET',data,session='',slot,requestOrigin=origin){
    const req=Readable.from(data===undefined?[]:[Buffer.from(JSON.stringify(data))]);
@@ -73,6 +75,21 @@ async function testAccounts(){
  assert.equal((await call('logout','POST',{},newA.cookie,2)).status,409);
  assert.equal((await call('logout','POST',{},newA.cookie,1)).status,200);
  assert.equal((await call('me','GET',undefined,newA.cookie)).status,401);
+ const edit=await call('login','POST',{slot:1,password:'NewPassword123'});
+ assert.equal(edit.status,200);
+ assert.equal((await call('email-change','POST',{currentPassword:'wrong',email:'changed@example.invalid'},edit.cookie,1)).status,401);
+ assert.equal((await call('email-change','POST',{currentPassword:'NewPassword123',email:emails[1]},edit.cookie,1)).status,400);
+ assert.equal((await call('email-change','POST',{currentPassword:'NewPassword123',email:'changed@example.invalid'},edit.cookie,1)).status,200);
+ assert.equal((await call('email-verify','POST',{which:'old',code:'123456'},edit.cookie,1)).output.complete,false);
+ assert.equal(emails[0],'one@example.invalid');
+ assert.equal((await call('email-verify','POST',{which:'new',code:'123456'},edit.cookie,1)).output.complete,true);
+ assert.equal((await call('me','GET',undefined,edit.cookie)).status,401);
+ const afterEmail=await call('login','POST',{slot:1,password:'NewPassword123'});
+ assert.equal(afterEmail.output.email,'changed@example.invalid');
+ assert.equal((await call('password-change','POST',{currentPassword:'NewPassword123',password:'AnotherPassword123'},afterEmail.cookie,1)).status,200);
+ assert.equal((await call('me','GET',undefined,afterEmail.cookie)).status,401);
+ assert.equal((await call('login','POST',{slot:1,password:'AnotherPassword123'})).status,200);
+ assert.equal((await call('me','GET',undefined,b.cookie)).status,200);
  now+=3600001;assert.equal((await call('me','GET',undefined,b.cookie)).status,401);
  console.log('Woodstock account gateway: mocked provider, two independent sessions, origin guard, cross-tab rejection, recovery, own data and expiry passed');
 }
