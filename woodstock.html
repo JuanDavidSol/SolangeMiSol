@@ -5436,12 +5436,14 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(tracks.includes(track))await writeRecord(recordFor(track));
         return {fingerprint,duration};
       }
+      function acousticAvailable(){return Boolean(cloudConfig?.acousticEnabled&&(privateMode?privateLibraryOnline():cloudToken));}
       async function identifyBySound(track){
         if(track.remoteOnly)return {status:'unavailable',reason:'local-copy-required'};
-        if(!cloudConfig?.acousticEnabled||!cloudToken)return {status:'not-configured'};
+        if(!acousticAvailable())return {status:'not-configured'};
         const data=await fingerprintTrack(track);
         if(!tracks.includes(track))return {status:'cancelled'};
         try{
+          if(privateMode)return await privateLibraryRequest('acoustic/lookup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),accountRoot:true});
           const response=await cloudRequest('/api/sonora/acoustic',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(100000)});
           return response.json();
         }catch{return {status:'unavailable',reason:'network'};}
@@ -5459,7 +5461,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           identifyStatus.textContent='Identificando '+labelOf(track)+'…';
           try{
             let result=null,acoustic={status:'not-configured'};
-            if(cloudConfig?.acousticEnabled&&cloudToken){
+            if(acousticAvailable()){
               identifyStatus.textContent='Analizando el sonido de '+labelOf(track)+'…';
               try{acoustic=await identifyBySound(track);}catch(error){acoustic={status:'unavailable',reason:error.identifyReason||'engine'};}
               if(acoustic.status==='busy'||acoustic.reason==='queue-full'||acoustic.httpStatus===429){
@@ -5519,7 +5521,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       document.querySelector('#identify-library').addEventListener('click',async event=>{
         if(identifyBatchRunning)return;
         const button=event.currentTarget;button.disabled=true;identifyBatchRunning=true;identifyBatchStop=false;identifyStop.hidden=false;identifyStop.disabled=false;
-        const pending=tracks.filter(t=>privateMode?(!isIdentified(t)||missingMusicFields(t).length||t.identifyDiagnostic?.sync==='pending'):cloudConfig?.acousticEnabled&&cloudToken?!t.musicMetadata?.acousticId||t.identifyDiagnostic?.sync==='pending'||missingMusicFields(t).length:!isIdentified(t));
+        const pending=tracks.filter(t=>privateMode?(!isIdentified(t)||(acousticAvailable()&&!t.remoteOnly&&!t.musicMetadata?.acousticId)||missingMusicFields(t).length||t.identifyDiagnostic?.sync==='pending'):cloudConfig?.acousticEnabled&&cloudToken?!t.musicMetadata?.acousticId||t.identifyDiagnostic?.sync==='pending'||missingMusicFields(t).length:!isIdentified(t));
         identifyProgress.max=Math.max(1,pending.length);identifyProgress.value=0;identifyProgress.hidden=false;
         let done=0;
         try{
@@ -5539,9 +5541,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       function privateLibraryMessage(message){privateLibraryStatus.textContent=message;}
       function privateLibraryOnline(){return privateMode&&!offlineLocal&&!privateLeaving&&navigator.onLine!==false;}
       function privateLibraryControls(){if(!privateMode)return;const disabled=!privateLibraryOnline()||!privateLibraryReady||privateLibraryBusy;for(const el of [picker,folderPicker]){el.disabled=disabled;const label=el.closest('label');if(label){label.style.opacity=disabled?'.55':'';label.title=disabled?'Necesitas conexión para cambiar la biblioteca':'Añadir música para ambos perfiles';}}}
-      async function privateLibraryRequest(target,{method='GET',body,headers={}}={}){
+      async function privateLibraryRequest(target,{method='GET',body,headers={},accountRoot=false}={}){
         if(!privateLibraryOnline())throw Error('Conéctate a Internet para cambiar la biblioteca.');
-        const response=await fetch('/api/woodstock-account/library/'+target,{method,body,headers:{'X-Woodstock-Slot':String(privateSlot),...headers},credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(method==='POST'?120000:45000)});
+        const response=await fetch('/api/woodstock-account/'+(accountRoot?'':'library/')+target,{method,body,headers:{'X-Woodstock-Slot':String(privateSlot),...headers},credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(method==='POST'?120000:45000)});
         const result=await response.json().catch(()=>null);if(!response.ok)throw Object.assign(Error(typeof result?.error==='string'?result.error:'Operación no confirmada (HTTP '+response.status+').'),{status:response.status});if(!result)throw Error('Respuesta no válida.');return result;
       }
       function validPrivateTrack(t){return t&&/^[a-f0-9]{64}$/.test(t.id)&&typeof t.name==='string'&&Number.isSafeInteger(t.size)&&t.size>0&&t.size<=20*1024*1024&&typeof t.mime==='string';}
@@ -7401,14 +7403,13 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       async function refreshAcousticLink(start=false){
         if(acousticLinkBusy)return;
-        if(!cloudToken){resetAcousticLink();showToast('Conecta primero la biblioteca privada.');return;}
+        if(privateMode?!privateLibraryOnline():!cloudToken){resetAcousticLink();if(start)showToast('Conecta primero la biblioteca privada.');return;}
         if(!cloudConfig?.acousticLinkEnabled){acousticLinkStatus.textContent='Vinculación no disponible en el servidor.';return;}
         clearTimeout(acousticLinkTimer);const generation=acousticLinkGeneration,token=cloudToken;
         acousticLinkBusy=true;acousticLinkButton.disabled=true;
         try{
-          const res=await cloudRequest('/api/sonora/acoustic/link',{method:start?'POST':'GET',signal:AbortSignal.timeout(25000)});
-          const data=await res.json();
-          if(generation!==acousticLinkGeneration||token!==cloudToken)return;
+          const data=privateMode?await privateLibraryRequest('acoustic/link',{accountRoot:true,method:start?'POST':'GET',...(start?{headers:{'Content-Type':'application/json'},body:'{}'}:{})}):await (await cloudRequest('/api/sonora/acoustic/link',{method:start?'POST':'GET',signal:AbortSignal.timeout(25000)})).json();
+          if(generation!==acousticLinkGeneration||token!==cloudToken||(privateMode&&!privateLibraryOnline()))return;
           acousticApproval.hidden=true;acousticApproval.removeAttribute('href');
           if(data.state==='approved'){
             acousticLinkStatus.textContent='✓ Cuenta vinculada. Ya puedes identificar canciones por sonido.';
@@ -7696,7 +7697,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         return response;
       }
       async function initServerLibrary() {
-        if(privateMode){cloudMessage('Biblioteca autenticada. Sin conexión al sistema de memoria anterior.');return;}
+        if(privateMode){cloudMessage('Biblioteca autenticada. Sin conexión al sistema de memoria anterior.');if(!offlineLocal&&navigator.onLine!==false){try{cloudConfig=await privateLibraryRequest('acoustic/status',{accountRoot:true});if(cloudConfig.acousticLinkEnabled)await refreshAcousticLink();}catch{acousticLinkStatus.textContent='No se pudo consultar AcoustID. La búsqueda por catálogo sigue disponible.';}}return;}
         if(navigator.onLine===false){cloudMessage('Sin Internet · tus canciones descargadas están disponibles.');return;}
         try {
           const response = await fetch('/api/sonora/status', { cache: 'no-store',signal:AbortSignal.timeout(3500) });
@@ -8093,8 +8094,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         memoryInstructions.textContent='Escribe o di: «Activa mi memoria conversacional», «Recuerda en mi memoria conversacional: ...», «Muestra mis recuerdos conversacionales», «Retoma mi recuerdo 1» u «Olvida mi recuerdo 1». Para enviar un solo recuerdo a Gemini, escribe «Consulta mi recuerdo 1 con Gemini: tu pregunta». No se guarda el chat completo ni se envían recuerdos automáticamente. Puedes pausar la memoria cuando quieras.';
         memoryGuide.append(memoryTitle,memoryInstructions);document.querySelector('#chat-feed').before(memoryGuide);if(offlineLocal){memoryGuide.hidden=true;const banner=document.createElement('p');banner.className='cloud-status';banner.textContent='Sin conexión · música descargada y controles locales. Las memorias personales no se han cargado.';document.querySelector('.intro').append(banner);}
         const musicPanel=document.createElement('details');musicPanel.className='cloud-library';musicPanel.id='private-music-info';const musicSummary=document.createElement('summary');musicSummary.textContent='♪ Identificación y ficha musical';const musicBody=document.createElement('div');musicBody.className='cloud-content';const info=document.createElement('p');info.className='cloud-help';info.textContent='Woodstock busca automáticamente información de las canciones nuevas y comparte los datos confirmados con ambos perfiles. Puedes revisar las canciones anteriores y activar las letras autorizadas.';musicBody.append(info);
-        for(const id of ['auto-identify','enrich-library','identify-report-button','identify-progress','identify-report','identify-status']){const el=document.getElementById(id);if(el)musicBody.append(['auto-identify','enrich-library','identify-report-button'].includes(id)?el.closest('.cloud-actions'):el);}
-        identifyStatus.textContent='Identificación por catálogo y metadatos. Los datos sin coincidencia confirmada quedarán pendientes.';
+        for(const id of ['auto-identify','acoustid-link-panel','acoustid-status','enrich-library','identify-report-button','identify-progress','identify-report','identify-status']){const el=document.getElementById(id);if(el)musicBody.append(['auto-identify','enrich-library','identify-report-button'].includes(id)?el.closest('.cloud-actions'):el);}
+        identifyStatus.textContent='Identificación por sonido (AcoustID) y por catálogo. Los datos sin coincidencia confirmada quedarán pendientes.';
         musicPanel.append(musicSummary,musicBody);document.querySelector('#drop-zone').before(musicPanel);if(offlineLocal)musicPanel.hidden=true;
         for(const id of ['cloud-library','cloud-access-prompt','connect-enabled','memory-sync-now','memory-clear-cloud','cloud-auto-upload','cloud-auto-offline','set-remember-key','cloud-connect','cloud-upload','cloud-download']){const el=document.getElementById(id);if(el){el.hidden=true;el.disabled=true;}}
         const leave=()=>{if(privateLeaving)return;privateLeaving=true;privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}location.replace('/woodstock-account-preview.html');};
