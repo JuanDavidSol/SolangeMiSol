@@ -478,7 +478,9 @@ const server=http.createServer((req,res)=>{
  assert.equal(failedMemoryWrites,0);
  failPrivateMemory=false;
  await page.goto(origin+'/woodstock-account-preview.html',{waitUntil:'domcontentloaded'});
- await page.waitForURL('**/woodstock-private.html?slot=1');
+ await page.waitForFunction(()=>document.querySelector('#mode-label').textContent.includes('ACCESO PRIVADO'));
+ await page.locator('[data-slot="0"]').click();
+ await page.waitForURL(url=>url.pathname==='/woodstock-private.html'&&url.searchParams.get('slot')==='1');
  await page.locator('#private-profile-menu > summary').click();
  await page.getByRole('button',{name:'Volver a mi cuenta',exact:true}).click();
  await page.waitForURL('**/woodstock-account-preview.html?view=profile');
