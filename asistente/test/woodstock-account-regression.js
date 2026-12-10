@@ -49,11 +49,11 @@ async function testAccounts(){
  assert.equal(createAccountGateway({...env,WOODSTOCK_ACCOUNT_PUBLIC_KEY:'sb_secret_do_not_use'},fake).enabled,false);
  assert.equal(createAccountGateway({...env,WOODSTOCK_MEMORY_STORE_KEY:''},fake).enabled,false);
  let sequence=0;
- async function call(action,method='GET',data,session='',slot,requestOrigin=origin){
+ async function call(action,method='GET',data,session='',slot,requestOrigin=origin,activeGateway=gateway){
    const req=Readable.from(data===undefined?[]:[Buffer.from(JSON.stringify(data))]);
    req.method=method;req.headers={origin:requestOrigin,'content-type':'application/json',cookie:session,...(slot===undefined?{}:{'x-woodstock-slot':String(slot)})};req.socket={remoteAddress:'test-'+(++sequence)};
    let status,headers={},output;const res={setHeader(k,v){headers[k]=v},writeHead(s,h){status=s;Object.assign(headers,h)},end(v){output=JSON.parse(v)}};
-   await gateway.handle(req,res,new URL('/api/woodstock-account/'+action,origin));
+   await activeGateway.handle(req,res,new URL('/api/woodstock-account/'+action,origin));
    const setCookies=headers['Set-Cookie']===undefined?[]:[].concat(headers['Set-Cookie']);
    const cookie=setCookies.find(value=>value.startsWith('woodstock_account='))?.split(';')[0];
    return {status,headers,output,cookie,setCookies};
@@ -89,6 +89,17 @@ async function testAccounts(){
  assert.equal(generated.status,200);assert.equal(generated.output.candidates[0].content.parts[0].text,'OK');
  assert.equal(JSON.stringify(generated.output).includes(mockGeminiKey),false);assert.equal(geminiCalls,2);
  assert.equal((await call('gemini-credential','POST',{remember:false},a.cookie,1)).status,200);
+ const sharedGateway=createAccountGateway({...env,WOODSTOCK_GEMINI_API_KEY:mockGeminiKey},fake,()=>now,library);
+ const sharedCall=(action,method,data,session,slot)=>call(action,method,data,session,slot,origin,sharedGateway);
+ for(const slot of [1,2]){
+   const login=await sharedCall('login','POST',{slot,password:passwords[slot-1]},'',slot);assert.equal(login.status,200);
+   assert.deepEqual((await sharedCall('gemini-credential','GET',undefined,login.cookie,slot)).output,{remembered:true,shared:true});
+   assert.equal((await sharedCall('gemini-credential','POST',{remember:false},login.cookie,slot)).status,403);
+   assert.equal((await sharedCall('gemini/generate','POST',geminiRequest,login.cookie,slot)).status,200);
+   assert.equal((await sharedCall('gemini/generate','POST',geminiRequest,login.cookie,3-slot)).status,409);
+ }
+ assert.equal((await sharedCall('gemini/models','GET',undefined,'',1)).status,401);
+ assert.equal(geminiCalls,4);
  assert.equal((await call('collection')).status,401);
  assert.equal((await call('collection','GET',undefined,a.cookie,2)).status,409);
  const getCollection=async(cookie,slot)=>(await call('collection','GET',undefined,cookie,slot)).output.collection;
