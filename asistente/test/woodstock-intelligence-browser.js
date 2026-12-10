@@ -492,6 +492,29 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.locator('#memory-enabled').isDisabled(),true);
  assert.match(await page.locator('#memory-stats').textContent(),/no disponible temporalmente/);
  assert.equal(failedMemoryWrites,0);
+ // Recover the previously unavailable data in the same document, not through a reload.
+ tastes[1].terms=['Recovery test preference'];
+ histories[1].events=[{id:'test-recovered-event',trackId:'a'.repeat(64),name:'Shared A.mp3',at:Date.now(),outcome:'finished'}];
+ notes[1].notes=[{id:'test-recovered-note',text:'Recovery test note',at:Date.now()}];
+ failPrivateMemory=false;
+ await page.evaluate(()=>{window.__memoryRecoveryMarker='same-document';window.dispatchEvent(new Event('online'));});
+ await page.waitForFunction(()=>!document.querySelector('#memory-enabled').disabled&&document.querySelector('#memory-preferences').textContent.includes('Recovery test preference'));
+ assert.match(await page.locator('#memory-stats').textContent(),/1 reproducciones iniciadas/);
+ await send('Muestra mis recuerdos conversacionales','Recovery test note');
+ assert.equal(await page.evaluate(()=>window.__memoryRecoveryMarker),'same-document');
+ // A failed write is not blindly retried; the saved state is read again before later edits.
+ failPrivateMemory=true;
+ await page.locator('#memory-enabled').evaluate(el=>{el.checked=false;el.dispatchEvent(new Event('change',{bubbles:true}));});
+ await page.waitForFunction(()=>document.querySelector('#memory-stats').textContent.includes('no disponible temporalmente'));
+ assert.equal(failedMemoryWrites,1);
+ failPrivateMemory=false;
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await page.waitForFunction(()=>!document.querySelector('#memory-enabled').disabled&&document.querySelector('#memory-enabled').checked);
+ assert.equal(failedMemoryWrites,1);
+ assert.equal(histories[1].enabled,true);
+ assert.equal(await page.evaluate(()=>window.__memoryRecoveryMarker),'same-document');
+ // Restore fixture contents for the remaining independent tests.
+ tastes[1].terms=[];histories[1].events=[];notes[1].notes=[];
  const connectPanel=page.locator('details.cloud-library').filter({has:page.getByText('↻ Woodstock Connect · Mi reproducción',{exact:true})});
  await connectPanel.locator('summary').click();
  playbackBySlot[1]={revision:'remote-sound',values:{'sonora-rate':'1.25','sonora-crossfade':'4','sonora-eq':'[1,2,3,4,5]','woodstock-studio-space':'true','sonora-volume':'0.25',queue:['b'.repeat(64)],resume:{id:'a'.repeat(64),position:12}}};
