@@ -397,12 +397,14 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         const rows=await request(query+'&select=payload','GET',undefined,s.token);
         if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Historial no disponible.');
         const old=rows[0]?.payload;
-        if(rows.length&&(!old||!listIdOk(old.revision)||typeof old.enabled!=='boolean'||!validLegacyHistory(old.legacy)||!Array.isArray(old.events)||old.events.length>200||old.events.some(e=>!e||!listIdOk(e.id)||!trackIdOk(e.trackId)||typeof e.name!=='string'||e.name.length>180||!Number.isSafeInteger(e.at))))throw fail(409,'Historial existente no válido; se conserva intacto.');
+        if(rows.length&&(!old||!listIdOk(old.revision)||typeof old.enabled!=='boolean'||!validLegacyHistory(old.legacy)||!Array.isArray(old.events)||old.events.length>200||old.events.some(e=>!e||!listIdOk(e.id)||!trackIdOk(e.trackId)||typeof e.name!=='string'||e.name.length>180||!Number.isSafeInteger(e.at)||(e.outcome!==undefined&&!['finished','skipped'].includes(e.outcome)))))throw fail(409,'Historial existente no válido; se conserva intacto.');
         const state=old||{revision:null,enabled:true,events:[]};
         if(req.method==='GET')return respond(res,200,{history:state});
         const b=await body(req,4096),op=b.operation;
         if(!op||typeof op!=='object')throw fail(400,'Operación no válida.');
         if(op.type==='play'&&state.events.some(e=>e.id===op.id))return respond(res,200,{history:state});
+        if(op.type==='outcome'&&(!listIdOk(op.id)||!['finished','skipped'].includes(op.outcome)))throw fail(400,'Resultado de reproducción no válido.');
+        if(op.type==='outcome'&&(!state.enabled||!state.events.some(e=>e.id===op.id&&!e.outcome)))return respond(res,200,{history:state});
         if(b.revision!==state.revision)throw fail(409,'El historial cambió en otro dispositivo. Actualiza y vuelve a intentar.');
         if(op.type==='play'){
           if(!state.enabled)return respond(res,200,{history:state});
@@ -410,7 +412,8 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
           const name=op.name.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,180);
           if(!name)throw fail(400,'Nombre no válido.');
           state.events=[{id:op.id,trackId:op.trackId,name,at:clock()},...state.events].slice(0,200);
-        }else if(op.type==='enable'&&typeof op.value==='boolean')state.enabled=op.value;
+        }else if(op.type==='outcome'){state.events=state.events.map(e=>e.id===op.id?{...e,outcome:op.outcome}:e);}
+        else if(op.type==='enable'&&typeof op.value==='boolean')state.enabled=op.value;
         else if(op.type==='clear'){state.events=[];delete state.legacy;}
         else throw fail(400,'Operación no válida.');
         const prior=state.revision;state.revision=crypto.randomUUID();
