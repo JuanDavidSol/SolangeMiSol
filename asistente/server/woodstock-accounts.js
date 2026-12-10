@@ -96,6 +96,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
   const base=env.WOODSTOCK_ACCOUNT_URL||env.WOODSTOCK_MEMORY_URL||'',key=env.WOODSTOCK_ACCOUNT_PUBLIC_KEY||'';
   const directoryKey=env.WOODSTOCK_MEMORY_STORE_KEY||'';
   const origin=env.WOODSTOCK_ACCOUNT_ORIGIN||'';
+  const sharedGeminiKey=validGeminiKey(env.WOODSTOCK_GEMINI_API_KEY)?env.WOODSTOCK_GEMINI_API_KEY:'';
   let publicKey=key.startsWith('sb_publishable_');
   if(!publicKey&&key.split('.').length===3){try{publicKey=JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role==='anon';}catch{}}
   const enabled=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(base)&&publicKey&&key.length>24&&/^https:\/\/[^/?#]+$/.test(origin)&&directoryKey.length===64;
@@ -306,9 +307,12 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         const generate=action==='gemini/generate';
         const b=generate?await body(req,1048576):null;
         if(generate&&(!b||typeof b.model!=='string'||!/^gemini-[A-Za-z0-9._-]{1,93}$/.test(b.model)||!b.request||typeof b.request!=='object'||Array.isArray(b.request)||!Array.isArray(b.request.contents)))throw fail(400,'Petición de Gemini no válida.');
-        const rows=await request('/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.gemini_credential&select=payload','GET',undefined,s.token);
-        if(!Array.isArray(rows)||rows.length!==1)throw fail(400,'No hay una clave de Gemini guardada.');
-        let credential;try{credential=openGeminiKey(rows[0].payload,row.user_id,directoryKey);}catch{throw fail(400,'No se pudo recuperar la clave de Gemini.');}
+        let credential=sharedGeminiKey;
+        if(!credential){
+          const rows=await request('/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.gemini_credential&select=payload','GET',undefined,s.token);
+          if(!Array.isArray(rows)||rows.length!==1)throw fail(400,'No hay una clave de Gemini guardada.');
+          try{credential=openGeminiKey(rows[0].payload,row.user_id,directoryKey);}catch{throw fail(400,'No se pudo recuperar la clave de Gemini.');}
+        }
         const endpoint='https://generativelanguage.googleapis.com/v1beta/models'+(generate?'/'+encodeURIComponent(b.model)+':generateContent':'?pageSize=1000');
         let upstream;try{upstream=await fetcher(endpoint,{method:generate?'POST':'GET',headers:{'x-goog-api-key':credential,...(generate?{'Content-Type':'application/json'}:{})},...(generate?{body:JSON.stringify(b.request)}:{}),redirect:'error',signal:AbortSignal.timeout(45000)});}catch{throw fail(502,'No se pudo conectar con Gemini.');}
         if(!upstream.ok)throw fail([400,401,403,404,429,500,502,503,504].includes(upstream.status)?upstream.status:502,'Gemini no pudo completar la solicitud.');
@@ -316,6 +320,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         return respond(res,200,result);
       }
       if(action==='gemini-credential'&&['GET','POST'].includes(req.method)){
+        if(sharedGeminiKey){if(req.method==='GET')return respond(res,200,{remembered:true,shared:true});throw fail(403,'La clave compartida se administra desde el servidor.');}
         const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.gemini_credential';
         if(req.method==='GET'){
           const rows=await request(query+'&select=payload','GET',undefined,s.token);
