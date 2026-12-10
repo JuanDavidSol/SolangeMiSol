@@ -89,7 +89,7 @@ async function testAccounts(){
  assert.equal(generated.status,200);assert.equal(generated.output.candidates[0].content.parts[0].text,'OK');
  assert.equal(JSON.stringify(generated.output).includes(mockGeminiKey),false);assert.equal(geminiCalls,2);
  assert.equal((await call('gemini-credential','POST',{remember:false},a.cookie,1)).status,200);
- const sharedGateway=createAccountGateway({...env,WOODSTOCK_GEMINI_API_KEY:mockGeminiKey},fake,()=>now,library);
+ const sharedGateway=createAccountGateway({...env,WOODSTOCK_GEMINI_API_KEY:'  '+mockGeminiKey+'\n'},fake,()=>now,library);
  const sharedCall=(action,method,data,session,slot)=>call(action,method,data,session,slot,origin,sharedGateway);
  for(const slot of [1,2]){
    const login=await sharedCall('login','POST',{slot,password:passwords[slot-1]},'',slot);assert.equal(login.status,200);
@@ -100,6 +100,11 @@ async function testAccounts(){
  }
  assert.equal((await sharedCall('gemini/models','GET',undefined,'',1)).status,401);
  assert.equal(geminiCalls,4);
+ const badGateway=createAccountGateway({...env,WOODSTOCK_GEMINI_API_KEY:'invalid'},fake,()=>now,library);
+ const badLogin=await call('login','POST',{slot:1,password:passwords[0]},'',1,origin,badGateway);
+ assert.equal(badLogin.status,200);
+ assert.deepEqual((await call('gemini-credential','GET',undefined,badLogin.cookie,1,origin,badGateway)).output,{remembered:false,shared:true,configurationError:true});
+ assert.equal((await call('gemini/models','GET',undefined,badLogin.cookie,1,origin,badGateway)).status,503);
  assert.equal((await call('collection')).status,401);
  assert.equal((await call('collection','GET',undefined,a.cookie,2)).status,409);
  const getCollection=async(cookie,slot)=>(await call('collection','GET',undefined,cookie,slot)).output.collection;

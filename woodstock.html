@@ -985,7 +985,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
   <script>
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
-      const privateSettings=new Map(),privateRecords=[];const savedGeminiMarker='@woodstock-saved-gemini';let privateGeminiShared=false;let privateCachedMetadata=new Map();
+      const privateSettings=new Map(),privateRecords=[];const savedGeminiMarker='@woodstock-saved-gemini';let privateGeminiShared=false,privateGeminiStatus='unknown';let privateCachedMetadata=new Map();
       const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
       const privatePlaybackKeys=new Set(['sonora-ai-enabled','sonora-ai-model','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-smart-mix-style','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-language','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation']);
@@ -1031,7 +1031,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           if(me.profile?.slot!==privateSlot)throw Error('Perfil incorrecto');
           privateProfile=me.profile;welcomeProfile(privateProfile);
           try{const response=await accountRequest('playback');const state=response.playback;if(state&&state.values&&typeof state.values==='object'){privatePlaybackState=state;for(const [key,value] of Object.entries(state.values))if(privatePlaybackKeys.has(key)&&typeof value==='string')privateSettings.set(key,value);privatePlaybackResume=state.values.resume||null;}}catch{privatePlaybackError=true;}
-          try{const credential=await accountRequest('gemini-credential');if(credential.remembered===true){privateGeminiShared=credential.shared===true;privateSettings.set('sonora-ai-remember','true');}}catch{privateSettings.set('sonora-ai-remember','false');}
+          try{const credential=await accountRequest('gemini-credential');privateGeminiShared=credential.shared===true;privateGeminiStatus=credential.configurationError?'invalid':credential.remembered===true?'ready':'missing';privateSettings.set('sonora-ai-remember',String(credential.remembered===true));}catch{privateGeminiStatus='unavailable';privateSettings.set('sonora-ai-remember','false');}
           const [inventory,collection,history,taste,conversation]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),optionalPrivateRead('history',data=>Array.isArray(data.history?.events)&&typeof data.history?.enabled==='boolean'),optionalPrivateRead('preferences',data=>Array.isArray(data.preferences?.terms)),optionalPrivateRead('conversation',data=>typeof data.conversation?.enabled==='boolean'&&Array.isArray(data.conversation?.notes))]);
           if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists))throw Error('Datos privados no válidos');
           privateCollectionState=collection.collection;privateMemoryUnavailable=!history||!taste;privateConversationUnavailable=!conversation;
@@ -4184,7 +4184,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         document.querySelector('#set-chirp').checked = chirpEnabled;
         document.querySelector('#set-ai').checked = readSetting('sonora-ai-enabled') === 'true';
         document.querySelector('#set-key').value = privateMode?privateApiKey:aiKey();
-        if(privateMode){const keyField=document.querySelector('#set-key');keyField.placeholder=privateGeminiShared?'Gemini compartido · configurado en el servidor':rememberKey()?'Clave guardada de forma segura · escribe otra para cambiarla':'Clave de Gemini…';keyField.disabled=privateGeminiShared||offlineLocal;document.querySelector('#set-remember-key').disabled=privateGeminiShared||offlineLocal;document.querySelector('#clear-key').disabled=privateGeminiShared||offlineLocal;}
+        if(privateMode){const keyField=document.querySelector('#set-key'),blocked=privateGeminiShared||offlineLocal||privateGeminiStatus==='unavailable';keyField.placeholder=privateGeminiShared?(privateGeminiStatus==='invalid'?'Configuración compartida pendiente':'Gemini compartido · configurado en el servidor'):privateGeminiStatus==='unavailable'?'No se pudo verificar la configuración':rememberKey()?'Clave guardada de forma segura · escribe otra para cambiarla':'Clave de Gemini…';keyField.disabled=blocked;document.querySelector('#set-remember-key').disabled=blocked;document.querySelector('#clear-key').disabled=blocked;const status=document.querySelector('#ai-test-status');if(privateGeminiStatus==='invalid')status.textContent='La clave compartida en Render no tiene un formato válido. No pegues una clave aquí.';else if(privateGeminiStatus==='unavailable')status.textContent='No se pudo consultar Gemini. Recarga el reproductor para reintentar.';else if(privateGeminiShared&&!status.textContent.trim())status.textContent='Gemini compartido disponible. Activa Usar IA o prueba la conexión.';}
         document.querySelector('#set-remember-key').checked = rememberKey();
         const preferredModel = readSetting('sonora-ai-model') || AI_DEFAULT_MODEL;
         document.querySelector('#set-model').value = preferredModel;
@@ -7289,7 +7289,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       document.querySelector('#set-ai').addEventListener('change', event => {
         const box = event.target;
         if (box.checked) {
-          if (!aiSettings().key) { box.checked = false; document.querySelector('#ai-test-status').textContent = 'Primero pega tu clave de API.'; return; }
+          if (!aiSettings().key) { box.checked = false; document.querySelector('#ai-test-status').textContent = privateMode&&(privateGeminiShared||privateGeminiStatus==='unavailable')?'No se pudo habilitar Gemini compartido. Revisa la configuración del servidor o recarga.':'Primero pega tu clave de API.'; return; }
           if (!window.confirm('Al usar Gemini se enviarán a Google tus mensajes. Solo en modo Biblioteca se incluyen metadatos de una selección de pistas; los archivos de audio no se envían. ¿Continuar?')) { box.checked = false; return; }
         }
         saveSetting('sonora-ai-enabled', String(box.checked)); aiInput.hidden = !aiSettings().enabled;
@@ -7301,7 +7301,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       });
       document.querySelector('#test-ai').addEventListener('click', async () => {
         const status = document.querySelector('#ai-test-status');
-        if (!aiSettings().key) { status.textContent = 'Primero pega tu clave de API.'; return; }
+        if (!aiSettings().key) { status.textContent = privateMode&&(privateGeminiShared||privateGeminiStatus==='unavailable')?'No se pudo habilitar Gemini compartido. Revisa la configuración del servidor o recarga.':'Primero pega tu clave de API.'; return; }
         status.textContent = 'Probando…';
         try { await callModel('Responde brevemente en español.', 'Di: conexión correcta.', 256); status.textContent = 'Gemini conectado correctamente ✓'; }
         catch (error) { status.textContent = error.message; }
