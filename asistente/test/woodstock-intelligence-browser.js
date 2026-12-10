@@ -502,6 +502,18 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.locator('#audio-player').evaluate(el=>el.paused),true);
  assert.equal(playbackWrites.length,beforeSyncWrites);
  assert.match(await connectPanel.textContent(),/Continuar:/);
+ // Two devices edit the same crossfade field and an independent rate field.
+ await page.locator('#open-settings').click();
+ await page.evaluate(()=>{const fade=document.querySelector('#set-crossfade'),rate=document.querySelector('#playback-rate');fade.value='6';fade.dispatchEvent(new Event('input',{bubbles:true}));rate.value='1.5';rate.dispatchEvent(new Event('change',{bubbles:true}));});
+ playbackBySlot[1]={revision:'remote-conflict',values:{...playbackBySlot[1].values,'sonora-crossfade':'8',queue:['a'.repeat(64)]}};
+ await page.locator('#close-settings').click();
+ await connectPanel.getByRole('button',{name:'Sincronizar ahora',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#set-crossfade').value==='8'&&document.querySelector('#playback-rate').value==='1.5');
+ assert.equal(playbackBySlot[1].values['sonora-crossfade'],'8');
+ assert.equal(playbackBySlot[1].values['sonora-rate'],'1.5');
+ assert.deepEqual(playbackBySlot[1].values.queue,['a'.repeat(64)]);
+ assert.deepEqual(playbackWrites.slice(beforeSyncWrites),[{'sonora-rate':'1.5'}]);
+ assert.equal(await page.locator('#audio-player').evaluate(el=>el.paused),true);
  await page.locator('#open-settings').click();
  assert.equal(await page.locator('#set-key').inputValue(),'');
  assert.equal(await page.locator('#set-remember-key').isChecked(),true);
