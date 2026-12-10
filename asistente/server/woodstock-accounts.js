@@ -305,7 +305,7 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
       }
       // Fixed-origin Gemini transport: credentials are decrypted only on the server.
       if(action==='gemini/models'&&req.method==='GET'||action==='gemini/generate'&&req.method==='POST'){
-        if(!security.limit('woodstock-gemini:'+row.user_id,60,60000))throw fail(429,'Demasiadas consultas de Gemini.');
+        if(!security.limit('woodstock-gemini:'+row.user_id,60,60000))return respond(res,429,{error:'Demasiadas consultas de Gemini.',code:'WOODSTOCK_RATE_LIMIT'});
         const generate=action==='gemini/generate';
         const b=generate?await body(req,1048576):null;
         if(generate&&(!b||typeof b.model!=='string'||!/^gemini-[A-Za-z0-9._-]{1,93}$/.test(b.model)||!b.request||typeof b.request!=='object'||Array.isArray(b.request)||!Array.isArray(b.request.contents)))throw fail(400,'Petición de Gemini no válida.');
@@ -317,10 +317,14 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
           try{credential=openGeminiKey(rows[0].payload,row.user_id,directoryKey);}catch{throw fail(400,'No se pudo recuperar la clave de Gemini.');}
         }
         const endpoint='https://generativelanguage.googleapis.com/v1beta/models'+(generate?'/'+encodeURIComponent(b.model)+':generateContent':'?pageSize=1000');
-        let upstream;try{upstream=await fetcher(endpoint,{method:generate?'POST':'GET',headers:{'x-goog-api-key':credential,...(generate?{'Content-Type':'application/json'}:{})},...(generate?{body:JSON.stringify(b.request)}:{}),redirect:'error',signal:AbortSignal.timeout(45000)});}catch{throw fail(502,'No se pudo conectar con Gemini.');}
-        if(!upstream.ok)throw fail([400,401,403,404,429,500,502,503,504].includes(upstream.status)?upstream.status:502,'Gemini no pudo completar la solicitud.');
-        let result;try{const raw=await upstream.text();if(Buffer.byteLength(raw)>4194304)throw Error('Response too large');result=JSON.parse(raw.replaceAll(credential,'[clave oculta]'));}catch{throw fail(502,'Respuesta de Gemini no válida.');}
-        return respond(res,200,result);
+        const disconnect=new AbortController(),timeout=AbortSignal.timeout(45000);
+        const onClose=()=>{if(!res.writableEnded)disconnect.abort();};res.once?.('close',onClose);
+        try{
+          let upstream;try{upstream=await fetcher(endpoint,{method:generate?'POST':'GET',headers:{'x-goog-api-key':credential,...(generate?{'Content-Type':'application/json'}:{})},...(generate?{body:JSON.stringify(b.request)}:{}),redirect:'error',signal:AbortSignal.any([timeout,disconnect.signal])});}catch{if(disconnect.signal.aborted)return;throw fail(timeout.aborted?504:502,'No se pudo conectar con Gemini.');}
+          if(!upstream.ok){await upstream.body?.cancel().catch(()=>{});throw fail([400,401,403,404,429,500,502,503,504].includes(upstream.status)?upstream.status:502,'Gemini no pudo completar la solicitud.');}
+          let result;try{const raw=await upstream.text();if(Buffer.byteLength(raw)>4194304)throw Error('Response too large');result=JSON.parse(raw.replaceAll(credential,'[clave oculta]'));}catch{if(disconnect.signal.aborted)return;throw fail(timeout.aborted?504:502,'Respuesta de Gemini no válida.');}
+          if(!disconnect.signal.aborted)return respond(res,200,result);
+        }finally{res.removeListener?.('close',onClose);}
       }
       if(action==='gemini-credential'&&['GET','POST'].includes(req.method)){
         if(sharedGeminiConfigured){if(req.method==='GET')return respond(res,200,{remembered:Boolean(sharedGeminiKey),shared:true,...(!sharedGeminiKey?{configurationError:true}:{})});throw fail(403,'La clave compartida se administra desde el servidor.');}
