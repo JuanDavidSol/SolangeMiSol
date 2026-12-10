@@ -9,9 +9,16 @@ async function testAccounts(){
  const profiles=ids.map((user_id,i)=>({user_id,slot:i+1,display_name:'User '+(i+1),avatar_jpeg:null}));
  const env={WOODSTOCK_ACCOUNT_URL:url,WOODSTOCK_ACCOUNT_PUBLIC_KEY:'sb_publishable_test_key_only_for_tests',WOODSTOCK_ACCOUNT_ORIGIN:origin,WOODSTOCK_MEMORY_STORE_KEY:'f'.repeat(64)};
  let now=Date.now(),calls=[],rows=[],pendingEmail=null,passwords=['FirstPassword123','SecondPassword123'];
+ const mockGeminiKey='synthetic_gemini_key_only_for_test';let geminiCalls=0;
  const response=(payload,status=200)=>({ok:status<400,status,text:async()=>payload===null?'':JSON.stringify(payload)});
  const fake=async(uri,o)=>{
   const p=new URL(uri),b=o.body?JSON.parse(o.body):null,token=o.headers.Authorization?.slice(7),i=['mock-token-1','mock-token-2'].indexOf(token);
+  if(p.origin==='https://generativelanguage.googleapis.com'){
+    geminiCalls++;assert.equal(o.headers['x-goog-api-key'],mockGeminiKey);assert.equal(o.redirect,'error');
+    if(p.pathname==='/v1beta/models')return response({models:[{name:'models/gemini-test',supportedGenerationMethods:['generateContent']}]});
+    assert.equal(p.pathname,'/v1beta/models/gemini-test:generateContent');assert.equal(b.contents[0].parts[0].text,'test');
+    return response({candidates:[{content:{parts:[{text:'OK'}]}}]});
+  }
   calls.push({path:p.pathname,method:o.method,token,body:b});
   if(p.pathname==='/rest/v1/woodstock_account_directory'){assert.equal(o.headers['x-woodstock-store-key'],env.WOODSTOCK_MEMORY_STORE_KEY);const n=Number(p.searchParams.get('slot').slice(3))-1;return response([{slot:n+1,user_id:ids[n],email:emails[n],display_name:profiles[n].display_name,avatar_jpeg:profiles[n].avatar_jpeg}]);}
   if(p.pathname==='/auth/v1/token'){const n=emails.indexOf(b.email);return n>=0&&b.password===passwords[n]?response({access_token:'mock-token-'+(n+1),expires_in:3600}):response(null,400);}
@@ -42,11 +49,11 @@ async function testAccounts(){
  assert.equal(createAccountGateway({...env,WOODSTOCK_ACCOUNT_PUBLIC_KEY:'sb_secret_do_not_use'},fake).enabled,false);
  assert.equal(createAccountGateway({...env,WOODSTOCK_MEMORY_STORE_KEY:''},fake).enabled,false);
  let sequence=0;
- async function call(action,method='GET',data,session='',slot,requestOrigin=origin){
+ async function call(action,method='GET',data,session='',slot,requestOrigin=origin,activeGateway=gateway){
    const req=Readable.from(data===undefined?[]:[Buffer.from(JSON.stringify(data))]);
    req.method=method;req.headers={origin:requestOrigin,'content-type':'application/json',cookie:session,...(slot===undefined?{}:{'x-woodstock-slot':String(slot)})};req.socket={remoteAddress:'test-'+(++sequence)};
    let status,headers={},output;const res={setHeader(k,v){headers[k]=v},writeHead(s,h){status=s;Object.assign(headers,h)},end(v){output=JSON.parse(v)}};
-   await gateway.handle(req,res,new URL('/api/woodstock-account/'+action,origin));
+   await activeGateway.handle(req,res,new URL('/api/woodstock-account/'+action,origin));
    const setCookies=headers['Set-Cookie']===undefined?[]:[].concat(headers['Set-Cookie']);
    const cookie=setCookies.find(value=>value.startsWith('woodstock_account='))?.split(';')[0];
    return {status,headers,output,cookie,setCookies};
@@ -68,6 +75,31 @@ async function testAccounts(){
  assert(!JSON.stringify(a.output).includes('mock-token'));assert.equal(a.output.profile.slot,1);
  const b=await call('login','POST',{slot:2,password:passwords[1]});assert.equal(b.status,200);
  assert.notEqual(a.cookie,b.cookie);
+ assert.equal((await call('gemini/models','GET',undefined,'',1)).status,401);
+ assert.equal((await call('gemini/models','GET',undefined,a.cookie,2)).status,409);
+ assert.equal((await call('gemini-credential','POST',{remember:true,key:mockGeminiKey},a.cookie,1)).status,200);
+ assert.deepEqual((await call('gemini-credential','GET',undefined,a.cookie,1)).output,{remembered:true});
+ assert.deepEqual((await call('gemini-credential','GET',undefined,b.cookie,2)).output,{remembered:false});
+ assert.equal((await call('gemini/models','GET',undefined,b.cookie,2)).status,400);
+ assert.equal((await call('gemini/models','GET',undefined,a.cookie,1)).output.models[0].name,'models/gemini-test');
+ const geminiRequest={model:'gemini-test',request:{contents:[{parts:[{text:'test'}]}]}};
+ assert.equal((await call('gemini/generate','POST',geminiRequest,a.cookie,1,'https://evil.test')).status,403);
+ assert.equal((await call('gemini/generate','POST',{...geminiRequest,model:'../other'},a.cookie,1)).status,400);
+ const generated=await call('gemini/generate','POST',geminiRequest,a.cookie,1);
+ assert.equal(generated.status,200);assert.equal(generated.output.candidates[0].content.parts[0].text,'OK');
+ assert.equal(JSON.stringify(generated.output).includes(mockGeminiKey),false);assert.equal(geminiCalls,2);
+ assert.equal((await call('gemini-credential','POST',{remember:false},a.cookie,1)).status,200);
+ const sharedGateway=createAccountGateway({...env,WOODSTOCK_GEMINI_API_KEY:mockGeminiKey},fake,()=>now,library);
+ const sharedCall=(action,method,data,session,slot)=>call(action,method,data,session,slot,origin,sharedGateway);
+ for(const slot of [1,2]){
+   const login=await sharedCall('login','POST',{slot,password:passwords[slot-1]},'',slot);assert.equal(login.status,200);
+   assert.deepEqual((await sharedCall('gemini-credential','GET',undefined,login.cookie,slot)).output,{remembered:true,shared:true});
+   assert.equal((await sharedCall('gemini-credential','POST',{remember:false},login.cookie,slot)).status,403);
+   assert.equal((await sharedCall('gemini/generate','POST',geminiRequest,login.cookie,slot)).status,200);
+   assert.equal((await sharedCall('gemini/generate','POST',geminiRequest,login.cookie,3-slot)).status,409);
+ }
+ assert.equal((await sharedCall('gemini/models','GET',undefined,'',1)).status,401);
+ assert.equal(geminiCalls,4);
  assert.equal((await call('collection')).status,401);
  assert.equal((await call('collection','GET',undefined,a.cookie,2)).status,409);
  const getCollection=async(cookie,slot)=>(await call('collection','GET',undefined,cookie,slot)).output.collection;
