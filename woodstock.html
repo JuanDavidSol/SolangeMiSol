@@ -999,6 +999,11 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         return r.json();
       }
       let privateWelcomeCover=null,privateWelcomeStarted=0;
+      let privateMemoryUnavailable=false,privateConversationUnavailable=false;
+      async function optionalPrivateRead(action,valid){
+        try{const data=await accountRequest(action);return valid(data)?data:null;}
+        catch(error){if([401,403,409].includes(error?.status))throw error;return null;}
+      }
       function finishPrivateWelcome(){
         const cover=privateWelcomeCover;if(!cover)return;privateWelcomeCover=null;
         const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1027,9 +1032,10 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           privateProfile=me.profile;welcomeProfile(privateProfile);
           try{const response=await accountRequest('playback');const state=response.playback;if(state&&state.values&&typeof state.values==='object'){privatePlaybackState=state;for(const [key,value] of Object.entries(state.values))if(privatePlaybackKeys.has(key)&&typeof value==='string')privateSettings.set(key,value);privatePlaybackResume=state.values.resume||null;}}catch{privatePlaybackError=true;}
           try{const credential=await accountRequest('gemini-credential');if(credential.remembered===true&&typeof credential.key==='string'){privateApiKey=credential.key;privateSettings.set('sonora-ai-remember','true');}}catch{privateSettings.set('sonora-ai-remember','false');}
-          const [inventory,collection,history,taste,conversation]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),accountRequest('history'),accountRequest('preferences'),accountRequest('conversation')]);
-          if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists)||!Array.isArray(history.history?.events)||!Array.isArray(taste.preferences?.terms)||typeof conversation.conversation?.enabled!=='boolean'||!Array.isArray(conversation.conversation?.notes))throw Error('Datos privados no válidos');
-          privateCollectionState=collection.collection;privateHistoryState=history.history;privatePreferencesState=taste.preferences;privateConversationState=conversation.conversation;
+          const [inventory,collection,history,taste,conversation]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),optionalPrivateRead('history',data=>Array.isArray(data.history?.events)&&typeof data.history?.enabled==='boolean'),optionalPrivateRead('preferences',data=>Array.isArray(data.preferences?.terms)),optionalPrivateRead('conversation',data=>typeof data.conversation?.enabled==='boolean'&&Array.isArray(data.conversation?.notes))]);
+          if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists))throw Error('Datos privados no válidos');
+          privateCollectionState=collection.collection;privateMemoryUnavailable=!history||!taste;privateConversationUnavailable=!conversation;
+          privateHistoryState=privateMemoryUnavailable?null:history.history;privatePreferencesState=privateMemoryUnavailable?null:taste.preferences;privateConversationState=conversation?.conversation??null;
           let localAudio=new Map();try{localAudio=new Map((await WoodstockOffline.list()).map(r=>[r.id,r]));}catch{}
           const favorites=new Set(collection.collection.favorites),byId=new Map();
           for(const t of inventory){
@@ -1038,9 +1044,9 @@ if(document.documentElement.classList.contains('woodstock-booting')){
             privateRecords.push(record);byId.set(t.id,record);privateDesiredFavorites.set(t.id,record.favorite);
           }
           privateSettings.set('sonora-playlists',JSON.stringify(collection.collection.playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.map(id=>'r2-'+id)}))));
-          const legacy=history.history.legacy;
-          const memory={tracks:{...(legacy?.tracks||{})},recent:[...(legacy?.recent||[])],preferences:taste.preferences.terms.slice()};
-          for(const event of history.history.events){
+          const legacy=privateHistoryState?.legacy;
+          const memory={tracks:{...(legacy?.tracks||{})},recent:[...(legacy?.recent||[])],preferences:privatePreferencesState?.terms.slice()||[]};
+          for(const event of privateHistoryState?.events||[]){
             const t=byId.get(event.trackId);if(!t)continue;
             const key='file:'+t.name.slice(0,180)+'|'+t.file.size,old=memory.tracks[key];
             const title=t.name.replace(/\.[^.]+$/,'').slice(0,100);
@@ -1049,7 +1055,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           }
           memory.recent=memory.recent.sort((a,b)=>b.at-a.at).slice(0,60);
           privateSettings.set('woodstock-music-memory-v1',JSON.stringify(memory));
-          privateSettings.set('woodstock-memory-enabled',String(history.history.enabled===true));
+          privateSettings.set('woodstock-memory-enabled',String(privateHistoryState?.enabled===true));
           for(const key of ['woodstock-memory-share','woodstock-auto-upload','woodstock-auto-offline','woodstock-connect-enabled','woodstock-auto-lyrics'])privateSettings.set(key,'false');
           for(const key of ['woodstock-identify-ai','sonora-ai-enabled','sonora-ai-remember'])if(!privateSettings.has(key))privateSettings.set(key,'false');
           privateSettings.set('woodstock-auto-identify','true');
@@ -1389,6 +1395,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         stats.textContent=musicMemoryEnabled?rows.reduce((n,r)=>n+r.plays,0)+' reproducciones iniciadas · '+rows.length+' canciones recordadas · '+view.preferences.length+' gustos guardados':'Memoria en pausa. No se registran nuevas reproducciones.';
         prefs.textContent=view.preferences.length?'Gustos guardados:\n'+view.preferences.map(p=>'• '+p).join('\n'):'Puedes decir: «recuerda que me gusta escuchar jazz» o «recuerda que prefiero la música tranquila».';
         document.querySelector('#memory-enabled').checked=musicMemoryEnabled;
+        if(typeof privateMode!=='undefined'&&privateMode&&privateMemoryUnavailable){stats.textContent='Memoria musical no disponible temporalmente. Recarga para volver a intentar.';prefs.textContent='Tus datos guardados se conservan.';document.querySelector('#memory-enabled').disabled=true;}
         document.querySelector('#memory-share').checked=musicMemoryShare;
         document.querySelector('#memory-share').disabled=!musicMemoryEnabled;
       }
@@ -1566,6 +1573,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       function memoryLabel(row){return (row.artist?row.artist+' – ':'')+row.title;}
       async function executeMusicMemory(cmd){
         if(cmd.type==='memory-clear-help'){document.querySelector('#music-memory-panel').open=true;if(typeof privateMode!=='undefined'&&privateMode)return 'Puedes borrar tus gustos o tu historial desde tu pantalla de cuenta. No se borrará tu música.';return 'Puedes borrar tu memoria musical desde Mi memoria musical, con el botón Borrar memoria de este dispositivo o Borrar memoria compartida. No se borrará tu música.';}
+        if(typeof privateMode!=='undefined'&&privateMode&&privateMemoryUnavailable)return 'No pude cargar tu memoria musical. Recarga el reproductor para volver a intentar.';
         if(!musicMemoryEnabled)return 'Tu memoria musical está en pausa. Puedes activarla en Mi memoria musical.';
         const summary=musicMemorySummary();
         if(cmd.type==='memory-remember'){
@@ -1661,6 +1669,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
 
       function privateWrite(action,operation){
         if(offlineLocal||navigator.onLine===false)return Promise.reject(Error('Los cambios de cuenta necesitan conexión.'));
+        if(action==='history'&&!privateHistoryState||action==='preferences'&&!privatePreferencesState||action==='conversation'&&!privateConversationState||action==='collection'&&!privateCollectionState)return Promise.reject(Error('Los datos privados no están disponibles. Recarga para reintentar.'));
         privatePending++;
         const task=privateWrites.then(async()=>{
           if(privateLeaving||privateWriteFailed)throw Error('Guardado detenido; vuelve a abrir tu cuenta.');
@@ -8362,7 +8371,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       }
       syncSettings();
       applyAuroraSetting();
-      restoreLibrary().then(()=>{try{const saved=JSON.parse(readSetting('woodstock-connect-local-queue')||'[]');if(Array.isArray(saved))queue=saved.filter(id=>tracks.some(t=>t.id===id)).slice(0,500);}catch{}connectLocalReady=true;if(privateMode)initializePrivatePlayback();renderQueue();showOfflineStatus();if(privateMode){window.dispatchEvent(new Event('woodstock-library-ready'));finishPrivateWelcome();}updateConnectStatus('Connect · conecta tu biblioteca privada.');return initServerLibrary();}).finally(()=>{finishPrivateWelcome();automaticLibraryReady=true;reviewPendingMusic();});
+      restoreLibrary().then(()=>{try{const saved=JSON.parse(readSetting('woodstock-connect-local-queue')||'[]');if(Array.isArray(saved))queue=saved.filter(id=>tracks.some(t=>t.id===id)).slice(0,500);}catch{}connectLocalReady=true;if(privateMode)initializePrivatePlayback();renderQueue();showOfflineStatus();if(privateMode){window.dispatchEvent(new Event('woodstock-library-ready'));finishPrivateWelcome();if(privateMemoryUnavailable||privateConversationUnavailable)showToast('Algunos datos personales no están disponibles. Puedes escuchar música; recarga para reintentar.');}updateConnectStatus('Connect · conecta tu biblioteca privada.');return initServerLibrary();}).finally(()=>{finishPrivateWelcome();automaticLibraryReady=true;reviewPendingMusic();});
       if(!privateMode&&navigator.storage?.persisted&&navigator.storage?.persist)navigator.storage.persisted().then(saved=>{if(!saved)return navigator.storage.persist();}).catch(()=>{});
     })();
   </script>
