@@ -408,6 +408,7 @@ const server=http.createServer((req,res)=>{
  // Simulate authenticated account UI independently of real credentials and SMTP.
  let activeAccount=0,pendingEmail=false,oldConfirmed=false,activeEmail='david@example.invalid',resetRequested=false;
  const testAvatar=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=4;return c.toDataURL('image/jpeg');});
+ let failPrivateMemory=false,failedMemoryWrites=0;
  const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};const tastes={1:{revision:null,terms:[]},2:{revision:null,terms:[]}};const notes={1:{revision:null,enabled:false,notes:[]},2:{revision:null,enabled:false,notes:[]}};
  await page.route('**/api/woodstock-account/**',async route=>{
    const req=route.request(),action=new URL(req.url()).pathname.split('/').at(-1),b=req.method()==='POST'?req.postDataJSON():{};
@@ -420,6 +421,7 @@ const server=http.createServer((req,res)=>{
      return route.fulfill({status:200,contentType:'audio/wav',body:wav(2,440)});
    }
    if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3',size:100,mime:'audio/mpeg'},{id:'b'.repeat(64),name:'Shared B.mp3',size:100,mime:'audio/mpeg'}]);}
+   if(failPrivateMemory&&['history','preferences','conversation'].includes(action)){if(req.method()==='POST')failedMemoryWrites++;return reply({error:'Temporary memory outage'},503);}
    if(action==='conversation'){
      assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));const c=notes[activeAccount];
      if(req.method()==='POST'){assert.equal(b.revision,c.revision);const op=b.operation;if(op.type==='enable')c.enabled=op.value;if(op.type==='note')c.notes.unshift({id:'note-1',text:op.text,at:Date.now()});if(op.type==='clear')c.notes=[];if(op.type==='remove')c.notes=c.notes.filter(n=>n.id!==op.id);c.revision='rev-'+(++revision);}
@@ -467,6 +469,14 @@ const server=http.createServer((req,res)=>{
  await page.waitForFunction(()=>document.querySelector('#login-error').textContent.includes('incorrecta'));
  await page.locator('#login-password').fill('ExamplePassword123');await page.locator('#login-submit').click();
  await page.waitForURL('**/woodstock-private.html?slot=*');
+ failPrivateMemory=true;
+ await page.goto(origin+'/woodstock-private.html?slot=1',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('2'));
+ await page.waitForFunction(()=>!document.documentElement.classList.contains('woodstock-booting'));
+ assert.equal(await page.locator('#memory-enabled').isDisabled(),true);
+ assert.match(await page.locator('#memory-stats').textContent(),/no disponible temporalmente/);
+ assert.equal(failedMemoryWrites,0);
+ failPrivateMemory=false;
  await page.goto(origin+'/woodstock-account-preview.html',{waitUntil:'domcontentloaded'});
  await page.waitForURL('**/woodstock-private.html?slot=1');
  await page.locator('#private-profile-menu > summary').click();
