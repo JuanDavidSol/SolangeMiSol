@@ -1,7 +1,7 @@
 name: Woodstock memory regression
 on:
   push:
-    branches: [woodstock-5-memory, woodstock-601-gapless, woodstock-610-ai-dj, woodstock-620-smart-mix, woodstock-700-intelligence, woodstock-701-command-fix, woodstock-710-cognitive, woodstock-711-relative-intent, woodstock-720-universal, woodstock-730-context, woodstock-731-reference-fix, woodstock-732-ordinal-context, woodstock-733-voice-clarity, woodstock-734-voice-natural, woodstock-735-natural-history]
+    branches: [main, woodstock-5-memory, woodstock-601-gapless, woodstock-610-ai-dj, woodstock-620-smart-mix, woodstock-700-intelligence, woodstock-701-command-fix, woodstock-710-cognitive, woodstock-711-relative-intent, woodstock-720-universal, woodstock-730-context, woodstock-731-reference-fix, woodstock-732-ordinal-context, woodstock-733-voice-clarity, woodstock-734-voice-natural, woodstock-735-natural-history]
   pull_request:
     branches: [main]
 permissions:
@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: node --version
+      - run: node asistente/test/woodstock-account-regression.js
       - run: node asistente/test/woodstock-cognitive-regression.js
       - run: node asistente/test/woodstock-cognitive-matrix.js
       - run: node asistente/test/woodstock-universal-regression.js

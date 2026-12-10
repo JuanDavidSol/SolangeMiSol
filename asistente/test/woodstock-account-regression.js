@@ -47,7 +47,9 @@ async function testAccounts(){
    req.method=method;req.headers={origin:requestOrigin,'content-type':'application/json',cookie:session,...(slot===undefined?{}:{'x-woodstock-slot':String(slot)})};req.socket={remoteAddress:'test-'+(++sequence)};
    let status,headers={},output;const res={setHeader(k,v){headers[k]=v},writeHead(s,h){status=s;Object.assign(headers,h)},end(v){output=JSON.parse(v)}};
    await gateway.handle(req,res,new URL('/api/woodstock-account/'+action,origin));
-   return {status,headers,output,cookie:headers['Set-Cookie']?.split(';')[0]};
+   const setCookies=headers['Set-Cookie']===undefined?[]:[].concat(headers['Set-Cookie']);
+   const cookie=setCookies.find(value=>value.startsWith('woodstock_account='))?.split(';')[0];
+   return {status,headers,output,cookie,setCookies};
  }
  profiles[0].avatar_jpeg='data:image/jpeg;base64,YQ==';
  const selector=(await call('status')).output;
@@ -59,7 +61,10 @@ async function testAccounts(){
  assert.equal(calls.length,0);
  assert.equal((await call('login','POST',{slot:1,password:passwords[1]})).status,401);
  const a=await call('login','POST',{slot:1,password:passwords[0]});
- assert.equal(a.status,200);assert.match(a.headers['Set-Cookie'],/HttpOnly; Secure; SameSite=Strict/);
+ assert.equal(a.status,200);assert.equal(a.setCookies.length,2);
+ assert.ok(a.setCookies.some(value=>value.startsWith('woodstock_account=')));
+ assert.ok(a.setCookies.some(value=>value.startsWith('woodstock_remember=')));
+ for(const value of a.setCookies)assert.match(value,/HttpOnly; Secure; SameSite=Strict/);
  assert(!JSON.stringify(a.output).includes('mock-token'));assert.equal(a.output.profile.slot,1);
  const b=await call('login','POST',{slot:2,password:passwords[1]});assert.equal(b.status,200);
  assert.notEqual(a.cookie,b.cookie);
@@ -158,10 +163,15 @@ async function testAccounts(){
  assert.equal((await call('library/tracks/'+trackId+'/metadata')).status,401);
  assert.equal((await call('library/tracks/'+trackId+'/metadata','GET',undefined,a.cookie,2)).status,409);
  assert.equal((await call('library/tracks/'+trackId+'/metadata','GET',undefined,b.cookie,2)).status,200);
- for(const [route,method] of [['library/connect','GET'],['library/memory','GET'],['library/tracks','POST'],['library/tracks/'+trackId,'DELETE'],['library/tracks/'+trackId+'/metadata','PUT']]){
+ for(const [route,method] of [['library/connect','GET'],['library/memory','GET'],['library/tracks','POST'],['library/tracks/invalid','DELETE'],['library/tracks/invalid/metadata','PUT']]){
    assert.equal((await call(route,method,method==='GET'?undefined:{},a.cookie,1)).status,404);
  }
- assert.deepEqual(libraryCalls.map(x=>x.path),['/api/sonora/r2/tracks','/api/sonora/r2/tracks','/api/sonora/r2/stream/'+trackId,'/api/sonora/r2/stream/'+trackId,'/api/sonora/r2/tracks/'+trackId+'/metadata']);
+ for(const [route,method] of [['library/tracks/'+trackId,'DELETE'],['library/tracks/'+trackId+'/metadata','PUT']]){
+   assert.equal((await call(route,method,{},'',1)).status,401);
+   assert.equal((await call(route,method,{},a.cookie,2)).status,409);
+   assert.equal((await call(route,method,{},a.cookie,1)).status,200);
+ }
+ assert.deepEqual(libraryCalls.map(x=>x.path),['/api/sonora/r2/tracks','/api/sonora/r2/tracks','/api/sonora/r2/stream/'+trackId,'/api/sonora/r2/stream/'+trackId,'/api/sonora/r2/tracks/'+trackId+'/metadata','/api/sonora/r2/tracks/'+trackId,'/api/sonora/r2/tracks/'+trackId+'/metadata']);
  assert(libraryCalls.every(x=>x.query===''));
  assert.equal((await call('profile','POST',{displayName:'Invalid cross-tab',avatar:null},b.cookie,1)).status,409);
  assert.equal((await call('profile','POST',{displayName:'My profile',avatar:null,user_id:ids[1]},a.cookie,1)).output.profile.displayName,'My profile');
@@ -206,7 +216,7 @@ async function testAccounts(){
  assert.equal((await call('login','POST',{slot:1,password:'AnotherPassword123'})).status,200);
  assert.equal((await call('me','GET',undefined,b.cookie)).status,200);
  now+=3600001;assert.equal((await call('me','GET',undefined,b.cookie)).status,401);
- console.log('Woodstock account gateway: mocked provider, two independent sessions, origin guard, cross-tab rejection, recovery, own data, shared read-only audio and expiry passed');
+ console.log('Woodstock account gateway: mocked provider, two independent sessions, origin guard, cross-tab rejection, recovery, own data, authenticated shared library and expiry passed');
 }
 if(require.main===module)testAccounts().catch(e=>{console.error(e);process.exitCode=1;});
 module.exports=testAccounts;

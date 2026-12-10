@@ -80,7 +80,9 @@ console.log('Woodstock title-only fallback checks passed');
 
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
-const script=html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+const scripts=Array.from(html.matchAll(/<script>\s*([\s\S]*?)<\/script>/g),match=>match[1]).filter(source=>source.includes('function parseWriterHints('));
+assert.equal(scripts.length,1,'Expected exactly one Woodstock player script');
+const script=scripts[0];
 new vm.Script(script);
 const start=script.indexOf('function cleanIdentifyHint('),end=script.indexOf('function identificationChatSummary(',start);
 assert.ok(start>=0&&end>start);

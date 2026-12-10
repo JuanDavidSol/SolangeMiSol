@@ -8,7 +8,7 @@ create table public.woodstock_accounts (
 );
 create table public.woodstock_private_memory (
   user_id uuid not null references public.woodstock_accounts(user_id) on delete cascade,
-  kind text not null check (kind in ('music','conversation','preferences','favorites','personal_playlists')),
+  kind text not null check (kind in ('music','conversation','preferences','favorites','personal_playlists','playback','gemini_credential')),
   payload jsonb not null default '{}'::jsonb check (jsonb_typeof(payload)='object' and octet_length(payload::text)<=262144),
   updated_at timestamptz not null default now(),
   primary key(user_id,kind)
