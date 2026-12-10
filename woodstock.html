@@ -973,7 +973,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         <p class="settings-note">El modelo elegido se guarda automáticamente en este navegador. También puedes escribir uno manualmente.</p>
         <div class="settings-actions"><button id="test-ai" type="button">Probar conexión</button><button id="clear-key" type="button">Borrar clave</button></div>
         <p id="ai-test-status" aria-live="polite"></p>
-        <p class="settings-note" id="ai-active-model" aria-live="polite">Modelo de respaldo automático ante saturación: activo.</p>
+        <p class="settings-note" id="ai-active-model" aria-live="polite">Modelo de respaldo automático ante saturación, cuota o indisponibilidad: activo.</p>
               </div>
       </details>
       <button id="close-settings" type="button">Cerrar</button>
@@ -2139,10 +2139,12 @@ if(document.documentElement.classList.contains('woodstock-booting')){
 
       const geminiAvailability = new Map();
       let geminiCatalog = {key:null, models:[], expires:0};
-      function isGeminiCapacityError(status){return [500,502,503,504].includes(status);}
+      const geminiLastSuccess=new Map();let geminiHealthKey=null;
+      function isGeminiCapacityError(status,localLimit=false){return !localLimit&&[404,429,500,502,503,504].includes(status);}
+      function geminiCooldown(status){return status===404?300000:status===429?60000:30000;}
       function chooseGeminiFallbacks(preferred, models, cooldowns, now){
         return [...new Set(models)].filter(m=>m!==preferred&&/^gemini-[\w.-]+-flash(?:-lite)?(?:-[\w.-]+)?$/i.test(m)&&!/image|audio|tts|live|embedding|preview|experimental|exp(?:-|$)|robot/i.test(m)&&(cooldowns.get(m)||0)<=now)
-          .sort((a,b)=>Number(!a.includes('flash-lite'))-Number(!b.includes('flash-lite'))||b.localeCompare(a,undefined,{numeric:true})).slice(0,2);
+          .sort((a,b)=>Number((geminiLastSuccess.get(b)||0)>now-300000)-Number((geminiLastSuccess.get(a)||0)>now-300000)||Number(!a.includes('flash-lite'))-Number(!b.includes('flash-lite'))||b.localeCompare(a,undefined,{numeric:true})).slice(0,2);
       }
       function showGeminiActive(model, preferred, switching=false){
         const status=document.querySelector('#ai-active-model');
@@ -2163,10 +2165,12 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
-          let model=preferred, alternatives=null, lastCapacityError=null;
+          if(geminiHealthKey!==key){geminiHealthKey=key;geminiAvailability.clear();geminiLastSuccess.clear();geminiCatalog={key:null,models:[],expires:0};}
+          let model=preferred, alternatives=null, lastCapacityError=null;const deadline=Date.now()+timeoutMs;
           if((geminiAvailability.get(preferred)||0)>Date.now()){
             try{alternatives=await availableGeminiFallbacks(key,preferred,controller.signal);}catch(error){if(error.name==='AbortError')throw error;}
             if(alternatives?.length)model=alternatives.shift();
+            else throw new Error('Los modelos de Gemini están temporalmente ocupados. Intenta de nuevo en unos segundos.');
           }
           for(let attempt=0;attempt<3;attempt++){
           const useThinkingLevel = /^gemini-3|^gemini-4/.test(model);
@@ -2180,10 +2184,24 @@ if(document.documentElement.classList.contains('woodstock-booting')){
             { role: 'user', parts: [{ text: userText }, ...extraParts] },
           ];
           const requestBody={ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig, ...(playerTools ? {tools:[{functionDeclarations:playerTools==='route'?geminiInitialDeclarations():playerFunctionDeclarations()}],toolConfig:{functionCallingConfig:{mode:playerTools==='required'?'ANY':'AUTO'}}} : {}) };
-          const response=privateMode&&key===savedGeminiMarker?await fetch('/api/woodstock-account/gemini/generate',{method:'POST',signal:controller.signal,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Woodstock-Slot':String(privateSlot)},body:JSON.stringify({model,request:requestBody})}):await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',signal:controller.signal,headers:{'content-type':'application/json','x-goog-api-key':key},body:JSON.stringify(requestBody)});
+          const remaining=deadline-Date.now();if(remaining<=0)throw new DOMException('Tiempo agotado','AbortError');
+          const budget=attempt<2&&remaining>=3000?Math.max(1000,Math.floor(remaining*.6)):remaining;
+          const attemptController=new AbortController(),attemptSignal=AbortSignal.any([controller.signal,attemptController.signal]);
+          const attemptTimer=setTimeout(()=>attemptController.abort(),budget);let response;
+          try{
+          response=privateMode&&key===savedGeminiMarker?await fetch('/api/woodstock-account/gemini/generate',{method:'POST',signal:attemptSignal,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Woodstock-Slot':String(privateSlot)},body:JSON.stringify({model,request:requestBody})}):await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',signal:attemptSignal,headers:{'content-type':'application/json','x-goog-api-key':key},body:JSON.stringify(requestBody)});
+          }catch(error){
+            if(controller.signal.aborted)throw error;
+            if(error.name!=='AbortError'&&!(error instanceof TypeError))throw error;
+            lastCapacityError=new Error(error.name==='AbortError'?'El modelo tardó demasiado en responder.':'No se pudo conectar con el modelo.');
+            geminiAvailability.set(model,Date.now()+30000);showGeminiActive(model,preferred,true);
+            if(alternatives===null){try{alternatives=await availableGeminiFallbacks(key,preferred,controller.signal);}catch(e){if(e.name==='AbortError')throw e;alternatives=[];}}
+            if(alternatives.length&&attempt<2){model=alternatives.shift();continue;}
+            throw lastCapacityError;
+          }finally{clearTimeout(attemptTimer);}
           if (!response.ok) {
-            let detail = '';
-            try { const errorData = await response.json(); detail = String(errorData?.error?.message || '').replaceAll(key, '[clave oculta]').slice(0,220); }
+            let detail = '', localLimit=false;
+            try { const errorData = await response.json(); localLimit=errorData?.code==='WOODSTOCK_RATE_LIMIT'; detail = String(typeof errorData?.error==='string'?errorData.error:errorData?.error?.message || '').replaceAll(key, '[clave oculta]').slice(0,220); }
             catch {}
             const known = {
               400: 'Petición inválida (puede ser el modelo o un parámetro).',
@@ -2194,9 +2212,10 @@ if(document.documentElement.classList.contains('woodstock-booting')){
               500: 'Error temporal de Google.', 503: 'Google está saturado.',
             };
             const failure=new Error(`${known[response.status] || `Error del servicio (${response.status}).`}${detail ? ' ' + detail : ''}`);
-            if(isGeminiCapacityError(response.status)){
+            if(isGeminiCapacityError(response.status,localLimit)){
               lastCapacityError=failure;
-              geminiAvailability.set(model,Date.now()+30000);
+              geminiAvailability.set(model,Date.now()+geminiCooldown(response.status));
+              if(response.status===404)geminiCatalog.expires=0;
               showGeminiActive(model,preferred,true);
               if(alternatives===null){
                 try{alternatives=await availableGeminiFallbacks(key,preferred,controller.signal);}catch(error){if(error.name==='AbortError')throw error;alternatives=[];}
@@ -2209,9 +2228,9 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           const parts = (data.candidates?.[0]?.content?.parts || []).filter(part => !part.thought);
           const text = parts.map(part => part.text || '').join('').trim();
           const calls=parts.filter(part=>part.functionCall).map(part=>part.functionCall);
-          if(playerTools && (calls.length || text)){showGeminiActive(model,preferred);return {calls,text};}
+          if(playerTools && (calls.length || text)){geminiLastSuccess.set(model,Date.now());geminiAvailability.delete(model);showGeminiActive(model,preferred);return {calls,text};}
           if (!text) throw new Error(data.promptFeedback?.blockReason ? 'La petición fue bloqueada por Google.' : 'Gemini no devolvió texto. Prueba otro modelo o pregunta.');
-          showGeminiActive(model,preferred);
+          geminiLastSuccess.set(model,Date.now());geminiAvailability.delete(model);showGeminiActive(model,preferred);
           return text;
           }
           throw lastCapacityError||new Error('No hay otro modelo Gemini disponible.');
