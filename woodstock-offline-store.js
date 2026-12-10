@@ -52,25 +52,76 @@ function cleanStudioAnalysis(v){
   }
   function soundSettings(slot){if(![1,2].includes(slot))return {};try{return cleanSound(JSON.parse(localStorage.getItem(soundKey+slot)||'{}'));}catch{return {};}}
   function rememberSound(slot,values){if(![1,2].includes(slot))return;try{const patch=cleanSound(values);if(Object.keys(patch).length)localStorage.setItem(soundKey+slot,JSON.stringify({...soundSettings(slot),...patch}));}catch{}}
-  const shellVersion='woodstock-private-static-v9';
+  // Encrypted read-only collection snapshot. The public key permits authenticated refreshes
+  // without retaining the local passphrase; the private key is only unlocked on explicit request.
+  const collectionKey='woodstock-offline-collection-v1:';
+  const encoder=new TextEncoder(),decoder=new TextDecoder();
+  const to64=bytes=>{let s='';const a=new Uint8Array(bytes);for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s);};
+  function from64(v,max){if(typeof v!=='string'||v.length>Math.ceil(max/3)*4+4)throw Error('Copia inválida');const b=Uint8Array.from(atob(v),c=>c.charCodeAt(0));if(b.length>max)throw Error('Copia inválida');return b;}
+  const random=n=>crypto.getRandomValues(new Uint8Array(n));
+  function cleanCollection(v){
+    if(!v||!Array.isArray(v.favorites)||!Array.isArray(v.playlists)||v.favorites.length>1000||v.playlists.length>30||v.favorites.some(id=>!validId(id))||new Set(v.favorites).size!==v.favorites.length)throw Error('Colección inválida');
+    const seen=new Set(),playlists=v.playlists.map(p=>{if(!p||typeof p.id!=='string'||!/^[a-f0-9-]{36}$/.test(p.id)||seen.has(p.id)||typeof p.name!=='string'||!p.name.trim()||p.name.length>60||/[\u0000-\u001f\u007f]/.test(p.name)||!Array.isArray(p.ids)||p.ids.length>300||p.ids.some(id=>!validId(id))||new Set(p.ids).size!==p.ids.length)throw Error('Lista inválida');seen.add(p.id);return {id:p.id,name:p.name,ids:p.ids.slice()};});
+    return {favorites:v.favorites.slice(),playlists};
+  }
+  function readCollectionVault(slot){if(![1,2].includes(slot))return null;try{const v=JSON.parse(localStorage.getItem(collectionKey+slot)||'null');return v?.version===1&&v.slot===slot&&typeof v.id==='string'&&/^[a-f0-9-]{36}$/.test(v.id)?v:null;}catch{return null;}}
+  const vaultAAD=(slot,id,kind)=>encoder.encode('woodstock-offline-v1:'+slot+':'+id+':'+kind);
+  async function passwordKey(pass,salt){if(typeof pass!=='string'||pass.length<12||pass.length>256)throw Error('Usa una frase local de 12 a 256 caracteres.');const base=await crypto.subtle.importKey('raw',encoder.encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
+  async function sealCollection(v,collection){
+    const data=encoder.encode(JSON.stringify(cleanCollection(collection)));if(data.length>240000)throw Error('Colección demasiado grande');
+    const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']),iv=random(12);
+    const pub=await crypto.subtle.importKey('spki',from64(v.pub,1024),{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
+    const wrapped=await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,await crypto.subtle.exportKey('raw',key));
+    const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:vaultAAD(v.slot,v.id,'collection')},key,data);
+    return {...v,wrapped:to64(wrapped),iv:to64(iv),cipher:to64(cipher),savedAt:Date.now()};
+  }
+  async function enableCollection(slot,pass,collection){
+    if(![1,2].includes(slot))throw Error('Perfil inválido');cleanCollection(collection);
+    const id=crypto.randomUUID(),salt=random(16),iv=random(12),key=await passwordKey(pass,salt);
+    const pair=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt']);
+    const secret=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:vaultAAD(slot,id,'private')},key,await crypto.subtle.exportKey('pkcs8',pair.privateKey));
+    const vault={version:1,slot,id,salt:to64(salt),privateIV:to64(iv),secret:to64(secret),pub:to64(await crypto.subtle.exportKey('spki',pair.publicKey))};
+    localStorage.setItem(collectionKey+slot,JSON.stringify(await sealCollection(vault,collection)));
+  }
+  const collectionTasks=new Map();
+  function refreshCollection(slot,collection){
+    const v=readCollectionVault(slot);if(!v)return Promise.resolve(false);
+    const data=cleanCollection(collection),prior=collectionTasks.get(slot)||Promise.resolve();
+    const task=prior.catch(()=>{}).then(async()=>{if(readCollectionVault(slot)?.id!==v.id)return false;const next=await sealCollection(v,data);if(readCollectionVault(slot)?.id!==v.id)return false;localStorage.setItem(collectionKey+slot,JSON.stringify(next));return true;});
+    collectionTasks.set(slot,task);return task;
+  }
+  async function unlockCollection(slot,pass){
+    const v=readCollectionVault(slot);if(!v)throw Error('No hay una copia privada guardada.');
+    try{const key=await passwordKey(pass,from64(v.salt,16));
+      const pkcs=await crypto.subtle.decrypt({name:'AES-GCM',iv:from64(v.privateIV,12),additionalData:vaultAAD(slot,v.id,'private')},key,from64(v.secret,4096));
+      const priv=await crypto.subtle.importKey('pkcs8',pkcs,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+      const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},priv,from64(v.wrapped,256));
+      const dataKey=await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['decrypt']);
+      const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:from64(v.iv,12),additionalData:vaultAAD(slot,v.id,'collection')},dataKey,from64(v.cipher,240016));
+      return cleanCollection(JSON.parse(decoder.decode(data)));
+    }catch{throw Error('Frase incorrecta o copia no válida.');}
+  }
+  function forgetCollection(slot){if([1,2].includes(slot))localStorage.removeItem(collectionKey+slot);}
+  function hasCollection(slot){return Boolean(readCollectionVault(slot));}
+  const shellVersion='woodstock-private-static-v10';
   function workerVersion(worker){return new Promise(resolve=>{if(!worker)return resolve(null);const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();resolve(null)},1200);channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};try{worker.postMessage('woodstock-shell-version',[channel.port2]);}catch{clearTimeout(timer);channel.port1.close();resolve(null);}});}
   let preparing=null;
   function prepareShell(){if(preparing)return preparing;preparing=(async()=>{
     if(!navigator.serviceWorker)return false;
     const scopes=['/woodstock-private.html','/woodstock-account-preview.html','/woodstock.html'];
-    const regs=await Promise.all(scopes.map(scope=>navigator.serviceWorker.register('/woodstock-private-sw.js?v=9',{scope,updateViaCache:'none'})));
+    const regs=await Promise.all(scopes.map(scope=>navigator.serviceWorker.register('/woodstock-private-sw.js?v=10',{scope,updateViaCache:'none'})));
     const deadline=Date.now()+25000;
     while(Date.now()<deadline){
       const versions=await Promise.all(regs.map(r=>workerVersion(r.active)));
       const controller=await workerVersion(navigator.serviceWorker.controller);
       if(versions.every(v=>v===shellVersion)&&controller===shellVersion){
         const cache=await caches.open(shellVersion);
-        const files=['/woodstock-player-shell.html','/woodstock-offline.html','/woodstock-offline-store.js?v=9','/solange-theme.js?v=1','/solange-theme.css?v=2'];
+        const files=['/woodstock-player-shell.html','/woodstock-offline.html','/woodstock-offline-store.js?v=10','/solange-theme.js?v=1','/solange-theme.css?v=2'];
         if((await Promise.all(files.map(p=>cache.match(p)))).every(Boolean))return true;
       }
       await new Promise(r=>setTimeout(r,350));
     }
     return false;
   })().catch(()=>false).finally(()=>{preparing=null});return preparing;}
-  return {save,list,clear,rememberProfiles,profiles,prepareShell,saveMetadata,saveCover,metadata,soundSettings,rememberSound};
+  return {save,list,clear,rememberProfiles,profiles,prepareShell,saveMetadata,saveCover,metadata,soundSettings,rememberSound,enableCollection,refreshCollection,unlockCollection,forgetCollection,hasCollection};
 })();
