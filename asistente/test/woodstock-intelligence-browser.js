@@ -370,7 +370,7 @@ const server=http.createServer((req,res)=>{
    await page.locator('[data-slot="'+slot+'"]').click();
    assert.equal(await page.locator('#login').isVisible(),true);
    assert.equal(await page.locator('#login input[type=password]').isDisabled(),true);
-   assert.equal(await page.locator('#login-name').textContent(),slot===0?'Tu perfil':'Su perfil');
+   assert.equal(await page.locator('#login-name').textContent(),'Perfil '+(slot+1));
    await page.locator('#forgot').click();
    assert.equal(await page.locator('#recovery').isVisible(),true);
    await page.locator('#email-recovery').click();
