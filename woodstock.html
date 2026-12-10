@@ -1050,7 +1050,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
             const t=byId.get(event.trackId);if(!t)continue;
             const key='file:'+t.name.slice(0,180)+'|'+t.file.size,old=memory.tracks[key];
             const title=t.name.replace(/\.[^.]+$/,'').slice(0,100);
-            memory.tracks[key]={title:old?.title||title,artist:old?.artist||'',genre:old?.genre||'',plays:(old?.plays||0)+1,finished:old?.finished||0,skipped:old?.skipped||0,last:Math.max(old?.last||0,event.at)};
+            memory.tracks[key]={title:old?.title||title,artist:old?.artist||'',genre:old?.genre||'',plays:(old?.plays||0)+1,finished:(old?.finished||0)+Number(event.outcome==='finished'),skipped:(old?.skipped||0)+Number(event.outcome==='skipped'),last:Math.max(old?.last||0,event.at)};
             memory.recent.push({title:memory.tracks[key].title,artist:memory.tracks[key].artist,genre:memory.tracks[key].genre,key,at:event.at});
           }
           memory.recent=memory.recent.sort((a,b)=>b.at-a.at).slice(0,60);
@@ -1375,7 +1375,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       let musicMemory=loadMusicMemory();
       let musicMemoryEnabled=readSetting('woodstock-memory-enabled')!=='false';
       let musicMemoryShare=readSetting('woodstock-memory-share')!=='false';
-      let memoryCounted=false;
+      let memoryCounted=false,privateMemoryPlay=null;
       function memoryClean(value,limit=100){return String(value||'').replace(/[\r\n\t]/g,' ').trim().slice(0,limit);}
       function memoryTrackKey(track){return track?'file:'+memoryClean(track.file?.name||track.title||track.id,180)+'|'+(track.file?.size||0):'';}
       function memoryTrackMetadata(track){return {title:memoryClean(track.title||track.file?.name?.replace(/\.[^.]+$/,'')||'Sin título'),artist:memoryClean(track.artist),genre:memoryClean(track.genre)};}
@@ -1406,13 +1406,18 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         musicMemory.tracks[key]={...data,plays:(old?.plays||0)+1,finished:old?.finished||0,skipped:old?.skipped||0,last:now};
         musicMemory.recent.unshift({...data,key,at:now});
         memoryCounted=true;saveMusicMemory();
-        if(typeof privateMode!=='undefined'&&privateMode&&privateHistoryState?.enabled&&/^[a-f0-9]{64}$/.test(track.cloudId||''))privateWrite('history',{type:'play',id:crypto.randomUUID(),trackId:track.cloudId,name:track.file.name}).catch(()=>{});
+        privateMemoryPlay=null;
+        if(typeof privateMode!=='undefined'&&privateMode&&privateHistoryState?.enabled&&/^[a-f0-9]{64}$/.test(track.cloudId||'')){const id=crypto.randomUUID();privateMemoryPlay={id,trackId:track.cloudId,outcome:null};privateWrite('history',{type:'play',id,trackId:track.cloudId,name:track.file.name}).catch(()=>{});}
+      }
+      function recordPrivateMusicOutcome(track,outcome){
+        if(typeof privateMode==='undefined'||!privateMode||!privateMemoryPlay||privateMemoryPlay.trackId!==track?.cloudId||privateMemoryPlay.outcome||!privateHistoryState?.enabled)return;
+        privateMemoryPlay.outcome=outcome;privateWrite('history',{type:'outcome',id:privateMemoryPlay.id,outcome}).catch(()=>{});
       }
       // Only count an explicit early Next as a weak negative signal.
       function recordEarlySkip(track){
         if(!musicMemoryEnabled||!memoryCounted||!track||audio.paused||!Number.isFinite(audio.duration)||audio.duration<=0||audio.currentTime<2||audio.currentTime>Math.min(30,audio.duration*0.25))return;
         const row=musicMemory.tracks[memoryTrackKey(track)];
-        if(row){row.skipped=(row.skipped||0)+1;saveMusicMemory();}
+        if(row){row.skipped=(row.skipped||0)+1;saveMusicMemory();recordPrivateMusicOutcome(track,'skipped');}
       }
       function musicAffinity(row){
         const plays=Math.max(0,Number(row.plays)||0),finished=Math.min(plays,Math.max(0,Number(row.finished)||0)),skipped=Math.min(plays,Math.max(0,Number(row.skipped)||0));
@@ -1421,7 +1426,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       function recordMusicCompletion(track){
         if(!musicMemoryEnabled||!track||!memoryCounted)return;
         const row=musicMemory.tracks[memoryTrackKey(track)];
-        if(row){row.finished=(row.finished||0)+1;saveMusicMemory();}
+        if(row){row.finished=(row.finished||0)+1;saveMusicMemory();recordPrivateMusicOutcome(track,'finished');}
       }
       function preferenceSignals(preferences,normalize){
         return (preferences||[]).map(p=>{

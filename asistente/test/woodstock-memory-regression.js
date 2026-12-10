@@ -16,7 +16,7 @@ const newer={tracks:{[key]:{title:'Test',plays:3,finished:1,skipped:2,last:2}}};
 const merged=combine([{payload:{memory:old}},{payload:{memory:newer}}]).tracks[key];
 assert.deepEqual([merged.plays,merged.finished,merged.skipped],[7,4,2]);
 assert.equal(sanitize({tracks:{[key]:{skipped:-5}}}).tracks[key].skipped,0);
-const start=script.indexOf('function recordEarlySkip('),end=script.indexOf('function recordMusicCompletion(',start);
+const start=script.indexOf('function recordPrivateMusicOutcome('),end=script.indexOf('function preferenceSignals(',start);
 assert.ok(start>=0&&end>start);
 const ctx=vm.createContext({musicMemoryEnabled:true,memoryCounted:true,audio:{paused:false,duration:180,currentTime:12},musicMemory:{tracks:{[key]:{plays:4,finished:2}}},memoryTrackKey:()=>key,saveMusicMemory:()=>{}});
 vm.runInContext(script.slice(start,end),ctx);
@@ -26,6 +26,17 @@ ctx.audio.currentTime=0;ctx.recordEarlySkip({});assert.equal(ctx.musicMemory.tra
 ctx.audio.currentTime=12;ctx.audio.paused=true;ctx.recordEarlySkip({});assert.equal(ctx.musicMemory.tracks[key].skipped,1);
 assert.equal(ctx.musicAffinity({plays:4,finished:2,skipped:1}),ctx.musicAffinity({plays:4,finished:2}));
 assert.ok(ctx.musicAffinity({plays:4,finished:3})>ctx.musicAffinity({plays:4,finished:0,skipped:3}));
+const operations=[];
+Object.assign(ctx,{privateMode:true,privateHistoryState:{enabled:true},privateMemoryPlay:{id:'test-play',trackId:'track-a',outcome:null},privateWrite:(action,operation)=>{operations.push({action,operation});return Promise.resolve({});}});
+ctx.audio.paused=false;
+ctx.recordEarlySkip({cloudId:'track-b'});assert.equal(operations.length,0);
+ctx.recordEarlySkip({cloudId:'track-a'});assert.equal(operations.length,1);
+assert.equal(operations[0].operation.outcome,'skipped');
+ctx.recordMusicCompletion({cloudId:'track-a'});assert.equal(operations.length,1);
+ctx.privateMemoryPlay={id:'test-play-2',trackId:'track-a',outcome:null};
+ctx.recordMusicCompletion({cloudId:'track-a'});assert.equal(operations.length,2);assert.equal(operations[1].operation.outcome,'finished');
+ctx.privateMemoryPlay={id:'test-play-3',trackId:'track-a',outcome:null};ctx.privateHistoryState.enabled=false;
+ctx.recordMusicCompletion({cloudId:'track-a'});assert.equal(operations.length,2);
 console.log('Woodstock memory regression checks passed');
 
 const micStart=script.indexOf('function supportsFilteredMic('),micEnd=script.indexOf('function canListen()',micStart);
