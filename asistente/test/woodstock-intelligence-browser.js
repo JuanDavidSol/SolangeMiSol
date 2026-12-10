@@ -774,6 +774,10 @@ const server=http.createServer((req,res)=>{
      const c=document.createElement('canvas');c.width=c.height=4;const avatar=c.toDataURL('image/jpeg');
      WoodstockOffline.rememberProfiles([{slot:1,displayName:'David',avatar,email:'private@example.invalid',token:'never-cache'},{slot:2,displayName:'Solange',avatar}]);
      if(WoodstockOffline.profiles().some(p=>Object.keys(p).sort().join(',')!=='avatar,displayName,slot'))throw Error('Private data in selector');
+     WoodstockOffline.rememberSound(1,{'sonora-volume':'0.31','sonora-crossfade':'4','sonora-ai-key':'never-cache','sonora-playlists':'private','sonora-eq':'invalid','woodstock-music-memory-v1':'private'});
+     WoodstockOffline.rememberSound(2,{'sonora-volume':'0.67','sonora-crossfade':'7'});
+     const a=WoodstockOffline.soundSettings(1),b=WoodstockOffline.soundSettings(2);
+     if(Object.keys(a).sort().join(',')!=='sonora-crossfade,sonora-volume'||a['sonora-volume']!=='0.31'||b['sonora-volume']!=='0.67')throw Error('Unsafe or mixed offline settings');
      for(const scope of ['/woodstock-private.html','/woodstock-account-preview.html','/woodstock.html']){
        const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope});
        if(!reg.active)await new Promise((resolve,reject)=>{const w=reg.installing||reg.waiting;if(!w)return reject(Error('Missing worker'));w.addEventListener('statechange',()=>{if(w.state==='activated')resolve();else if(w.state==='redundant')reject(Error('Worker failed'));});if(w.state==='activated')resolve();});
@@ -788,6 +792,7 @@ const server=http.createServer((req,res)=>{
    await offlinePage.waitForURL('**/woodstock-private.html?slot=1&offline=1');
    await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
    assert.match(await offlinePage.locator('#private-profile-menu > summary').textContent(),/David/);
+   await offlinePage.waitForFunction(()=>document.querySelector('#volume').value==='0.31');
    assert.equal(await offlinePage.locator('#private-profile-menu').getByRole('button',{name:'Correo y contraseña'}).count(),0);
    await offlinePage.getByRole('button',{name:'Reproducir Offline verified.wav',exact:true}).click();
    await offlinePage.waitForFunction(()=>document.querySelector('#audio-player').currentTime>0);
@@ -798,8 +803,13 @@ const server=http.createServer((req,res)=>{
    await offlinePage.waitForURL('**/woodstock-private.html?slot=2&offline=1');
    await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
    assert.match(await offlinePage.locator('#private-profile-menu > summary').textContent(),/Solange/);
+   await offlinePage.waitForFunction(()=>document.querySelector('#volume').value==='0.67');
+   await offlinePage.locator('#volume').evaluate(el=>{el.value='0.42';el.dispatchEvent(new Event('input',{bubbles:true}));});
+   await offlinePage.waitForFunction(()=>WoodstockOffline.soundSettings(2)['sonora-volume']==='0.42');
    await offlinePage.reload({waitUntil:'domcontentloaded'});
    await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
+   await offlinePage.waitForFunction(()=>document.querySelector('#volume').value==='0.42');
+   assert.equal(await offlinePage.evaluate(()=>WoodstockOffline.soundSettings(1)['sonora-volume']),'0.31');
    assert.equal(offlineErrors.length,0,offlineErrors.join('\n'));
  }finally{await offlineContext.close();}
  console.log('Chromium Intelligence: local commands, mocked Gemini tool routing, mutation safeguards, analysis batch and DJ session passed');
