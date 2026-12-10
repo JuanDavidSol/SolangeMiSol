@@ -52,25 +52,36 @@ function cleanStudioAnalysis(v){
   }
   function soundSettings(slot){if(![1,2].includes(slot))return {};try{return cleanSound(JSON.parse(localStorage.getItem(soundKey+slot)||'{}'));}catch{return {};}}
   function rememberSound(slot,values){if(![1,2].includes(slot))return;try{const patch=cleanSound(values);if(Object.keys(patch).length)localStorage.setItem(soundKey+slot,JSON.stringify({...soundSettings(slot),...patch}));}catch{}}
-  const shellVersion='woodstock-private-static-v9';
+  // Opt-in by project owner: favorites and playlist names are visible to anyone
+  // using this browser's offline selector. No account credentials or memories.
+  const collectionKey='woodstock-offline-lists-v1:';
+  function cleanCollection(v){
+    if(!v||!Array.isArray(v.favorites)||!Array.isArray(v.playlists)||v.favorites.length>1000||v.playlists.length>30||v.favorites.some(id=>!validId(id))||new Set(v.favorites).size!==v.favorites.length)return null;
+    const seen=new Set(),playlists=[];
+    for(const p of v.playlists){if(!p||typeof p.id!=='string'||!/^[a-f0-9-]{36}$/.test(p.id)||seen.has(p.id)||typeof p.name!=='string'||!p.name.trim()||p.name.length>60||/[\u0000-\u001f\u007f]/.test(p.name)||!Array.isArray(p.ids)||p.ids.length>300||p.ids.some(id=>!validId(id))||new Set(p.ids).size!==p.ids.length)return null;seen.add(p.id);playlists.push({id:p.id,name:p.name,ids:p.ids.slice()});}
+    return {favorites:v.favorites.slice(),playlists};
+  }
+  function collection(slot){if(![1,2].includes(slot))return {favorites:[],playlists:[]};try{return cleanCollection(JSON.parse(localStorage.getItem(collectionKey+slot)||'null'))||{favorites:[],playlists:[]};}catch{return {favorites:[],playlists:[]};}}
+  function rememberCollection(slot,value){if(![1,2].includes(slot))return false;const data=cleanCollection(value);if(!data)return false;try{localStorage.setItem(collectionKey+slot,JSON.stringify(data));return true;}catch{return false;}}
+  const shellVersion='woodstock-private-static-v10';
   function workerVersion(worker){return new Promise(resolve=>{if(!worker)return resolve(null);const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();resolve(null)},1200);channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};try{worker.postMessage('woodstock-shell-version',[channel.port2]);}catch{clearTimeout(timer);channel.port1.close();resolve(null);}});}
   let preparing=null;
   function prepareShell(){if(preparing)return preparing;preparing=(async()=>{
     if(!navigator.serviceWorker)return false;
     const scopes=['/woodstock-private.html','/woodstock-account-preview.html','/woodstock.html'];
-    const regs=await Promise.all(scopes.map(scope=>navigator.serviceWorker.register('/woodstock-private-sw.js?v=9',{scope,updateViaCache:'none'})));
+    const regs=await Promise.all(scopes.map(scope=>navigator.serviceWorker.register('/woodstock-private-sw.js?v=10',{scope,updateViaCache:'none'})));
     const deadline=Date.now()+25000;
     while(Date.now()<deadline){
       const versions=await Promise.all(regs.map(r=>workerVersion(r.active)));
       const controller=await workerVersion(navigator.serviceWorker.controller);
       if(versions.every(v=>v===shellVersion)&&controller===shellVersion){
         const cache=await caches.open(shellVersion);
-        const files=['/woodstock-player-shell.html','/woodstock-offline.html','/woodstock-offline-store.js?v=9','/solange-theme.js?v=1','/solange-theme.css?v=2'];
+        const files=['/woodstock-player-shell.html','/woodstock-offline.html','/woodstock-offline-store.js?v=10','/solange-theme.js?v=1','/solange-theme.css?v=2'];
         if((await Promise.all(files.map(p=>cache.match(p)))).every(Boolean))return true;
       }
       await new Promise(r=>setTimeout(r,350));
     }
     return false;
   })().catch(()=>false).finally(()=>{preparing=null});return preparing;}
-  return {save,list,clear,rememberProfiles,profiles,prepareShell,saveMetadata,saveCover,metadata,soundSettings,rememberSound};
+  return {save,list,clear,rememberProfiles,profiles,prepareShell,saveMetadata,saveCover,metadata,soundSettings,rememberSound,collection,rememberCollection};
 })();
