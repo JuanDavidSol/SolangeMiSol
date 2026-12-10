@@ -1,5 +1,5 @@
 'use strict';
-// Only common audio bytes, filenames and hashes. Never account/profile/history data.
+// Common audio and metadata, display-only profiles and non-sensitive sound settings. Never tokens or personal memories.
 window.WoodstockOffline=(()=>{
   const validId=id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id);
   function open(){return new Promise((resolve,reject)=>{const r=indexedDB.open('woodstock-shared-offline-v1',2);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('audio'))r.result.createObjectStore('audio',{keyPath:'id'});if(!r.result.objectStoreNames.contains('metadata'))r.result.createObjectStore('metadata',{keyPath:'id'});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Almacenamiento bloqueado'));});}
@@ -35,25 +35,42 @@ function cleanStudioAnalysis(v){
   function cleanProfiles(value){if(!Array.isArray(value))return [];return [1,2].map(slot=>{const p=value.find(x=>x?.slot===slot);return {slot,displayName:typeof p?.displayName==='string'&&p.displayName.trim()?p.displayName.slice(0,32):'Perfil '+slot,avatar:validAvatar(p?.avatar)?p.avatar:null};});}
   function rememberProfiles(value){try{const cleaned=cleanProfiles(value);if(cleaned.length===2)localStorage.setItem(profileKey,JSON.stringify(cleaned));}catch{}}
   function profiles(){try{return cleanProfiles(JSON.parse(localStorage.getItem(profileKey)||'[]'));}catch{return [];}}
-  const shellVersion='woodstock-private-static-v8';
+  // Only non-sensitive sound controls, not personal music, history, account or credentials.
+  const soundKey='woodstock-offline-sound-v1:';
+  function cleanSound(value){
+    const out={};if(!value||typeof value!=='object'||Array.isArray(value))return out;
+    const bool=['sonora-shuffle','sonora-skipsilence','sonora-accent','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-aurora-ui'];
+    const ranges={'sonora-volume':[0,1],'sonora-last-volume':[0,1],'sonora-rate':[.5,2],'sonora-crossfade':[0,15]};
+    for(const [k,v] of Object.entries(value)){
+      if(typeof v!=='string')continue;
+      if(bool.includes(k)&&['true','false'].includes(v))out[k]=v;
+      else if(Object.hasOwn(ranges,k)&&v.trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=ranges[k][0]&&Number(v)<=ranges[k][1])out[k]=v;
+      else if(k==='sonora-repeat'&&['off','all','one'].includes(v))out[k]=v;
+      else if(k==='woodstock-smart-mix-style'&&['short','balanced','long'].includes(v))out[k]=v;
+      else if(k==='sonora-eq'){try{const a=JSON.parse(v);if(Array.isArray(a)&&a.length===5&&a.every(n=>Number.isFinite(n)&&n>=-12&&n<=12))out[k]=JSON.stringify(a);}catch{}}
+    }return out;
+  }
+  function soundSettings(slot){if(![1,2].includes(slot))return {};try{return cleanSound(JSON.parse(localStorage.getItem(soundKey+slot)||'{}'));}catch{return {};}}
+  function rememberSound(slot,values){if(![1,2].includes(slot))return;try{const patch=cleanSound(values);if(Object.keys(patch).length)localStorage.setItem(soundKey+slot,JSON.stringify({...soundSettings(slot),...patch}));}catch{}}
+  const shellVersion='woodstock-private-static-v9';
   function workerVersion(worker){return new Promise(resolve=>{if(!worker)return resolve(null);const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();resolve(null)},1200);channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};try{worker.postMessage('woodstock-shell-version',[channel.port2]);}catch{clearTimeout(timer);channel.port1.close();resolve(null);}});}
   let preparing=null;
   function prepareShell(){if(preparing)return preparing;preparing=(async()=>{
     if(!navigator.serviceWorker)return false;
     const scopes=['/woodstock-private.html','/woodstock-account-preview.html','/woodstock.html'];
-    const regs=await Promise.all(scopes.map(scope=>navigator.serviceWorker.register('/woodstock-private-sw.js?v=8',{scope,updateViaCache:'none'})));
+    const regs=await Promise.all(scopes.map(scope=>navigator.serviceWorker.register('/woodstock-private-sw.js?v=9',{scope,updateViaCache:'none'})));
     const deadline=Date.now()+25000;
     while(Date.now()<deadline){
       const versions=await Promise.all(regs.map(r=>workerVersion(r.active)));
       const controller=await workerVersion(navigator.serviceWorker.controller);
       if(versions.every(v=>v===shellVersion)&&controller===shellVersion){
         const cache=await caches.open(shellVersion);
-        const files=['/woodstock-player-shell.html','/woodstock-offline.html','/woodstock-offline-store.js?v=8','/solange-theme.js?v=1','/solange-theme.css?v=2'];
+        const files=['/woodstock-player-shell.html','/woodstock-offline.html','/woodstock-offline-store.js?v=9','/solange-theme.js?v=1','/solange-theme.css?v=2'];
         if((await Promise.all(files.map(p=>cache.match(p)))).every(Boolean))return true;
       }
       await new Promise(r=>setTimeout(r,350));
     }
     return false;
   })().catch(()=>false).finally(()=>{preparing=null});return preparing;}
-  return {save,list,clear,rememberProfiles,profiles,prepareShell,saveMetadata,saveCover,metadata};
+  return {save,list,clear,rememberProfiles,profiles,prepareShell,saveMetadata,saveCover,metadata,soundSettings,rememberSound};
 })();
