@@ -100,8 +100,8 @@ async function testAccounts(){
  }
  assert.equal((await sharedCall('gemini/models','GET',undefined,'',1)).status,401);
  assert.equal(geminiCalls,4);
- const legacyKey='synthetic_legacy_key_only_for_test';
- assert.equal((await call('gemini-credential','POST',{remember:true,key:legacyKey},a.cookie,1)).status,200);
+ const legacyGeminiKey='synthetic_legacy_key_only_for_test';
+ assert.equal((await call('gemini-credential','POST',{remember:true,key:legacyGeminiKey},a.cookie,1)).status,200);
  assert.deepEqual((await call('gemini-credential','GET',undefined,a.cookie,1)).output,{remembered:true});
  assert.equal((await call('gemini-credential','POST',{remember:false},a.cookie,1)).status,200);
  const badGateway=createAccountGateway({...env,WOODSTOCK_GEMINI_API_KEY:'invalid'},fake,()=>now,library);
