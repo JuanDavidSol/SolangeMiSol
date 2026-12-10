@@ -4429,6 +4429,13 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         if(studioPrepared){studioPrepared.audio.removeAttribute('src');studioPrepared.audio.load();}
         const probe=new Audio();probe.preload='auto';probe.src=localTrackSource(t);studioPrepared={track:t,audio:probe};
       }
+      function studioCopyReady(track,active,next){
+        return !!(track&&active&&!track.remoteOnly&&(track===active||track===next));
+      }
+      function refreshStudioAfterDownload(track){
+        const active=tracks[activeIndex];
+        if(studioCopyReady(track,active,peekStudioNext()))scheduleStudioPrepare(active);
+      }
       function scheduleStudioPrepare(track){
         clearTimeout(studioPrepareTimer);studioPrepareTimer=setTimeout(async()=>{
           if(tracks[activeIndex]!==track)return;
@@ -7959,7 +7966,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           try{await writeRecord(recordFor(track),true);}catch(error){URL.revokeObjectURL(track.url);Object.assign(track,previous);if(error?.name==='QuotaExceededError')offlineQuotaUntil=Date.now()+300000;throw error;}
           if(!quiet)showToast('Disponible sin conexión: '+labelOf(track));
           showOfflineStatus();
-          scheduleRender();return true;
+          refreshStudioAfterDownload(track);scheduleRender();return true;
         }catch(error){if(!quiet)showToast('No se pudo guardar la canción offline.');return false;}
         finally{track.offlineDownloading=false;}
       }
@@ -8274,7 +8281,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
                 await WoodstockOffline.save(t.cloudId,t.file.name,blob);
                 if(!tracks.includes(t)){await privateForgetCopies([t.cloudId]).catch(()=>{});continue;}
                 if(privateLeaving)break;
-                t.file=new File([blob],t.file.name,{type:t.file.type||blob.type});t.url=URL.createObjectURL(t.file);t.remoteOnly=false;failedOfflineCopies.delete(t.cloudId);if(t.privateMetadataReady&&t.identifyDiagnostic?.reason==='local-copy-required')queuePrivateReview(t,true);renderTracks();
+                t.file=new File([blob],t.file.name,{type:t.file.type||blob.type});t.url=URL.createObjectURL(t.file);t.remoteOnly=false;refreshStudioAfterDownload(t);failedOfflineCopies.delete(t.cloudId);if(t.privateMetadataReady&&t.identifyDiagnostic?.reason==='local-copy-required')queuePrivateReview(t,true);renderTracks();
               }catch(e){
                 if(e?.name==='QuotaExceededError'){quota=true;break;}
                 if([401,403,409].includes(e?.status)){offlineRetryAt=Date.now()+120000;break;}

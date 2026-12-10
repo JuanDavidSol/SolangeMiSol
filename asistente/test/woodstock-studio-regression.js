@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../../woodstock.html'),'utf8');
 const extract=(start,end)=>html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start)));
-const measure=new Function(extract('function studioMeasure(','async function analyzeStudioTrack(')+';return studioMeasure;')();
+const measure=new Function(extract('function studioMeasure(','const studioPendingKey=')+';return studioMeasure;')();
 const gain=new Function('studioFlags',extract('function studioGain(','function stopStudioTail(')+';return studioGain;')({normalize:true});
 const sr=48000,n=sr*8,tone=new Float32Array(n),quiet=new Float32Array(n),pulse=new Float32Array(n),silent=new Float32Array(n);
 for(let i=0;i<n;i++){tone[i]=.1*Math.sin(2*Math.PI*1000*i/sr);quiet[i]=tone[i]*.5;pulse[i]=.35*Math.exp(-30*((i/sr)%0.5))*Math.sin(2*Math.PI*120*i/sr);}
@@ -14,4 +14,17 @@ assert.equal(d.lufs,null);
 assert(gain({studioAnalysis:{lufs:-25,peakDb:-.5}})<1);
 assert(gain({studioAnalysis:{lufs:-9,peakDb:-.1}})<1);
 assert(gain({studioAnalysis:{lufs:-25,peakDb:-9}})<=Math.pow(10,6/20));
-console.log('Studio synthetic regression checks passed');
+const copyReady=new Function(extract('function studioCopyReady(','function refreshStudioAfterDownload(')+';return studioCopyReady;')();
+const active={id:'a',remoteOnly:false},next={id:'b',remoteOnly:false},other={id:'c',remoteOnly:false};
+assert.equal(copyReady(active,active,next),true);
+assert.equal(copyReady(next,active,next),true);
+assert.equal(copyReady(other,active,next),false);
+assert.equal(copyReady(active,null,next),false);
+assert.equal(copyReady(null,active,next),false);
+assert.equal(copyReady({...next,remoteOnly:true},active,next),false);
+const scheduled=[];
+const refresh=new Function('tracks','activeIndex','peekStudioNext','scheduleStudioPrepare',extract('function studioCopyReady(','function scheduleStudioPrepare(')+';return refreshStudioAfterDownload;')([active,next,other],0,()=>next,t=>scheduled.push(t.id));
+refresh(active);refresh(next);refresh(other);assert.deepEqual(scheduled,['a','a']);
+assert(html.includes('t.remoteOnly=false;refreshStudioAfterDownload(t);'));
+assert(html.includes('refreshStudioAfterDownload(track);scheduleRender();return true;'));
+console.log('Studio synthetic regression and downloaded audio preparation checks passed');
