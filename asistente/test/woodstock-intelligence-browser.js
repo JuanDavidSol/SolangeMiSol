@@ -409,6 +409,7 @@ const server=http.createServer((req,res)=>{
  let activeAccount=0,pendingEmail=false,oldConfirmed=false,activeEmail='david@example.invalid',resetRequested=false;
  const testAvatar=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=4;return c.toDataURL('image/jpeg');});
  let failPrivateMemory=false,failedMemoryWrites=0,savedGeminiForTest=false,proxyCalls=0,proxyFailure=null,proxyAttempts=[];
+ const playbackBySlot={1:{revision:null,values:{}},2:{revision:null,values:{}}},playbackWrites=[];
  const fallbackModels=['gemini-test','gemini-9-flash-lite','gemini-8-flash','gemini-7-flash','gemini-6-flash','gemini-5-flash','gemini-4-flash','gemini-3-flash'];
  const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};const tastes={1:{revision:null,terms:[]},2:{revision:null,terms:[]}};const notes={1:{revision:null,enabled:false,notes:[]},2:{revision:null,enabled:false,notes:[]}};
  await page.route('**/api/woodstock-account/**',async route=>{
@@ -420,6 +421,12 @@ const server=http.createServer((req,res)=>{
    if(new URL(req.url()).pathname.includes('/library/stream/')){
      assert.equal(new URL(req.url()).searchParams.get('slot'),String(activeAccount));
      return route.fulfill({status:200,contentType:'audio/wav',body:wav(2,440)});
+   }
+   if(action==='playback'){
+     const slot=Number(req.headers()['x-woodstock-slot']);if(slot!==activeAccount)return reply({error:'Wrong profile'},409);
+     const state=playbackBySlot[slot];
+     if(req.method()==='POST'){if(b.revision!==state.revision)return reply({error:'Conflict'},409);playbackWrites.push(b.patch);state.values={...state.values,...b.patch};state.revision='rev-'+(++revision);}
+     return reply({playback:state});
    }
    if(action==='gemini-credential')return reply({remembered:savedGeminiForTest&&activeAccount===1,...(savedGeminiForTest?{shared:true}:{})});
    if(new URL(req.url()).pathname.includes('/gemini/')){
@@ -485,6 +492,16 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.locator('#memory-enabled').isDisabled(),true);
  assert.match(await page.locator('#memory-stats').textContent(),/no disponible temporalmente/);
  assert.equal(failedMemoryWrites,0);
+ const connectPanel=page.locator('details.cloud-library').filter({has:page.getByText('↻ Woodstock Connect · Mi reproducción',{exact:true})});
+ await connectPanel.locator('summary').click();
+ playbackBySlot[1]={revision:'remote-sound',values:{'sonora-rate':'1.25','sonora-crossfade':'4','sonora-eq':'[1,2,3,4,5]','woodstock-studio-space':'true','sonora-volume':'0.25',queue:['b'.repeat(64)],resume:{id:'a'.repeat(64),position:12}}};
+ const beforeSyncWrites=playbackWrites.length;
+ await connectPanel.getByRole('button',{name:'Sincronizar ahora',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#playback-rate').value==='1.25'&&document.querySelector('#set-crossfade').value==='4'&&document.querySelector('#studio-space').checked);
+ assert.equal(await page.locator('#volume').inputValue(),'0.8');
+ assert.equal(await page.locator('#audio-player').evaluate(el=>el.paused),true);
+ assert.equal(playbackWrites.length,beforeSyncWrites);
+ assert.match(await connectPanel.textContent(),/Continuar:/);
  await page.locator('#open-settings').click();
  assert.equal(await page.locator('#set-key').inputValue(),'');
  assert.equal(await page.locator('#set-remember-key').isChecked(),true);
