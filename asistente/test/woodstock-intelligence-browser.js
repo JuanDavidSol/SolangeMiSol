@@ -778,6 +778,16 @@ const server=http.createServer((req,res)=>{
      WoodstockOffline.rememberSound(2,{'sonora-volume':'0.67','sonora-crossfade':'7'});
      const a=WoodstockOffline.soundSettings(1),b=WoodstockOffline.soundSettings(2);
      if(Object.keys(a).sort().join(',')!=='sonora-crossfade,sonora-volume'||a['sonora-volume']!=='0.31'||b['sonora-volume']!=='0.67')throw Error('Unsafe or mixed offline settings');
+     const pass='Synthetic offline phrase 123',other='Separate offline phrase 456';
+     const playlist={id:'11111111-1111-4111-8111-111111111111',name:'Private David list',ids:[id]};
+     await WoodstockOffline.enableCollection(1,pass,{favorites:[],playlists:[]});
+     await WoodstockOffline.refreshCollection(1,{favorites:[id],playlists:[playlist]});
+     await WoodstockOffline.enableCollection(2,other,{favorites:[],playlists:[{...playlist,name:'Private Solange list'}]});
+     if(localStorage.getItem('woodstock-offline-collection-v1:1').includes('Private David list')||localStorage.getItem('woodstock-offline-collection-v1:1').includes(pass))throw Error('Plaintext collection');
+     let denied=false;try{await WoodstockOffline.unlockCollection(1,other);}catch{denied=true;}if(!denied)throw Error('Wrong passphrase accepted');
+     if((await WoodstockOffline.unlockCollection(1,pass)).favorites[0]!==id)throw Error('Refresh did not persist');
+     const savedVault=localStorage.getItem('woodstock-offline-collection-v1:2'),tampered=JSON.parse(savedVault);tampered.cipher=(tampered.cipher[0]==='A'?'B':'A')+tampered.cipher.slice(1);localStorage.setItem('woodstock-offline-collection-v1:2',JSON.stringify(tampered));
+     denied=false;try{await WoodstockOffline.unlockCollection(2,other);}catch{denied=true;}if(!denied)throw Error('Tampered snapshot accepted');localStorage.setItem('woodstock-offline-collection-v1:2',savedVault);
      for(const scope of ['/woodstock-private.html','/woodstock-account-preview.html','/woodstock.html']){
        const reg=await navigator.serviceWorker.register('/woodstock-private-sw.js',{scope});
        if(!reg.active)await new Promise((resolve,reject)=>{const w=reg.installing||reg.waiting;if(!w)return reject(Error('Missing worker'));w.addEventListener('statechange',()=>{if(w.state==='activated')resolve();else if(w.state==='redundant')reject(Error('Worker failed'));});if(w.state==='activated')resolve();});
@@ -793,6 +803,16 @@ const server=http.createServer((req,res)=>{
    await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
    assert.match(await offlinePage.locator('#private-profile-menu > summary').textContent(),/David/);
    await offlinePage.waitForFunction(()=>document.querySelector('#volume').value==='0.31');
+   assert.doesNotMatch(await offlinePage.locator('#playlist-select').textContent(),/Private David list/);
+   await offlinePage.locator('#private-offline-panel > summary').click();
+   await offlinePage.locator('#offline-collection-pass').fill('Synthetic offline phrase 123');
+   await offlinePage.locator('#offline-collection-action').click();
+   await offlinePage.waitForFunction(()=>document.querySelector('#offline-collection-status').textContent.includes('desbloqueados'));
+   assert.match(await offlinePage.locator('#playlist-select').textContent(),/Private David list/);
+   assert.equal(await offlinePage.locator('.favorite-button[aria-pressed=true]').count(),1);
+   assert.equal(await offlinePage.locator('.favorite-button[aria-pressed=true]').isDisabled(),true);
+   await offlinePage.locator('#offline-collection-remove').click();
+   assert.doesNotMatch(await offlinePage.locator('#playlist-select').textContent(),/Private David list/);
    assert.equal(await offlinePage.locator('#private-profile-menu').getByRole('button',{name:'Correo y contraseña'}).count(),0);
    await offlinePage.getByRole('button',{name:'Reproducir Offline verified.wav',exact:true}).click();
    await offlinePage.waitForFunction(()=>document.querySelector('#audio-player').currentTime>0);
@@ -804,11 +824,19 @@ const server=http.createServer((req,res)=>{
    await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
    assert.match(await offlinePage.locator('#private-profile-menu > summary').textContent(),/Solange/);
    await offlinePage.waitForFunction(()=>document.querySelector('#volume').value==='0.67');
+   assert.doesNotMatch(await offlinePage.locator('#playlist-select').textContent(),/Private (David|Solange) list/);
+   await offlinePage.locator('#private-offline-panel > summary').click();
+   await offlinePage.locator('#offline-collection-pass').fill('Separate offline phrase 456');
+   await offlinePage.locator('#offline-collection-action').click();
+   await offlinePage.waitForFunction(()=>document.querySelector('#offline-collection-status').textContent.includes('desbloqueados'));
+   assert.match(await offlinePage.locator('#playlist-select').textContent(),/Private Solange list/);
+   assert.doesNotMatch(await offlinePage.locator('#playlist-select').textContent(),/Private David list/);
    await offlinePage.locator('#volume').evaluate(el=>{el.value='0.42';el.dispatchEvent(new Event('input',{bubbles:true}));});
    await offlinePage.waitForFunction(()=>WoodstockOffline.soundSettings(2)['sonora-volume']==='0.42');
    await offlinePage.reload({waitUntil:'domcontentloaded'});
    await offlinePage.waitForFunction(()=>document.querySelector('#library-count')?.textContent.includes('1'));
    await offlinePage.waitForFunction(()=>document.querySelector('#volume').value==='0.42');
+   assert.doesNotMatch(await offlinePage.locator('#playlist-select').textContent(),/Private Solange list/);
    assert.equal(await offlinePage.evaluate(()=>WoodstockOffline.soundSettings(1)['sonora-volume']),'0.31');
    assert.equal(offlineErrors.length,0,offlineErrors.join('\n'));
  }finally{await offlineContext.close();}
