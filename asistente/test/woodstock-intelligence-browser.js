@@ -701,8 +701,10 @@ const server=http.createServer((req,res)=>{
    await autoPage.waitForFunction(()=>document.querySelector('#private-offline-panel')?.textContent.includes('1 de 1 canciones descargadas'));
    assert.equal(await autoPage.evaluate(async()=> (await WoodstockOffline.list()).length),1);
    assert.equal(downloads,1);
+   await autoPage.waitForFunction(()=>!document.documentElement.classList.contains('woodstock-booting'));
    for(const width of [320,390,430]){
      await autoPage.setViewportSize({width,height:844});
+     await autoPage.locator('.mobile-dock').waitFor({state:'visible'});
      assert.equal(await autoPage.locator('.mobile-dock').isVisible(),true);
      await autoPage.locator('[data-mobile-target=library]').click();
      assert.equal(await autoPage.locator('[data-mobile-target=library]').getAttribute('aria-current'),'true');
