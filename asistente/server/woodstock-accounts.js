@@ -320,8 +320,8 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         if(req.method==='GET'){
           const rows=await request(query+'&select=payload','GET',undefined,s.token);
           if(!Array.isArray(rows)||rows.length>1)throw fail(502,'Credencial no disponible.');
-          if(!rows.length)return respond(res,200,{remembered:false,key:''});
-          try{return respond(res,200,{remembered:true,key:openGeminiKey(rows[0].payload,row.user_id,directoryKey)});}catch{throw fail(409,'La clave guardada no pudo recuperarse. Vuelve a introducirla.');}
+          if(!rows.length)return respond(res,200,{remembered:false});
+          try{openGeminiKey(rows[0].payload,row.user_id,directoryKey);return respond(res,200,{remembered:true});}catch{throw fail(409,'La clave guardada no pudo recuperarse. Vuelve a introducirla.');}
         }
         const b=await body(req,2048);
         if(b.remember===false){await request(query,'DELETE',undefined,s.token);return respond(res,200,{remembered:false});}
