@@ -1401,7 +1401,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         stats.textContent=musicMemoryEnabled?rows.reduce((n,r)=>n+r.plays,0)+' reproducciones iniciadas · '+rows.length+' canciones recordadas · '+view.preferences.length+' gustos guardados':'Memoria en pausa. No se registran nuevas reproducciones.';
         prefs.textContent=view.preferences.length?'Gustos guardados:\n'+view.preferences.map(p=>'• '+p).join('\n'):'Puedes decir: «recuerda que me gusta escuchar jazz» o «recuerda que prefiero la música tranquila».';
         document.querySelector('#memory-enabled').checked=musicMemoryEnabled;
-        if(privateMode&&!offlineLocal)document.querySelector('#memory-enabled').disabled=privateMemoryUnavailable;
+        if(typeof privateMode!=='undefined'&&privateMode&&!offlineLocal)document.querySelector('#memory-enabled').disabled=privateMemoryUnavailable;
         if(typeof privateMode!=='undefined'&&privateMode&&privateMemoryUnavailable){stats.textContent='Memoria musical no disponible temporalmente. Se recuperará automáticamente cuando vuelva la conexión.';prefs.textContent='Tus datos guardados se conservan.';document.querySelector('#memory-enabled').disabled=true;}
         document.querySelector('#memory-share').checked=musicMemoryShare;
         document.querySelector('#memory-share').disabled=!musicMemoryEnabled;
@@ -1641,7 +1641,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         }
         return null;
       }
-      document.querySelector('#memory-enabled').addEventListener('change',e=>{if(typeof privateMode!=='undefined'&&privateMode){const value=e.target.checked;e.target.disabled=true;privateWrite('history',{type:'enable',value}).then(state=>{musicMemoryEnabled=state.enabled;renderMusicMemory();}).catch(()=>renderMusicMemory()).finally(()=>{e.target.disabled=false;});return;}musicMemoryEnabled=e.target.checked;saveSetting('woodstock-memory-enabled',String(musicMemoryEnabled));renderMusicMemory();if(musicMemoryEnabled)scheduleMemorySync();});
+      document.querySelector('#memory-enabled').addEventListener('change',e=>{if(typeof privateMode!=='undefined'&&privateMode){const value=e.target.checked;e.target.disabled=true;privateWrite('history',{type:'enable',value}).then(state=>{musicMemoryEnabled=state.enabled;renderMusicMemory();}).catch(()=>renderMusicMemory()).finally(()=>{e.target.disabled=privateMemoryUnavailable;});return;}musicMemoryEnabled=e.target.checked;saveSetting('woodstock-memory-enabled',String(musicMemoryEnabled));renderMusicMemory();if(musicMemoryEnabled)scheduleMemorySync();});
       document.querySelector('#memory-share').addEventListener('change',e=>{musicMemoryShare=e.target.checked;saveSetting('woodstock-memory-share',String(musicMemoryShare));renderMusicMemory();});
       document.querySelector('#memory-clear').addEventListener('click',()=>{
         if(typeof privateMode!=='undefined'&&privateMode){showToast('Borra el historial y los gustos desde tu pantalla de cuenta.');return;}
