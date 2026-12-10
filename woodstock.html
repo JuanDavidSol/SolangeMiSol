@@ -985,7 +985,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
   <script>
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
-      const privateSettings=new Map(),privateRecords=[];let privateCachedMetadata=new Map();
+      const privateSettings=new Map(),privateRecords=[];const savedGeminiMarker='@woodstock-saved-gemini';let privateCachedMetadata=new Map();
       const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
       const privatePlaybackKeys=new Set(['sonora-ai-enabled','sonora-ai-model','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-smart-mix-style','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-language','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation']);
@@ -1031,7 +1031,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           if(me.profile?.slot!==privateSlot)throw Error('Perfil incorrecto');
           privateProfile=me.profile;welcomeProfile(privateProfile);
           try{const response=await accountRequest('playback');const state=response.playback;if(state&&state.values&&typeof state.values==='object'){privatePlaybackState=state;for(const [key,value] of Object.entries(state.values))if(privatePlaybackKeys.has(key)&&typeof value==='string')privateSettings.set(key,value);privatePlaybackResume=state.values.resume||null;}}catch{privatePlaybackError=true;}
-          try{const credential=await accountRequest('gemini-credential');if(credential.remembered===true&&typeof credential.key==='string'){privateApiKey=credential.key;privateSettings.set('sonora-ai-remember','true');}}catch{privateSettings.set('sonora-ai-remember','false');}
+          try{const credential=await accountRequest('gemini-credential');if(credential.remembered===true){privateSettings.set('sonora-ai-remember','true');}}catch{privateSettings.set('sonora-ai-remember','false');}
           const [inventory,collection,history,taste,conversation]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),optionalPrivateRead('history',data=>Array.isArray(data.history?.events)&&typeof data.history?.enabled==='boolean'),optionalPrivateRead('preferences',data=>Array.isArray(data.preferences?.terms)),optionalPrivateRead('conversation',data=>typeof data.conversation?.enabled==='boolean'&&Array.isArray(data.conversation?.notes))]);
           if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists))throw Error('Datos privados no válidos');
           privateCollectionState=collection.collection;privateMemoryUnavailable=!history||!taste;privateConversationUnavailable=!conversation;
@@ -2080,7 +2080,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       // Por defecto, una nueva clave queda en memoria de sesión, no en el almacenamiento permanente.
       // Se conservan claves locales de versiones anteriores hasta que se borren explícitamente.
       function aiKey() {
-        if(typeof privateMode!=='undefined'&&privateMode)return privateApiKey;
+        if(typeof privateMode!=='undefined'&&privateMode)return privateApiKey||(!offlineLocal&&rememberKey()?savedGeminiMarker:'');
         try { return (sessionStorage.getItem('sonora-ai-session-key') || localStorage.getItem('sonora-ai-key') || '').trim(); }
         catch { return (readSetting('sonora-ai-key') || '').trim(); }
       }
@@ -2099,14 +2099,14 @@ if(document.documentElement.classList.contains('woodstock-booting')){
         } catch {}
       }
       let geminiCredentialWrites=Promise.resolve(),geminiCredentialVersion=0;
-      function persistPrivateGeminiKey(remember,key=aiKey()){
+      function persistPrivateGeminiKey(remember,key=privateApiKey){
         if(!privateMode||offlineLocal||privateLeaving)return Promise.resolve(false);
         const status=document.querySelector('#ai-test-status'),version=++geminiCredentialVersion;
         if(remember&&!/^[A-Za-z0-9_-]{20,256}$/.test(key)){status.textContent='Introduce una clave válida antes de recordarla.';return Promise.resolve(false);}
         geminiCredentialWrites=geminiCredentialWrites.catch(()=>{}).then(async()=>{
           try{const result=await accountRequest('gemini-credential',privateSlot,remember?{remember:true,key}:{remember:false});
             if(result.remembered!==remember)throw Error('Guardado no confirmado.');
-            if(version===geminiCredentialVersion&&!privateLeaving){privateSettings.set('sonora-ai-remember',String(remember));document.querySelector('#set-remember-key').checked=remember;status.textContent=remember?'Clave cifrada guardada en tu cuenta.':'Clave recordada eliminada de tu cuenta.';}
+            if(version===geminiCredentialVersion&&!privateLeaving){privateSettings.set('sonora-ai-remember',String(remember));if(remember&&privateApiKey===key)privateApiKey='';if(!remember&&!privateApiKey)saveSetting('sonora-ai-enabled','false');syncSettings();geminiCatalog={key:null,models:[],expires:0};geminiAvailability.clear();status.textContent=remember?'Clave cifrada guardada; conexión protegida por el servidor.':'Clave recordada eliminada de tu cuenta.';}
             return true;
           }catch{if(version===geminiCredentialVersion&&!privateLeaving){document.querySelector('#set-remember-key').checked=rememberKey();status.textContent='No se confirmó el cambio de la clave guardada. Vuelve a intentarlo.';}return false;}
         });return geminiCredentialWrites;
@@ -2179,13 +2179,8 @@ if(document.documentElement.classList.contains('woodstock-booting')){
             ...history.slice(-12).filter(turn => ['user','model'].includes(turn.role) && turn.parts?.[0]?.text),
             { role: 'user', parts: [{ text: userText }, ...extraParts] },
           ];
-          const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-            { method: 'POST', signal: controller.signal,
-              headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-              body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig, ...(playerTools ? {tools:[{functionDeclarations:playerTools==='route'?geminiInitialDeclarations():playerFunctionDeclarations()}],toolConfig:{functionCallingConfig:{mode:playerTools==='required'?'ANY':'AUTO'}}} : {}) }),
-            }
-          );
+          const requestBody={ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig, ...(playerTools ? {tools:[{functionDeclarations:playerTools==='route'?geminiInitialDeclarations():playerFunctionDeclarations()}],toolConfig:{functionCallingConfig:{mode:playerTools==='required'?'ANY':'AUTO'}}} : {}) };
+          const response=privateMode&&key===savedGeminiMarker?await fetch('/api/woodstock-account/gemini/generate',{method:'POST',signal:controller.signal,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Woodstock-Slot':String(privateSlot)},body:JSON.stringify({model,request:requestBody})}):await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',signal:controller.signal,headers:{'content-type':'application/json','x-goog-api-key':key},body:JSON.stringify(requestBody)});
           if (!response.ok) {
             let detail = '';
             try { const errorData = await response.json(); detail = String(errorData?.error?.message || '').replaceAll(key, '[clave oculta]').slice(0,220); }
@@ -2230,9 +2225,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       async function fetchModels(signal) {
         const key = aiKey();
         if (!key) throw new Error('Introduce primero una clave de Gemini.');
-        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', {
-          headers: { 'x-goog-api-key': key },signal,
-        });
+        const response=privateMode&&key===savedGeminiMarker?await fetch('/api/woodstock-account/gemini/models',{signal,credentials:'same-origin',cache:'no-store',headers:{'X-Woodstock-Slot':String(privateSlot)}}):await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{headers:{'x-goog-api-key':key},signal});
         if (!response.ok) throw new Error(`No se pudo consultar la lista de modelos (${response.status}).`);
         const data = await response.json();
         return (data.models || []).filter(m => m.supportedGenerationMethods?.includes('generateContent'))
@@ -4190,7 +4183,8 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         document.querySelector('#set-replies').checked = voiceReplies;
         document.querySelector('#set-chirp').checked = chirpEnabled;
         document.querySelector('#set-ai').checked = readSetting('sonora-ai-enabled') === 'true';
-        document.querySelector('#set-key').value = aiKey();
+        document.querySelector('#set-key').value = privateMode?privateApiKey:aiKey();
+        if(privateMode)document.querySelector('#set-key').placeholder=rememberKey()?'Clave guardada de forma segura · escribe otra para cambiarla':'Clave de Gemini…';
         document.querySelector('#set-remember-key').checked = rememberKey();
         const preferredModel = readSetting('sonora-ai-model') || AI_DEFAULT_MODEL;
         document.querySelector('#set-model').value = preferredModel;
@@ -7275,9 +7269,9 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         speak('¡Piu piu! Hola, soy Woodstock. Qué bonito es compartir música contigo. ¿Escuchamos una canción?', true);
       });
       document.querySelector('#set-key').addEventListener('input', event => setAiKey(event.target.value));
-      document.querySelector('#set-key').addEventListener('change',()=>{if(privateMode&&document.querySelector('#set-remember-key').checked&&aiKey())persistPrivateGeminiKey(true);});
+      document.querySelector('#set-key').addEventListener('change',()=>{if(privateMode&&document.querySelector('#set-remember-key').checked&&privateApiKey)persistPrivateGeminiKey(true);});
       document.querySelector('#set-remember-key').addEventListener('change', event => {
-        if(privateMode){const remember=event.target.checked;if(remember&&!/^[A-Za-z0-9_-]{20,256}$/.test(aiKey())){event.target.checked=rememberKey();document.querySelector('#ai-test-status').textContent='Introduce una clave válida antes de recordarla.';return;}persistPrivateGeminiKey(remember);return;}
+        if(privateMode){const remember=event.target.checked;if(remember&&!/^[A-Za-z0-9_-]{20,256}$/.test(privateApiKey)){event.target.checked=rememberKey();document.querySelector('#ai-test-status').textContent='Introduce una clave válida antes de recordarla.';return;}if(!remember&&rememberKey()&&!privateApiKey&&!confirm('¿Eliminar la clave guardada de tu cuenta? Tendrás que introducirla otra vez para usar Gemini.')){event.target.checked=true;return;}persistPrivateGeminiKey(remember);return;}
         saveSetting('sonora-ai-remember', String(event.target.checked)); setAiKey(aiKey());
       });
       document.querySelector('#set-model').addEventListener('input', event => {
