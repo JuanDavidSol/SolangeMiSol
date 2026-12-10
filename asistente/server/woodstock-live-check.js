@@ -17,6 +17,14 @@ async function run(server){
     const directory=await account.json();
     say('Cuentas privadas',account.ok&&directory.enabled===true&&directory.profiles?.length===2?'OK dos perfiles':'NO DISPONIBLE');
   }catch{say('Cuentas privadas','NO CONFIRMADO');}
+  // Verify the shared Gemini credential without emitting the key or Google response.
+  const geminiKey=String(process.env.WOODSTOCK_GEMINI_API_KEY||'').trim();
+  if(!geminiKey)say('Gemini compartido','SIN CONFIGURAR');
+  else if(!/^[A-Za-z0-9_-]{20,256}$/.test(geminiKey))say('Gemini compartido','FORMATO INVALIDO');
+  else try{
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{headers:{'x-goog-api-key':geminiKey},redirect:'error',signal:AbortSignal.timeout(12000)});
+    await r.body?.cancel();say('Gemini compartido',r.ok?'OK acceso a Google':'ERROR HTTP '+r.status);
+  }catch{say('Gemini compartido','ERROR de conexion');}
   if(!process.env.WOODSTOCK_ACOUSTID_APP_KEY||!process.env.WOODSTOCK_ACOUSTID_USER_KEY||token.length<16)return;
   const call=(route,options={})=>fetch(base+'/api/sonora/'+route,{...options,redirect:'error',signal:AbortSignal.timeout(90000)});
   try{
