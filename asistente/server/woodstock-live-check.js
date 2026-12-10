@@ -20,7 +20,7 @@ async function run(server){
   // Verify the shared Gemini credential without emitting the key or Google response.
   const geminiKey=String(process.env.WOODSTOCK_GEMINI_API_KEY||'').trim();
   if(!geminiKey)say('Gemini compartido','SIN CONFIGURAR');
-  else if(!/^[A-Za-z0-9_-]{20,256}$/.test(geminiKey))say('Gemini compartido','FORMATO INVALIDO');
+  else if(!/^(?:[A-Za-z0-9_-]{20,256}|AQ\.[A-Za-z0-9_-]{16,1020})$/.test(geminiKey))say('Gemini compartido','FORMATO INVALIDO');
   else try{
     const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{headers:{'x-goog-api-key':geminiKey},redirect:'error',signal:AbortSignal.timeout(12000)});
     await r.body?.cancel();say('Gemini compartido',r.ok?'OK acceso a Google':'ERROR HTTP '+r.status);

@@ -77,7 +77,7 @@ function cleanPlayback(v){
     else return null;
   }return out;
 }
-function validGeminiKey(x){return typeof x==='string'&&/^[A-Za-z0-9_-]{20,256}$/.test(x);}
+function validGeminiKey(x){return typeof x==='string'&&/^(?:[A-Za-z0-9_-]{20,256}|AQ\.[A-Za-z0-9_-]{16,1020})$/.test(x);}
 function geminiCipherKey(secret){return crypto.createHash('sha256').update('woodstock-gemini-credential-v1\0'+secret).digest();}
 function sealGeminiKey(value,userId,secret){
   if(!validGeminiKey(value))throw Error('Invalid credential');
@@ -87,7 +87,7 @@ function sealGeminiKey(value,userId,secret){
   return {version:1,encrypted:Buffer.concat([iv,cipher.getAuthTag(),ciphertext]).toString('base64url')};
 }
 function openGeminiKey(payload,userId,secret){
-  if(payload?.version!==1||typeof payload.encrypted!=='string'||payload.encrypted.length>400||!/^[A-Za-z0-9_-]+$/.test(payload.encrypted))throw Error('Invalid credential');
+  if(payload?.version!==1||typeof payload.encrypted!=='string'||payload.encrypted.length>1408||!/^[A-Za-z0-9_-]+$/.test(payload.encrypted))throw Error('Invalid credential');
   const bytes=Buffer.from(payload.encrypted,'base64url');if(bytes.length<48)throw Error('Invalid credential');
   const cipher=crypto.createDecipheriv('aes-256-gcm',geminiCipherKey(secret),bytes.subarray(0,12));cipher.setAAD(Buffer.from('gemini:'+userId));cipher.setAuthTag(bytes.subarray(12,28));
   const value=Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString('utf8');if(!validGeminiKey(value))throw Error('Invalid credential');return value;
