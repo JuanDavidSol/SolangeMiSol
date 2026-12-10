@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: node --version
+      - run: node asistente/test/woodstock-account-regression.js
       - run: node asistente/test/woodstock-cognitive-regression.js
       - run: node asistente/test/woodstock-cognitive-matrix.js
       - run: node asistente/test/woodstock-universal-regression.js
