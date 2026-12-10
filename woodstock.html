@@ -985,7 +985,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
   <script>
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
-      const privateSettings=new Map(),privateRecords=[];const savedGeminiMarker='@woodstock-saved-gemini';let privateCachedMetadata=new Map();
+      const privateSettings=new Map(),privateRecords=[];const savedGeminiMarker='@woodstock-saved-gemini';let privateGeminiShared=false;let privateCachedMetadata=new Map();
       const offlineLocal=privateMode&&new URLSearchParams(location.search).get('offline')==='1';
       let privateSlot=0,privateProfile=null,privateApiKey='',privateLeaving=false,privateCollectionState=null,privateHistoryState=null,privatePreferencesState=null,privateConversationState=null,privateDesiredFavorites=new Map(),privateWrites=Promise.resolve(),privatePending=0,privateWriteFailed=false,privatePlaylistSave=null;
       const privatePlaybackKeys=new Set(['sonora-ai-enabled','sonora-ai-model','woodstock-dj-gemini','woodstock-identify-ai','woodstock-lyrics-ai-auto','sonora-shuffle','sonora-repeat','sonora-volume','sonora-last-volume','sonora-rate','sonora-crossfade','sonora-skipsilence','sonora-accent','sonora-eq','sonora-replies','sonora-voice-rate','woodstock-aurora-ui','woodstock-studio-normalize','woodstock-studio-adaptive','woodstock-studio-space','woodstock-studio-protect','woodstock-studio-overlap','woodstock-studio-smartmix','woodstock-smart-mix-style','woodstock-studio-preload','woodstock-studio-gapless','woodstock-studio-analysis','woodstock-mic-language','woodstock-mic-review','woodstock-mic-duck','woodstock-mic-isolation']);
@@ -1031,7 +1031,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           if(me.profile?.slot!==privateSlot)throw Error('Perfil incorrecto');
           privateProfile=me.profile;welcomeProfile(privateProfile);
           try{const response=await accountRequest('playback');const state=response.playback;if(state&&state.values&&typeof state.values==='object'){privatePlaybackState=state;for(const [key,value] of Object.entries(state.values))if(privatePlaybackKeys.has(key)&&typeof value==='string')privateSettings.set(key,value);privatePlaybackResume=state.values.resume||null;}}catch{privatePlaybackError=true;}
-          try{const credential=await accountRequest('gemini-credential');if(credential.remembered===true){privateSettings.set('sonora-ai-remember','true');}}catch{privateSettings.set('sonora-ai-remember','false');}
+          try{const credential=await accountRequest('gemini-credential');if(credential.remembered===true){privateGeminiShared=credential.shared===true;privateSettings.set('sonora-ai-remember','true');}}catch{privateSettings.set('sonora-ai-remember','false');}
           const [inventory,collection,history,taste,conversation]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),optionalPrivateRead('history',data=>Array.isArray(data.history?.events)&&typeof data.history?.enabled==='boolean'),optionalPrivateRead('preferences',data=>Array.isArray(data.preferences?.terms)),optionalPrivateRead('conversation',data=>typeof data.conversation?.enabled==='boolean'&&Array.isArray(data.conversation?.notes))]);
           if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists))throw Error('Datos privados no válidos');
           privateCollectionState=collection.collection;privateMemoryUnavailable=!history||!taste;privateConversationUnavailable=!conversation;
@@ -2100,7 +2100,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       }
       let geminiCredentialWrites=Promise.resolve(),geminiCredentialVersion=0;
       function persistPrivateGeminiKey(remember,key=privateApiKey){
-        if(!privateMode||offlineLocal||privateLeaving)return Promise.resolve(false);
+        if(!privateMode||offlineLocal||privateLeaving||privateGeminiShared)return Promise.resolve(false);
         const status=document.querySelector('#ai-test-status'),version=++geminiCredentialVersion;
         if(remember&&!/^[A-Za-z0-9_-]{20,256}$/.test(key)){status.textContent='Introduce una clave válida antes de recordarla.';return Promise.resolve(false);}
         geminiCredentialWrites=geminiCredentialWrites.catch(()=>{}).then(async()=>{
@@ -4184,7 +4184,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         document.querySelector('#set-chirp').checked = chirpEnabled;
         document.querySelector('#set-ai').checked = readSetting('sonora-ai-enabled') === 'true';
         document.querySelector('#set-key').value = privateMode?privateApiKey:aiKey();
-        if(privateMode)document.querySelector('#set-key').placeholder=rememberKey()?'Clave guardada de forma segura · escribe otra para cambiarla':'Clave de Gemini…';
+        if(privateMode){const keyField=document.querySelector('#set-key');keyField.placeholder=privateGeminiShared?'Gemini compartido · configurado en el servidor':rememberKey()?'Clave guardada de forma segura · escribe otra para cambiarla':'Clave de Gemini…';keyField.disabled=privateGeminiShared||offlineLocal;document.querySelector('#set-remember-key').disabled=privateGeminiShared||offlineLocal;document.querySelector('#clear-key').disabled=privateGeminiShared||offlineLocal;}
         document.querySelector('#set-remember-key').checked = rememberKey();
         const preferredModel = readSetting('sonora-ai-model') || AI_DEFAULT_MODEL;
         document.querySelector('#set-model').value = preferredModel;
@@ -7295,7 +7295,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         saveSetting('sonora-ai-enabled', String(box.checked)); aiInput.hidden = !aiSettings().enabled;
       });
       document.querySelector('#clear-key').addEventListener('click', async () => {
-        if(privateMode){privateApiKey='';saveSetting('sonora-ai-enabled','false');syncSettings();await persistPrivateGeminiKey(false);return;}else try { localStorage.removeItem('sonora-ai-key'); sessionStorage.removeItem('sonora-ai-session-key'); } catch {}
+        if(privateMode){if(privateGeminiShared)return;privateApiKey='';saveSetting('sonora-ai-enabled','false');syncSettings();await persistPrivateGeminiKey(false);return;}else try { localStorage.removeItem('sonora-ai-key'); sessionStorage.removeItem('sonora-ai-session-key'); } catch {}
         saveSetting('sonora-ai-remember', 'false'); saveSetting('sonora-ai-enabled', 'false'); syncSettings();
         document.querySelector('#ai-test-status').textContent = 'Clave borrada de este navegador.';
       });
