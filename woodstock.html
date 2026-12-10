@@ -8269,6 +8269,19 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         })();
         try{await privatePlaybackPullTask;}finally{privatePlaybackPullTask=null;}
       }
+      // Three-way merge: retain unrelated local edits; for the same field,
+      // keep the latest confirmed server value instead of replaying a stale patch.
+      function privatePlaybackRebase(base,remote,patch){
+        const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+        const safe={},settled=[],conflicts=[];
+        for(const [key,value] of Object.entries(patch)){
+          const before=base?.values?.[key],current=remote?.values?.[key];
+          if(same(current,value))settled.push(key);
+          else if(same(before,current))safe[key]=value;
+          else conflicts.push(key);
+        }
+        return {safe,settled,conflicts};
+      }
       async function flushPrivatePlayback(){
         clearTimeout(privatePlaybackTimer);
         if(!privatePlaybackReady||!privatePlaybackAllowed()||!privatePlaybackDirty.size)return;
@@ -8276,12 +8289,26 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         privatePlaybackTask=(async()=>{
           const patch={};for(const [key,value] of privatePlaybackDirty){if(JSON.stringify({...patch,[key]:value}).length>40000)break;patch[key]=value;}
           try{
-            if(!privatePlaybackState){const r=await accountRequest('playback');privatePlaybackState=r.playback;}
-            let result;try{result=await accountRequest('playback',privateSlot,{revision:privatePlaybackState.revision,patch});}
-            catch(e){if(e.status!==409)throw e;const r=await accountRequest('playback');privatePlaybackState=r.playback;result=await accountRequest('playback',privateSlot,{revision:privatePlaybackState.revision,patch});}
-            privatePlaybackState=result.playback;privatePlaybackError=false;
-            for(const [key,value] of Object.entries(patch))if(privatePlaybackDirty.get(key)===value)privatePlaybackDirty.delete(key);
-            updatePrivatePlaybackUI(privatePlaybackDirty.size?'Guardando cambios nuevos…':'✓ Cola y ajustes guardados en tu cuenta.');
+            let base=privatePlaybackState,send=patch,conflicts=0;
+            const acknowledge=keys=>{for(const key of keys)if(privatePlaybackDirty.get(key)===patch[key])privatePlaybackDirty.delete(key);};
+            const rebase=remote=>{
+              if(!privatePlaybackPullPlan(remote,tracks,privateSettings,privatePlaybackKeys))throw Error('Ajustes remotos no válidos');
+              const plan=privatePlaybackRebase(base,remote,send);
+              acknowledge([...plan.settled,...plan.conflicts]);conflicts+=plan.conflicts.length;
+              // A newer local edit made during the request is left pending, not sent as an old patch.
+              send=Object.fromEntries(Object.entries(plan.safe).filter(([k,v])=>privatePlaybackDirty.get(k)===v));
+              privatePlaybackState=remote;base=remote;
+              if(plan.conflicts.length){privatePlaybackRemoteSettings=true;updatePrivatePlaybackUI('Cambios simultáneos: conservé los datos más recientes de tu cuenta.');}
+            };
+            if(!base){const r=await accountRequest('playback');rebase(r.playback);}
+            let result;
+            if(Object.keys(send).length){
+              try{result=await accountRequest('playback',privateSlot,{revision:base.revision,patch:send});}
+              catch(e){if(e.status!==409)throw e;const r=await accountRequest('playback');rebase(r.playback);if(Object.keys(send).length)result=await accountRequest('playback',privateSlot,{revision:base.revision,patch:send});}
+            }
+            if(result){privatePlaybackState=result.playback;acknowledge(Object.keys(send));}
+            privatePlaybackError=false;
+            updatePrivatePlaybackUI(privatePlaybackDirty.size?'Guardando cambios nuevos…':conflicts?'✓ Cambios simultáneos resueltos: conservé los valores recientes de tu cuenta y guardé los cambios independientes.':'✓ Cola y ajustes guardados en tu cuenta.');
           }catch{privatePlaybackError=true;updatePrivatePlaybackUI('No se confirmó el guardado. Se reintentará mientras esté abierta la sesión.');}
         })();
         try{await privatePlaybackTask;}finally{privatePlaybackTask=null;if(privatePlaybackDirty.size&&privatePlaybackAllowed()){clearTimeout(privatePlaybackTimer);privatePlaybackTimer=setTimeout(flushPrivatePlayback,privatePlaybackError?15000:900);}}
@@ -8323,7 +8350,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         profileMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){profileMenu.open=false;summary.focus();}});
         const accountGroup=document.createElement('details');accountGroup.className='settings-group';const accountHeading=document.createElement('summary');accountHeading.textContent='♡ Mi cuenta';const accountBody=document.createElement('div');accountBody.className='settings-group-body';const accountLink=document.createElement('button');accountLink.type='button';accountLink.textContent='Administrar perfil y seguridad';accountLink.onclick=()=>navigateAccount('/woodstock-account-preview.html?view=profile');accountBody.append(accountLink);accountGroup.append(accountHeading,accountBody);document.querySelector('#settings-title').after(accountGroup);if(offlineLocal){accountGroup.hidden=true;const notice=document.createElement('p');notice.className='settings-note';notice.textContent='Sin conexión · Los cambios de cuenta y Gemini no están disponibles.';document.querySelector('#settings-title').after(notice);}
         if(!offlineLocal){
-          const panel=document.createElement('details');panel.className='cloud-library';const title=document.createElement('summary');title.textContent='↻ Woodstock Connect · Mi reproducción';const content=document.createElement('div');content.className='cloud-content';const note=document.createElement('p');note.className='cloud-help';note.textContent='Tu cola, punto de continuación y ajustes de sonido se sincronizan entre dispositivos del mismo perfil cuando el reproductor está en pausa y no estás editando ajustes. El volumen y los ajustes de voz o IA se recuperan al volver a abrir Woodstock. Nunca se inicia ni interrumpe música a distancia.';
+          const panel=document.createElement('details');panel.className='cloud-library';const title=document.createElement('summary');title.textContent='↻ Woodstock Connect · Mi reproducción';const content=document.createElement('div');content.className='cloud-content';const note=document.createElement('p');note.className='cloud-help';note.textContent='Tu cola, punto de continuación y ajustes de sonido se sincronizan entre dispositivos del mismo perfil cuando el reproductor está en pausa y no estás editando ajustes. El volumen y los ajustes de voz o IA se recuperan al volver a abrir Woodstock. Si dos dispositivos cambian el mismo ajuste o cola, se conserva el valor más reciente confirmado en la cuenta; los cambios independientes se combinan. Nunca se inicia ni interrumpe música a distancia.';
           privatePlaybackStatus=document.createElement('p');privatePlaybackStatus.className='cloud-status';privatePlaybackStatus.setAttribute('role','status');privatePlaybackButton=document.createElement('button');privatePlaybackButton.type='button';privatePlaybackButton.hidden=true;
           privatePlaybackButton.onclick=async()=>{const resume=privatePlaybackResume,t=resume&&tracks.find(x=>x.cloudId===resume.id);if(!t||!canPlayTrack(t)){showToast('La canción ya no está disponible.');return;}const position=resume.position,playing=await playTrack(tracks.indexOf(t));if(playing&&tracks[activeIndex]===t&&Number.isFinite(audio.duration))audio.currentTime=Math.min(position,Math.max(0,audio.duration-.1));};
           const sync=document.createElement('button');sync.type='button';sync.textContent='Sincronizar ahora';sync.onclick=async()=>{await finishPrivatePlayback();await pullPrivatePlayback();};const controls=document.createElement('div');controls.className='cloud-actions';controls.append(privatePlaybackButton,sync);content.append(note,controls,privatePlaybackStatus);panel.append(title,content);document.querySelector('#drop-zone').before(panel);
