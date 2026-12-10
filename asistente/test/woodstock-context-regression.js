@@ -397,6 +397,15 @@ const harnessSync=captureHarness(syncLibrary,syncAudio,cloudA+':12',(k,v)=>write
 harnessSync.capturePrivateResume();check(()=>assert.equal(writesSync.length,0));check(()=>assert.equal(harnessSync.read().id,cloudB));
 syncAudio.currentTime=13;harnessSync.capturePrivateResume();check(()=>assert.deepEqual(writesSync,[['resume',{id:cloudA,position:13}]]));
 harnessSync.capturePrivateResume();check(()=>assert.equal(writesSync.length,1));
+const livePatch=new Function(syncParts+';return privateLiveSoundPatch;')();
+check(()=>assert.deepEqual(livePatch({'sonora-rate':'1.25','sonora-repeat':'all','sonora-crossfade':'4','sonora-eq':'[1,2,3,4,5]','woodstock-studio-space':'true','sonora-volume':'0.9','sonora-ai-enabled':'true','woodstock-mic-language':'en-US'},new Map()),{'sonora-rate':'1.25','sonora-repeat':'all','sonora-crossfade':'4','sonora-eq':'[1,2,3,4,5]','woodstock-studio-space':'true'}));
+check(()=>assert.deepEqual(livePatch({'sonora-rate':'100','sonora-crossfade':'13','sonora-repeat':'bad','sonora-eq':'[99,0,0,0,0]','sonora-shuffle':'bad','woodstock-studio-space':true,'woodstock-smart-mix-style':'long'},new Map([['woodstock-smart-mix-style','long']])),{}));
+check(()=>assert.deepEqual(livePatch({'sonora-shuffle':'true','woodstock-smart-mix-style':'short'},new Map([['sonora-shuffle','true']])),{'woodstock-smart-mix-style':'short'}));
+const idle=new Function('audio','fading','studioTransition','studioTail','settingsDialog','listening','aiBusy',syncParts+';return privatePlaybackIdle();');
+check(()=>assert.equal(idle({paused:true},false,false,null,{open:false},false,false),true));
+for(const args of [[{paused:false},false,false,null,{open:false},false,false],[{paused:true},true,false,null,{open:false},false,false],[{paused:true},false,true,null,{open:false},false,false],[{paused:true},false,false,{}, {open:false},false,false],[{paused:true},false,false,null,{open:true},false,false],[{paused:true},false,false,null,{open:false},true,false],[{paused:true},false,false,null,{open:false},false,true]])check(()=>assert.equal(idle(...args),false));
+const soundApplySource=syncParts.slice(syncParts.indexOf('function applyPrivateLiveSound('),syncParts.indexOf('function privatePlaybackIdle('));
+check(()=>assert(!soundApplySource.includes('saveSetting(')&&!soundApplySource.includes('dispatchEvent(')&&!soundApplySource.includes('playTrack(')));
 const pullSource=syncParts.slice(syncParts.indexOf('async function pullPrivatePlayback('));
 check(()=>assert(pullSource.includes('!audio.paused||privatePlaybackDirty.size||privatePlaybackTask')));
 check(()=>assert(pullSource.includes('privatePlaybackState!==before')));
