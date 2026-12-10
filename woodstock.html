@@ -981,7 +981,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="/woodstock-offline-store.js?v=9"></script>
+  <script src="/woodstock-offline-store.js?v=10"></script>
   <script>
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
@@ -1062,6 +1062,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           privateSettings.set('woodstock-auto-identify','true');
           try{privateSettings.set('woodstock-auto-lyrics',String(localStorage.getItem('woodstock-shared-lyrics-consent-v1')==='true'));}catch{}
           const check=await accountRequest('me');if(check.profile?.slot!==privateSlot)throw Error('Perfil cambió');
+          WoodstockOffline.refreshCollection(privateSlot,privateCollectionState).catch(()=>{});
           }
           // Keep the welcome visible until the actual player has restored its library.
         }catch{cover.textContent='No se pudo abrir la sesión privada. Volviendo a perfiles…';if(!offlineLocal&&navigator.onLine===false&&navigator.serviceWorker?.controller)location.replace('/woodstock-private.html?slot='+privateSlot+'&offline=1');else location.replace('/woodstock-account-preview.html?view=profile');return;}
@@ -1683,7 +1684,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           if(!state)throw Error('No se cargaron los datos privados.');
           const result=await accountRequest(action,privateSlot,{revision:state.revision,operation});
           if(!result[action]||typeof result[action].revision!=='string'&&result[action].revision!==null)throw Error('Respuesta de guardado no válida.');
-          if(action==='collection')privateCollectionState=result.collection;else if(action==='preferences')privatePreferencesState=result.preferences;else if(action==='conversation')privateConversationState=result.conversation;else privateHistoryState=result.history;
+          if(action==='collection'){privateCollectionState=result.collection;WoodstockOffline.refreshCollection(privateSlot,privateCollectionState).catch(()=>{});}else if(action==='preferences')privatePreferencesState=result.preferences;else if(action==='conversation')privateConversationState=result.conversation;else privateHistoryState=result.history;
           return result[action];
         });
         privateWrites=task.catch(()=>{privateWriteFailed=true;showToast('Guardado privado no confirmado. Vuelve a abrir tu cuenta antes de realizar más cambios.');}).finally(()=>{privatePending--;});
@@ -4792,6 +4793,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
 
       function savePlaylists() {
         if(typeof privateMode==='undefined'||!privateMode){saveSetting('sonora-playlists',JSON.stringify(playlists));return Promise.resolve(true);}
+        if(offlineLocal){playlists=privateCollectionState.playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.map(id=>'r2-'+id)}));renderTracks();showToast('Las listas sin conexión son de solo lectura.');return Promise.resolve(false);}
         // Capture each edit before queuing it; preserve unavailable library IDs.
         const snapshot=playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.map(id=>String(id).replace(/^r2-/,''))}));
         const task=privateWrite('collection',{type:'replace-playlists',playlists:snapshot}).then(()=>{
@@ -4936,6 +4938,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           favorite.textContent = track.favorite ? '★' : '☆';
           favorite.setAttribute('aria-label', track.favorite ? `Quitar ${track.file.name} de favoritas` : `Marcar ${track.file.name} como favorita`);
           favorite.setAttribute('aria-pressed', String(Boolean(track.favorite)));
+          if(offlineLocal){favorite.disabled=true;favorite.title='Favoritos de solo lectura sin conexión';}
           favorite.addEventListener('click', () => {
             track.favorite = !track.favorite;
             writeRecord(recordFor(track));
@@ -8290,10 +8293,30 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const offlinePanel=document.createElement('details');offlinePanel.className='cloud-library';offlinePanel.id='private-offline-panel';
         const offlineHeading=document.createElement('summary');offlineHeading.textContent='↓ Música sin conexión';
         const offlineBody=document.createElement('div');offlineBody.className='cloud-content';
-        const offlineHelp=document.createElement('p');offlineHelp.className='cloud-help';offlineHelp.textContent='Woodstock descarga automáticamente las canciones comunes para escucharlas sin Internet. No vuelve a descargar las copias válidas. Quien use este navegador podrá escuchar estas copias; no se guardan credenciales, gustos, listas ni recuerdos personales.';
+        const offlineHelp=document.createElement('p');offlineHelp.className='cloud-help';offlineHelp.textContent='Woodstock descarga automáticamente las canciones comunes. Las copias son accesibles desde este navegador. Puedes proteger una copia de tus favoritos y listas con una frase local independiente de tu contraseña. No se guardan credenciales ni recuerdos personales.';
         const offlineStatus=document.createElement('p');offlineStatus.className='cloud-status';offlineStatus.setAttribute('role','status');offlineStatus.textContent='Preparando acceso sin conexión…';
         const openOffline=document.createElement('button');openOffline.type='button';openOffline.textContent='Abrir modo sin conexión';openOffline.disabled=true;
         const controls=document.createElement('div');controls.className='cloud-actions';controls.append(openOffline);offlineBody.append(offlineHelp,controls,offlineStatus);offlinePanel.append(offlineHeading,offlineBody);document.querySelector('#cloud-library').after(offlinePanel);
+        const vaultPanel=document.createElement('div');vaultPanel.className='cloud-content';vaultPanel.id='offline-collection-vault';
+        const vaultHelp=document.createElement('p');vaultHelp.className='cloud-help';
+        vaultHelp.textContent=offlineLocal?'Desbloquea una copia de tus listas y favoritos. Solo lectura, sin iniciar sesión.':'Activa una copia cifrada en este navegador. Usa una frase local distinta de tu contraseña, de al menos 12 caracteres. No se puede recuperar si la olvidas.';
+        const vaultInput=document.createElement('input');vaultInput.type='password';vaultInput.id='offline-collection-pass';vaultInput.autocomplete='off';vaultInput.maxLength=256;vaultInput.placeholder='Frase privada local';vaultInput.setAttribute('aria-label','Frase privada local');
+        const vaultConfirm=document.createElement('input');vaultConfirm.type='password';vaultConfirm.id='offline-collection-confirm';vaultConfirm.autocomplete='new-password';vaultConfirm.maxLength=256;vaultConfirm.placeholder='Repite la frase';vaultConfirm.setAttribute('aria-label','Repite la frase privada local');vaultConfirm.hidden=offlineLocal;
+        const vaultAction=document.createElement('button');vaultAction.type='button';vaultAction.id='offline-collection-action';vaultAction.textContent=offlineLocal?'Desbloquear mis listas':'Activar o renovar copia privada';
+        const vaultRemove=document.createElement('button');vaultRemove.type='button';vaultRemove.id='offline-collection-remove';vaultRemove.textContent=offlineLocal?'Bloquear mis listas':'Eliminar copia de este dispositivo';vaultRemove.hidden=offlineLocal||!WoodstockOffline.hasCollection(privateSlot);
+        const vaultStatus=document.createElement('p');vaultStatus.className='cloud-status';vaultStatus.id='offline-collection-status';vaultStatus.setAttribute('role','status');
+        vaultStatus.textContent=WoodstockOffline.hasCollection(privateSlot)?'Copia cifrada disponible.':'No hay una copia privada guardada.';
+        const vaultControls=document.createElement('div');vaultControls.className='cloud-actions';vaultControls.append(vaultAction,vaultRemove);vaultPanel.append(vaultHelp,vaultInput,vaultConfirm,vaultControls,vaultStatus);offlineBody.append(vaultPanel);
+        function applyOfflineCollection(collection){
+          privateCollectionState={revision:null,favorites:collection.favorites.slice(),playlists:collection.playlists};
+          const favorites=new Set(collection.favorites);for(const t of tracks){t.favorite=favorites.has(t.cloudId);privateDesiredFavorites.set(t.cloudId,t.favorite);}
+          playlists=collection.playlists.map(p=>({id:p.id,name:p.name,ids:p.ids.map(id=>'r2-'+id)}));privateSettings.set('sonora-playlists',JSON.stringify(playlists));currentPlaylist='';favoritesOnly=false;renderTracks();
+        }
+        vaultAction.onclick=async()=>{if(vaultAction.disabled)return;const pass=vaultInput.value,confirmPass=vaultConfirm.value;vaultInput.value='';vaultConfirm.value='';vaultAction.disabled=true;vaultRemove.disabled=true;
+          try{if(offlineLocal){if(!offlineLibraryReady)throw Error('La biblioteca todavía se está preparando.');const collection=await WoodstockOffline.unlockCollection(privateSlot,pass);applyOfflineCollection(collection);vaultRemove.hidden=false;vaultStatus.textContent='Listas y favoritos desbloqueados · solo lectura.';}
+            else{if(pass!==confirmPass)throw Error('Las frases no coinciden.');if(!privateCollectionState)throw Error('La colección no está disponible.');const me=await accountRequest('me');if(me.profile?.slot!==privateSlot||privateLeaving)throw Error('La sesión cambió.');await privateWrites;await WoodstockOffline.enableCollection(privateSlot,pass,privateCollectionState);await WoodstockOffline.refreshCollection(privateSlot,privateCollectionState);vaultRemove.hidden=false;vaultStatus.textContent='Copia cifrada preparada para usar sin Internet.';}
+          }catch(e){vaultStatus.textContent=e.message||'No se pudo preparar la copia.';}finally{vaultAction.disabled=false;vaultRemove.disabled=false;}};
+        vaultRemove.onclick=()=>{if(offlineLocal){applyOfflineCollection({favorites:[],playlists:[]});vaultRemove.hidden=true;vaultStatus.textContent='Listas bloqueadas.';}else if(confirm('¿Eliminar solo la copia cifrada de este navegador?')){WoodstockOffline.forgetCollection(privateSlot);vaultRemove.hidden=true;vaultStatus.textContent='Copia local eliminada. Tus listas en la cuenta se conservan.';}};
         let offlineShellReady=false,downloading=false,offlineLibraryReady=false,offlineDownloadTimer=null,offlineRetryAt=0;const failedOfflineCopies=new Map();
         const refreshOffline=()=>{const ready=tracks.filter(t=>!t.remoteOnly&&t.file instanceof Blob).length;offlineHeading.textContent='↓ Música sin conexión · '+ready+'/'+tracks.length;offlineStatus.textContent=ready+' de '+tracks.length+' canciones descargadas. '+(offlineShellReady?'Interfaz sin conexión preparada.':'Interfaz sin conexión aún no confirmada.');openOffline.disabled=!offlineShellReady;};
         const ensureShell=async()=>{try{offlineShellReady=await WoodstockOffline.prepareShell();}catch{offlineShellReady=false;}if(!downloading)refreshOffline();schedulePrivateOffline();};
@@ -8386,7 +8409,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const check=async()=>{if(offlineLocal||navigator.onLine===false)return;try{const me=await accountRequest('me');if(me.profile?.slot!==privateSlot)leave();}catch(e){if([401,403,409].includes(e?.status))leave();}};
         setInterval(check,15000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
         window.addEventListener('pagehide',()=>{privateApiKey='';privateSettings.clear();privateRecords.length=0;try{audio.pause();audio.removeAttribute('src');audio.load();}catch{}});
-        window.addEventListener('pageshow',e=>{if(e.persisted&&!offlineLocal)leave();});
+        window.addEventListener('pageshow',e=>{if(e.persisted){if(offlineLocal)location.reload();else leave();}});
       }
       syncSettings();
       applyAuroraSetting();
