@@ -300,6 +300,21 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         if(!Array.isArray(rows)||rows.length!==1)throw fail(403,'No se pudo actualizar el perfil.');
         return respond(res,200,{profile:profile(rows[0])});
       }
+      // Fixed-origin Gemini transport: credentials are decrypted only on the server.
+      if(action==='gemini/models'&&req.method==='GET'||action==='gemini/generate'&&req.method==='POST'){
+        if(!security.limit('woodstock-gemini:'+row.user_id,60,60000))throw fail(429,'Demasiadas consultas de Gemini.');
+        const generate=action==='gemini/generate';
+        const b=generate?await body(req,1048576):null;
+        if(generate&&(!b||typeof b.model!=='string'||!/^gemini-[A-Za-z0-9._-]{1,93}$/.test(b.model)||!b.request||typeof b.request!=='object'||Array.isArray(b.request)||!Array.isArray(b.request.contents)))throw fail(400,'Petición de Gemini no válida.');
+        const rows=await request('/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.gemini_credential&select=payload','GET',undefined,s.token);
+        if(!Array.isArray(rows)||rows.length!==1)throw fail(400,'No hay una clave de Gemini guardada.');
+        let credential;try{credential=openGeminiKey(rows[0].payload,row.user_id,directoryKey);}catch{throw fail(400,'No se pudo recuperar la clave de Gemini.');}
+        const endpoint='https://generativelanguage.googleapis.com/v1beta/models'+(generate?'/'+encodeURIComponent(b.model)+':generateContent':'?pageSize=1000');
+        let upstream;try{upstream=await fetcher(endpoint,{method:generate?'POST':'GET',headers:{'x-goog-api-key':credential,...(generate?{'Content-Type':'application/json'}:{})},...(generate?{body:JSON.stringify(b.request)}:{}),redirect:'error',signal:AbortSignal.timeout(45000)});}catch{throw fail(502,'No se pudo conectar con Gemini.');}
+        if(!upstream.ok)throw fail([400,401,403,404,429,500,502,503,504].includes(upstream.status)?upstream.status:502,'Gemini no pudo completar la solicitud.');
+        let result;try{const raw=await upstream.text();if(Buffer.byteLength(raw)>4194304)throw Error('Response too large');result=JSON.parse(raw.replaceAll(credential,'[clave oculta]'));}catch{throw fail(502,'Respuesta de Gemini no válida.');}
+        return respond(res,200,result);
+      }
       if(action==='gemini-credential'&&['GET','POST'].includes(req.method)){
         const query='/rest/v1/woodstock_private_memory?user_id=eq.'+row.user_id+'&kind=eq.gemini_credential';
         if(req.method==='GET'){
