@@ -408,7 +408,8 @@ const server=http.createServer((req,res)=>{
  // Simulate authenticated account UI independently of real credentials and SMTP.
  let activeAccount=0,pendingEmail=false,oldConfirmed=false,activeEmail='david@example.invalid',resetRequested=false;
  const testAvatar=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=4;return c.toDataURL('image/jpeg');});
- let failPrivateMemory=false,failedMemoryWrites=0,savedGeminiForTest=false,proxyCalls=0;
+ let failPrivateMemory=false,failedMemoryWrites=0,savedGeminiForTest=false,proxyCalls=0,proxyFailure=null,proxyAttempts=[];
+ const fallbackModels=['gemini-test','gemini-9-flash-lite','gemini-8-flash','gemini-7-flash','gemini-6-flash','gemini-5-flash','gemini-4-flash','gemini-3-flash'];
  const personal={1:{revision:null,favorites:[],playlists:[]},2:{revision:null,favorites:[],playlists:[]}};let revision=0;const histories={1:{revision:null,enabled:true,events:[]},2:{revision:null,enabled:true,events:[]}};const tastes={1:{revision:null,terms:[]},2:{revision:null,terms:[]}};const notes={1:{revision:null,enabled:false,notes:[]},2:{revision:null,enabled:false,notes:[]}};
  await page.route('**/api/woodstock-account/**',async route=>{
    const req=route.request(),action=new URL(req.url()).pathname.split('/').at(-1),b=req.method()==='POST'?req.postDataJSON():{};
@@ -420,11 +421,13 @@ const server=http.createServer((req,res)=>{
      assert.equal(new URL(req.url()).searchParams.get('slot'),String(activeAccount));
      return route.fulfill({status:200,contentType:'audio/wav',body:wav(2,440)});
    }
-   if(action==='gemini-credential')return reply({remembered:savedGeminiForTest&&activeAccount===1});
+   if(action==='gemini-credential')return reply({remembered:savedGeminiForTest&&activeAccount===1,...(savedGeminiForTest?{shared:true}:{})});
    if(new URL(req.url()).pathname.includes('/gemini/')){
      assert.equal(activeAccount,1);assert.equal(req.headers()['x-woodstock-slot'],'1');assert.equal(req.headers()['x-goog-api-key'],undefined);proxyCalls++;
-     if(action==='models')return reply({models:[{name:'models/gemini-test',supportedGenerationMethods:['generateContent']}]});
-     assert.equal(action,'generate');assert.equal(b.model,'gemini-test');assert.ok(b.request.contents.length);return reply({candidates:[{content:{parts:[{text:'conexión correcta'}]}}]});
+     if(action==='models')return reply({models:fallbackModels.map(name=>({name:'models/'+name,supportedGenerationMethods:['generateContent']}))});
+     assert.equal(action,'generate');assert(fallbackModels.includes(b.model));assert.ok(b.request.contents.length);proxyAttempts.push(b.model);
+     if(proxyFailure&&b.model===proxyFailure.model)return reply({error:'Synthetic model failure',...(proxyFailure.local?{code:'WOODSTOCK_RATE_LIMIT'}:{})},proxyFailure.status);
+     return reply({candidates:[{content:{parts:[{text:'conexión correcta'}]}}]});
    }
    if(action==='tracks'){assert.equal(req.headers()['x-woodstock-slot'],String(activeAccount));return reply([{id:'a'.repeat(64),name:'Shared A.mp3',size:100,mime:'audio/mpeg'},{id:'b'.repeat(64),name:'Shared B.mp3',size:100,mime:'audio/mpeg'}]);}
    if(failPrivateMemory&&['history','preferences','conversation'].includes(action)){if(req.method()==='POST')failedMemoryWrites++;return reply({error:'Temporary memory outage'},503);}
@@ -492,6 +495,25 @@ const server=http.createServer((req,res)=>{
  await page.locator('#test-ai').click();
  await page.waitForFunction(()=>document.querySelector('#ai-test-status').textContent.includes('conectado correctamente'));
  assert.equal(proxyCalls,2);assert.equal(calls,directBefore);
+ assert.equal(await page.locator('#set-key').isDisabled(),true);
+ assert.equal(await page.locator('#set-remember-key').isDisabled(),true);
+ for(const [model,status] of [['gemini-8-flash',503],['gemini-7-flash',429],['gemini-6-flash',404],['gemini-5-flash',504]]){
+   proxyFailure={model,status};proxyAttempts=[];
+   await page.locator('#gemini-model-select').selectOption(model);
+   await page.locator('#test-ai').click();
+   await page.waitForFunction(()=>document.querySelector('#ai-test-status').textContent.includes('conectado correctamente'));
+   assert.equal(proxyAttempts[0],model);assert.equal(proxyAttempts.length,2);assert.notEqual(proxyAttempts[1],model);
+   assert.match(await page.locator('#ai-active-model').textContent(),/Modelo de respaldo utilizado/);
+   if(status===429){proxyAttempts=[];await page.locator('#test-ai').click();await page.waitForFunction(()=>document.querySelector('#ai-test-status').textContent.includes('conectado correctamente'));assert.equal(proxyAttempts.length,1);assert.notEqual(proxyAttempts[0],model);}
+ }
+ for(const [model,status,local] of [['gemini-4-flash',429,true],['gemini-3-flash',403,false]]){
+   proxyFailure={model,status,local};proxyAttempts=[];
+   await page.locator('#gemini-model-select').selectOption(model);
+   await page.locator('#test-ai').click();
+   await page.waitForFunction(()=>document.querySelector('#ai-test-status').textContent.includes('Synthetic model failure'));
+   assert.deepEqual(proxyAttempts,[model]);
+ }
+ proxyFailure=null;assert.equal(calls,directBefore);
  await page.locator('#close-settings').click();
  failPrivateMemory=false;savedGeminiForTest=false;
  await page.goto(origin+'/woodstock-account-preview.html',{waitUntil:'domcontentloaded'});
