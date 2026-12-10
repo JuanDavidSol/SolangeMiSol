@@ -406,6 +406,13 @@ check(()=>assert.equal(idle({paused:true},false,false,null,{open:false},false,fa
 for(const args of [[{paused:false},false,false,null,{open:false},false,false],[{paused:true},true,false,null,{open:false},false,false],[{paused:true},false,true,null,{open:false},false,false],[{paused:true},false,false,{}, {open:false},false,false],[{paused:true},false,false,null,{open:true},false,false],[{paused:true},false,false,null,{open:false},true,false],[{paused:true},false,false,null,{open:false},false,true]])check(()=>assert.equal(idle(...args),false));
 const soundApplySource=syncParts.slice(syncParts.indexOf('function applyPrivateLiveSound('),syncParts.indexOf('function privatePlaybackIdle('));
 check(()=>assert(!soundApplySource.includes('saveSetting(')&&!soundApplySource.includes('dispatchEvent(')&&!soundApplySource.includes('playTrack(')));
+const rebase=new Function(syncParts+';return privatePlaybackRebase;')();
+const baseSync={revision:'base',values:{queue:[cloudA],resume:{id:cloudA,position:10},'sonora-rate':'1','sonora-crossfade':'0'}};
+const remoteSync={revision:'next',values:{queue:[cloudB],resume:{id:cloudB,position:20},'sonora-rate':'1','sonora-crossfade':'4'}};
+check(()=>assert.deepEqual(rebase(baseSync,remoteSync,{queue:[cloudC],resume:{id:cloudA,position:15},'sonora-rate':'1.25','sonora-crossfade':'4'}),{safe:{'sonora-rate':'1.25'},settled:['sonora-crossfade'],conflicts:['queue','resume']}));
+check(()=>assert.deepEqual(rebase(baseSync,remoteSync,{'sonora-crossfade':'8','sonora-rate':'1.25'}),{safe:{'sonora-rate':'1.25'},settled:[],conflicts:['sonora-crossfade']}));
+check(()=>assert.deepEqual(rebase(null,remoteSync,{queue:[],resume:{id:cloudB,position:20},'sonora-repeat':'all'}),{safe:{'sonora-repeat':'all'},settled:['resume'],conflicts:['queue']}));
+check(()=>assert.deepEqual(rebase(baseSync,{revision:'other',values:structuredClone(baseSync.values)},{queue:[cloudB]}),{safe:{queue:[cloudB]},settled:[],conflicts:[]}));
 const pullSource=syncParts.slice(syncParts.indexOf('async function pullPrivatePlayback('));
 check(()=>assert(pullSource.includes('!audio.paused||privatePlaybackDirty.size||privatePlaybackTask')));
 check(()=>assert(pullSource.includes('privatePlaybackState!==before')));
