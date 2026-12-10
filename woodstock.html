@@ -981,7 +981,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="/woodstock-offline-store.js?v=8"></script>
+  <script src="/woodstock-offline-store.js?v=9"></script>
   <script>
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
@@ -1020,6 +1020,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           if(![1,2].includes(privateSlot))throw Error('Perfil inválido');
           try{privateCachedMetadata=new Map((await WoodstockOffline.metadata()).map(r=>[r.id,r.data]));}catch{}
           if(offlineLocal){
+            for(const [key,value] of Object.entries(WoodstockOffline.soundSettings(privateSlot)))privateSettings.set(key,value);
             const display=WoodstockOffline.profiles().find(p=>p.slot===privateSlot);privateProfile=display||{slot:privateSlot,displayName:'Perfil '+privateSlot,avatar:null};welcomeProfile(privateProfile);
             privateCollectionState={revision:null,favorites:[],playlists:[]};privateHistoryState={revision:null,enabled:false,events:[]};privatePreferencesState={revision:null,terms:[]};privateConversationState={revision:null,enabled:false,notes:[]};
             let copies=[];try{copies=await WoodstockOffline.list();}catch{}
@@ -1030,7 +1031,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
           const me=await accountRequest('me');
           if(me.profile?.slot!==privateSlot)throw Error('Perfil incorrecto');
           privateProfile=me.profile;welcomeProfile(privateProfile);
-          try{const response=await accountRequest('playback');const state=response.playback;if(state&&state.values&&typeof state.values==='object'){privatePlaybackState=state;for(const [key,value] of Object.entries(state.values))if(privatePlaybackKeys.has(key)&&typeof value==='string')privateSettings.set(key,value);privatePlaybackResume=state.values.resume||null;}}catch{privatePlaybackError=true;}
+          try{const response=await accountRequest('playback');const state=response.playback;if(state&&state.values&&typeof state.values==='object'){privatePlaybackState=state;for(const [key,value] of Object.entries(state.values))if(privatePlaybackKeys.has(key)&&typeof value==='string')privateSettings.set(key,value);privatePlaybackResume=state.values.resume||null;WoodstockOffline.rememberSound(privateSlot,state.values);}}catch{privatePlaybackError=true;}
           try{const credential=await accountRequest('gemini-credential');privateGeminiShared=credential.shared===true;privateGeminiStatus=credential.configurationError?'invalid':credential.remembered===true?'ready':'missing';privateSettings.set('sonora-ai-remember',String(credential.remembered===true));}catch{privateGeminiStatus='unavailable';privateSettings.set('sonora-ai-remember','false');}
           const [inventory,collection,history,taste,conversation]=await Promise.all([accountRequest('library/tracks'),accountRequest('collection'),optionalPrivateRead('history',data=>Array.isArray(data.history?.events)&&typeof data.history?.enabled==='boolean'),optionalPrivateRead('preferences',data=>Array.isArray(data.preferences?.terms)),optionalPrivateRead('conversation',data=>typeof data.conversation?.enabled==='boolean'&&Array.isArray(data.conversation?.notes))]);
           if(!Array.isArray(inventory)||inventory.some(t=>!t||!/^[a-f0-9]{64}$/.test(t.id)||typeof t.name!=='string'||!Number.isSafeInteger(t.size)||t.size<1)||new Set(inventory.map(t=>t.id)).size!==inventory.length||!Array.isArray(collection.collection?.favorites)||!Array.isArray(collection.collection?.playlists))throw Error('Datos privados no válidos');
@@ -1358,7 +1359,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       }
 
       function saveSetting(key, value) {
-        if(typeof privateMode!=='undefined'&&privateMode){const next=String(value),previous=privateSettings.get(key);privateSettings.set(key,next);if(privatePlaybackReady&&!offlineLocal&&privatePlaybackKeys.has(key)&&previous!==next)markPrivatePlayback(key,next);return;}
+        if(typeof privateMode!=='undefined'&&privateMode){const next=String(value),previous=privateSettings.get(key);privateSettings.set(key,next);if(previous!==next&&privatePlaybackKeys.has(key)&&!privateLeaving){WoodstockOffline.rememberSound(privateSlot,{[key]:next});if(privatePlaybackReady&&!offlineLocal)markPrivatePlayback(key,next);}return;}
         try { localStorage.setItem(key, value); } catch {}
       }
 
@@ -8369,7 +8370,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
         const memoryGuide=document.createElement('details'),memoryTitle=document.createElement('summary'),memoryInstructions=document.createElement('p');
         memoryTitle.textContent='Mi memoria conversacional privada';
         memoryInstructions.textContent='Escribe o di: «Activa mi memoria conversacional», «Recuerda en mi memoria conversacional: ...», «Muestra mis recuerdos conversacionales», «Retoma mi recuerdo 1» u «Olvida mi recuerdo 1». Para enviar un solo recuerdo a Gemini, escribe «Consulta mi recuerdo 1 con Gemini: tu pregunta». No se guarda el chat completo ni se envían recuerdos automáticamente. Puedes pausar la memoria cuando quieras.';
-        memoryGuide.append(memoryTitle,memoryInstructions);document.querySelector('#chat-feed').before(memoryGuide);if(offlineLocal){memoryGuide.hidden=true;const banner=document.createElement('p');banner.className='cloud-status';banner.textContent='Sin conexión · música descargada y controles locales. Las memorias personales no se han cargado.';document.querySelector('.intro').append(banner);}
+        memoryGuide.append(memoryTitle,memoryInstructions);document.querySelector('#chat-feed').before(memoryGuide);if(offlineLocal){memoryGuide.hidden=true;const banner=document.createElement('p');banner.className='cloud-status';banner.textContent='Sin conexión · música descargada y ajustes de sonido de este dispositivo. Las memorias personales necesitan autenticar tu cuenta.';document.querySelector('.intro').append(banner);}
         const musicPanel=document.createElement('details');musicPanel.className='cloud-library';musicPanel.id='private-music-info';const musicSummary=document.createElement('summary');musicSummary.textContent='♪ Identificación y ficha musical';const musicBody=document.createElement('div');musicBody.className='cloud-content';const info=document.createElement('p');info.className='cloud-help';info.textContent='Woodstock busca automáticamente información de las canciones nuevas y comparte los datos confirmados con ambos perfiles. Puedes revisar las canciones anteriores y activar las letras autorizadas.';musicBody.append(info);
         for(const id of ['auto-identify','acoustid-link-panel','acoustid-status','enrich-library','identify-report-button','identify-progress','identify-report','identify-status']){const el=document.getElementById(id);if(el)musicBody.append(['auto-identify','enrich-library','identify-report-button'].includes(id)?el.closest('.cloud-actions'):el);}
         identifyStatus.textContent='Identificación por sonido (AcoustID) y por catálogo. Los datos sin coincidencia confirmada quedarán pendientes.';
