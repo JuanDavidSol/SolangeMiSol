@@ -981,7 +981,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="/woodstock-offline-store.js?v=7"></script>
+  <script src="/woodstock-offline-store.js?v=8"></script>
   <script>
     (async () => {
       const privateMode=typeof location!=='undefined'&&location.pathname==='/woodstock-private.html';
@@ -5073,7 +5073,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             added: record.added || Date.now(),
             title: record.title, artist: record.artist, album: record.album, genre: record.genre, cover: record.cover, coverFromCatalog:record.coverFromCatalog, lyrics: record.lyrics, lyricsDelay:lyricsDelay(record), lyricsAlignment:record.lyricsAlignment, musicMetadata:record.musicMetadata, identifyDiagnostic:record.identifyDiagnostic, identifyAdvice:record.identifyAdvice, identifyCandidates:record.identifyCandidates, cachedFingerprint:record.cachedFingerprint, composer:record.composer, year:record.year, cloudId:record.cloudId, cloudPending:Boolean(record.cloudPending), newMusicReview:Boolean(record.newMusicReview),
           };
-          if(privateMode&&privateCachedMetadata.has(record.cloudId)){const data=privateCachedMetadata.get(record.cloudId);applyMusicMetadata(track,data);if(Number.isFinite(data.duration))track.duration=data.duration;}if(privateMode&&studioPending[record.cloudId]?.version===2)track.studioAnalysis=studioPending[record.cloudId];if(privateMode)restorePrivateLyricTiming(track);
+          if(privateMode&&privateCachedMetadata.has(record.cloudId)){const data=privateCachedMetadata.get(record.cloudId);applyMusicMetadata(track,data);if(data.offlineCover instanceof Blob)track.cover=data.offlineCover;if(Number.isFinite(data.duration))track.duration=data.duration;}if(privateMode&&studioPending[record.cloudId]?.version===2)track.studioAnalysis=studioPending[record.cloudId];if(privateMode)restorePrivateLyricTiming(track);
           tracks.push(track);
           if (!remoteOnly&&record.tagged !== 2) queueTags(file).then(tags => { Object.assign(track, tags); writeRecord(recordFor(track)); scheduleRender(); });
         }
@@ -5357,8 +5357,19 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
           const response=await fetch(ref,{credentials:'omit',signal:AbortSignal.timeout(8000)});
           if(!response.ok||!/^image\/(?:jpeg|png|webp)$/i.test(response.headers.get('content-type')||'')||Number(response.headers.get('content-length'))>1000000)continue;
           const blob=await response.blob();
-          if(blob.size>0&&blob.size<=1000000&&tracks.includes(track)&&!track.cover){track.cover=blob;track.coverFromCatalog=ref===meta.catalogArtwork;return;}
+          if(blob.size>0&&blob.size<=1000000&&tracks.includes(track)&&!track.cover){track.cover=blob;track.coverFromCatalog=ref===meta.catalogArtwork;if(privateMode&&track.cloudId)try{await WoodstockOffline.saveCover(track.cloudId,blob);}catch{}return;}
         }catch{}
+      }
+      async function preparePrivateOfflineCover(track){
+        if(!privateMode||offlineLocal||privateLeaving||!tracks.includes(track)||!track.cloudId||track.coverLoading||track.coverOfflineBusy||Date.now()<(track.coverOfflineRetry||0))return;
+        track.coverOfflineBusy=true;
+        try{
+          if(!track.cover&&!track.remoteOnly&&track.file instanceof Blob){
+            try{const tags=await queueTags(track.file);if(tracks.includes(track)&&tags?.cover&&!track.cover)track.cover=tags.cover;}catch{}
+          }
+          if(!track.cover&&navigator.onLine!==false)await loadTrackCover(track);
+          if(!privateLeaving&&tracks.includes(track)&&track.cover){await WoodstockOffline.saveCover(track.cloudId,track.cover);scheduleRender();}
+        }catch{}finally{track.coverOfflineBusy=false;track.coverOfflineRetry=Date.now()+300000;}
       }
       function compatibleLyricArtist(a,b){
         const parts=v=>String(v||'').replace(/\bC\s*13\b/gi,'Calle 13').split(/\s*(?:&|,|;|\bfeat\.?\s*|\bft\.?\s*|\bfeaturing\b|\bwith\b|\bcon\b|\s+y\s+)\s*/i).map(normalizeVoiceText).filter(Boolean);
@@ -5717,7 +5728,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
             const item=result.track;if(result.skipped)duplicates++;else added++;if(privateLeaving)break;
             let local=null;try{await WoodstockOffline.save(item.id,item.name,file);local=new File([file],item.name,{type:item.mime});}catch{}
             const track=privateNewTrack(item,local);renderTracks();
-            if(!result.skipped){track.privateMetadataReady=true;queuePrivateReview(track,true);try{const [tags,duration]=await Promise.all([queueTags(file),privateProbeDuration(track,file)]),data={};for(const k of ['title','artist','album','genre','year','lyrics'])if(typeof tags?.[k]==='string'&&tags[k])data[k]=tags[k];if(tags?.composer)data.composers=[String(tags.composer)];if(Number.isFinite(duration)&&duration>0)data.duration=duration;if(tags?.cover)track.cover=tags.cover;if(Object.keys(data).length)await privateUpdateMetadata(track,data);}catch{metadataPending++;}}
+            if(!result.skipped){track.privateMetadataReady=true;queuePrivateReview(track,true);try{const [tags,duration]=await Promise.all([queueTags(file),privateProbeDuration(track,file)]),data={};for(const k of ['title','artist','album','genre','year','lyrics'])if(typeof tags?.[k]==='string'&&tags[k])data[k]=tags[k];if(tags?.composer)data.composers=[String(tags.composer)];if(Number.isFinite(duration)&&duration>0)data.duration=duration;if(tags?.cover){track.cover=tags.cover;try{await WoodstockOffline.saveCover(track.cloudId,tags.cover);}catch{}}if(Object.keys(data).length)await privateUpdateMetadata(track,data);}catch{metadataPending++;}}
             else if(track.privateMetadataReady)queuePrivateReview(track);
           }catch(e){failed++;lastError=e.message;if([401,403,409].includes(e.status)){failed+=audioFiles.length-i-1;break;}}
         }if(lrc.length)await privateAttachLyrics(lrc);
@@ -8281,7 +8292,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
                 await WoodstockOffline.save(t.cloudId,t.file.name,blob);
                 if(!tracks.includes(t)){await privateForgetCopies([t.cloudId]).catch(()=>{});continue;}
                 if(privateLeaving)break;
-                t.file=new File([blob],t.file.name,{type:t.file.type||blob.type});t.url=URL.createObjectURL(t.file);t.remoteOnly=false;refreshStudioAfterDownload(t);failedOfflineCopies.delete(t.cloudId);if(t.privateMetadataReady&&t.identifyDiagnostic?.reason==='local-copy-required')queuePrivateReview(t,true);renderTracks();
+                t.file=new File([blob],t.file.name,{type:t.file.type||blob.type});t.url=URL.createObjectURL(t.file);t.remoteOnly=false;refreshStudioAfterDownload(t);void preparePrivateOfflineCover(t);failedOfflineCopies.delete(t.cloudId);if(t.privateMetadataReady&&t.identifyDiagnostic?.reason==='local-copy-required')queuePrivateReview(t,true);renderTracks();
               }catch(e){
                 if(e?.name==='QuotaExceededError'){quota=true;break;}
                 if([401,403,409].includes(e?.status)){offlineRetryAt=Date.now()+120000;break;}
@@ -8326,6 +8337,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
               }catch(e){if([401,403,409].includes(e?.status))break;}
             }
           }finally{sharedMetadataBusy=false;if(autoIdentify.checked)setTimeout(reviewPendingMusic,100);}
+          for(const t of tracks.slice()){if(privateLeaving||navigator.onLine===false)break;await preparePrivateOfflineCover(t);}
         }
         window.addEventListener('online',()=>{if(offlineLibraryReady)syncPrivateMetadata();});
         window.addEventListener('woodstock-library-ready',()=>{offlineLibraryReady=true;privateLibraryReady=true;privateLibraryControls();refreshOffline();schedulePrivateOffline();syncPrivateMetadata();});

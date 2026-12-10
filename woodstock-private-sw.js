@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='woodstock-private-static-v7',SELECT='/woodstock-offline.html',PLAYER='/woodstock-player-shell.html',STORE='/woodstock-offline-store.js?v=7';
+const CACHE='woodstock-private-static-v8',SELECT='/woodstock-offline.html',PLAYER='/woodstock-player-shell.html',STORE='/woodstock-offline-store.js?v=8';
 const CORE=[SELECT,PLAYER,STORE,'/solange-theme.js?v=1','/solange-theme.css?v=2','/woodstock-manifest.json','/woodstock-icon.svg'];
 const ASSETS=['/img/personajes/woodstock.png','/img/snoopypq.jpg'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(CORE.map(p=>new Request(p,{cache:'reload'})));await Promise.allSettled(ASSETS.map(p=>c.add(new Request(p,{cache:'reload'}))));await self.skipWaiting();})()));
