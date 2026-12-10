@@ -78,6 +78,8 @@ async function testAccounts(){
  assert.equal((await call('gemini/models','GET',undefined,'',1)).status,401);
  assert.equal((await call('gemini/models','GET',undefined,a.cookie,2)).status,409);
  assert.equal((await call('gemini-credential','POST',{remember:true,key:mockGeminiKey},a.cookie,1)).status,200);
+ assert.deepEqual((await call('gemini-credential','GET',undefined,a.cookie,1)).output,{remembered:true});
+ assert.deepEqual((await call('gemini-credential','GET',undefined,b.cookie,2)).output,{remembered:false});
  assert.equal((await call('gemini/models','GET',undefined,b.cookie,2)).status,400);
  assert.equal((await call('gemini/models','GET',undefined,a.cookie,1)).output.models[0].name,'models/gemini-test');
  const geminiRequest={model:'gemini-test',request:{contents:[{parts:[{text:'test'}]}]}};
