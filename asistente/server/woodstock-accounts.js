@@ -260,6 +260,16 @@ function createAccountGateway(env=process.env,fetcher=fetch,clock=Date.now,libra
         if(!security.limit('woodstock-private-acoustic:'+row.user_id,30,60000))throw fail(429,'Demasiadas consultas acústicas.');
         return await acoustic.handle(req,res,url,respond);
       }
+      // Re-authenticate the active account before enabling a password-protected offline copy.
+      if(action==='offline-verify'&&req.method==='POST'){
+        if(!security.limit('woodstock-offline-verify-ip:'+security.ip(req),8,600000)||!security.limit('woodstock-offline-verify-user:'+row.user_id,8,600000))throw fail(429,'Demasiados intentos.');
+        const b=await body(req,4096);
+        if(typeof b.password!=='string'||!b.password||b.password.length>128)throw fail(400,'Introduce tu contraseña habitual.');
+        const auth=await request('/auth/v1/token?grant_type=password','POST',{email:row.email,password:b.password});
+        try{const verified=await identity(auth.access_token,row.slot);if(verified.user_id!==row.user_id)throw fail(403,'No se pudo verificar tu identidad.');}
+        finally{try{await request('/auth/v1/logout?scope=local','POST',undefined,auth.access_token);}catch{}}
+        return respond(res,200,{ok:true});
+      }
       if(['password-change','email-change','email-verify'].includes(action)&&req.method==='POST'){
         if(!security.limit('woodstock-security:'+security.ip(req),12,600000)||!security.limit('woodstock-security-user:'+row.user_id,10,600000))throw fail(429,'Demasiadas solicitudes.');
         const b=await body(req,4096);
