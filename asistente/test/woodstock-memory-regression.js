@@ -71,14 +71,21 @@ assert.ok(script.includes("generalTurns,geminiRequestOptions(false,false).timeou
 
 const fallbackStart=script.indexOf('function isGeminiCapacityError('),fallbackEnd=script.indexOf('function showGeminiActive(',fallbackStart);
 assert.ok(fallbackStart>=0&&fallbackEnd>fallbackStart);
-const fallbackCtx=vm.createContext({});
+const fallbackCtx=vm.createContext({geminiLastSuccess:new Map()});
 vm.runInContext(script.slice(fallbackStart,fallbackEnd),fallbackCtx);
 assert.equal(fallbackCtx.isGeminiCapacityError(503),true);
-assert.equal(fallbackCtx.isGeminiCapacityError(429),false);
+assert.equal(fallbackCtx.isGeminiCapacityError(429),true);
+assert.equal(fallbackCtx.isGeminiCapacityError(429,true),false);
+assert.equal(fallbackCtx.isGeminiCapacityError(404),true);
+assert.equal(fallbackCtx.isGeminiCapacityError(504),true);
+assert.equal(fallbackCtx.geminiCooldown(404),300000);
+assert.equal(fallbackCtx.geminiCooldown(429),60000);
 assert.equal(fallbackCtx.isGeminiCapacityError(403),false);
 const models=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.7-flash','gemini-3.7-pro','gemini-3.7-flash-preview','gemini-2.5-flash-tts','gemini-2.5-flash-lite'];
-assert.equal(Array.from(fallbackCtx.chooseGeminiFallbacks(models[0],models,new Map(),0)).join(','),'gemini-3.1-flash-lite,gemini-2.5-flash-lite');
-assert.equal(Array.from(fallbackCtx.chooseGeminiFallbacks(models[0],models,new Map([['gemini-3.1-flash-lite',30000]]),0)).join(','),'gemini-2.5-flash-lite,gemini-3.7-flash');
+assert.equal(Array.from(fallbackCtx.chooseGeminiFallbacks(models[0],models,new Map(),1000000)).join(','),'gemini-3.1-flash-lite,gemini-2.5-flash-lite');
+assert.equal(Array.from(fallbackCtx.chooseGeminiFallbacks(models[0],models,new Map([['gemini-3.1-flash-lite',1030000]]),1000000)).join(','),'gemini-2.5-flash-lite,gemini-3.7-flash');
+fallbackCtx.geminiLastSuccess.set('gemini-3.7-flash',999999);
+assert.equal(Array.from(fallbackCtx.chooseGeminiFallbacks(models[0],models,new Map(),1000000)).join(','),'gemini-3.7-flash,gemini-3.1-flash-lite');
 assert.ok(script.includes('for(let attempt=0;attempt<3;attempt++)'));
 assert.ok(script.includes('availableGeminiFallbacks(key,preferred,controller.signal)'));
 console.log('Woodstock Gemini capacity failover checks passed');
