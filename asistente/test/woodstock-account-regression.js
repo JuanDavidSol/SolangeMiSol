@@ -154,6 +154,18 @@ async function testAccounts(){
  assert.deepEqual(await history(b.cookie,2),hb);
  assert.equal((await historyChange(a.cookie,1,null,event)).output.history.events.length,1);
  assert.equal((await historyChange(a.cookie,1,null,{type:'clear'})).status,409);
+ const outcome={type:'outcome',id:event.id,outcome:'finished'};
+ assert.equal((await historyChange(a.cookie,1,ha.revision,{...outcome,outcome:'invalid'})).status,400);
+ assert.equal((await historyChange(b.cookie,2,hb.revision,outcome)).output.history.events.length,0);
+ ha=(await historyChange(a.cookie,1,ha.revision,outcome)).output.history;
+ assert.equal(ha.events[0].outcome,'finished');
+ assert.deepEqual((await historyChange(a.cookie,1,null,outcome)).output.history,ha);
+ assert.deepEqual((await historyChange(a.cookie,1,ha.revision,{...outcome,outcome:'skipped'})).output.history,ha);
+ const event2={...event,id:'44444444-4444-4444-8444-444444444444'};
+ ha=(await historyChange(a.cookie,1,ha.revision,event2)).output.history;
+ ha=(await historyChange(a.cookie,1,ha.revision,{type:'outcome',id:event2.id,outcome:'skipped'})).output.history;
+ assert.deepEqual((await history(a.cookie,1)).events.map(e=>e.outcome),['skipped','finished']);
+ assert.deepEqual((await history(b.cookie,2)).events,[]);
  hb=(await historyChange(b.cookie,2,null,{type:'enable',value:false})).output.history;
  assert.equal((await historyChange(b.cookie,2,hb.revision,event)).output.history.events.length,0);
  assert.equal((await call('history','GET',undefined,b.cookie,1)).status,409);
