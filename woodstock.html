@@ -2102,7 +2102,7 @@ if(document.documentElement.classList.contains('woodstock-booting')){
       function persistPrivateGeminiKey(remember,key=privateApiKey){
         if(!privateMode||offlineLocal||privateLeaving||privateGeminiShared)return Promise.resolve(false);
         const status=document.querySelector('#ai-test-status'),version=++geminiCredentialVersion;
-        if(remember&&!/^[A-Za-z0-9_-]{20,256}$/.test(key)){status.textContent='Introduce una clave válida antes de recordarla.';return Promise.resolve(false);}
+        if(remember&&!/^(?:[A-Za-z0-9_-]{20,256}|AQ\.[A-Za-z0-9_-]{16,1020})$/.test(key)){status.textContent='Introduce una clave válida antes de recordarla.';return Promise.resolve(false);}
         geminiCredentialWrites=geminiCredentialWrites.catch(()=>{}).then(async()=>{
           try{const result=await accountRequest('gemini-credential',privateSlot,remember?{remember:true,key}:{remember:false});
             if(result.remembered!==remember)throw Error('Guardado no confirmado.');
@@ -7271,7 +7271,7 @@ Usa solo números n de la lista. En "mensaje", conversa como Woodstock: curioso,
       document.querySelector('#set-key').addEventListener('input', event => setAiKey(event.target.value));
       document.querySelector('#set-key').addEventListener('change',()=>{if(privateMode&&document.querySelector('#set-remember-key').checked&&privateApiKey)persistPrivateGeminiKey(true);});
       document.querySelector('#set-remember-key').addEventListener('change', event => {
-        if(privateMode){const remember=event.target.checked;if(remember&&!/^[A-Za-z0-9_-]{20,256}$/.test(privateApiKey)){event.target.checked=rememberKey();document.querySelector('#ai-test-status').textContent='Introduce una clave válida antes de recordarla.';return;}if(!remember&&rememberKey()&&!privateApiKey&&!confirm('¿Eliminar la clave guardada de tu cuenta? Tendrás que introducirla otra vez para usar Gemini.')){event.target.checked=true;return;}persistPrivateGeminiKey(remember);return;}
+        if(privateMode){const remember=event.target.checked;if(remember&&!/^(?:[A-Za-z0-9_-]{20,256}|AQ\.[A-Za-z0-9_-]{16,1020})$/.test(privateApiKey)){event.target.checked=rememberKey();document.querySelector('#ai-test-status').textContent='Introduce una clave válida antes de recordarla.';return;}if(!remember&&rememberKey()&&!privateApiKey&&!confirm('¿Eliminar la clave guardada de tu cuenta? Tendrás que introducirla otra vez para usar Gemini.')){event.target.checked=true;return;}persistPrivateGeminiKey(remember);return;}
         saveSetting('sonora-ai-remember', String(event.target.checked)); setAiKey(aiKey());
       });
       document.querySelector('#set-model').addEventListener('input', event => {
