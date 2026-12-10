@@ -9,7 +9,7 @@ async function testAccounts(){
  const profiles=ids.map((user_id,i)=>({user_id,slot:i+1,display_name:'User '+(i+1),avatar_jpeg:null}));
  const env={WOODSTOCK_ACCOUNT_URL:url,WOODSTOCK_ACCOUNT_PUBLIC_KEY:'sb_publishable_test_key_only_for_tests',WOODSTOCK_ACCOUNT_ORIGIN:origin,WOODSTOCK_MEMORY_STORE_KEY:'f'.repeat(64)};
  let now=Date.now(),calls=[],rows=[],pendingEmail=null,passwords=['FirstPassword123','SecondPassword123'];
- const mockGeminiKey='synthetic_gemini_key_only_for_test';let geminiCalls=0;
+ const mockGeminiKey='AQ.synthetic_gemini_key_only_for_test';let geminiCalls=0;
  const response=(payload,status=200)=>({ok:status<400,status,text:async()=>payload===null?'':JSON.stringify(payload)});
  const fake=async(uri,o)=>{
   const p=new URL(uri),b=o.body?JSON.parse(o.body):null,token=o.headers.Authorization?.slice(7),i=['mock-token-1','mock-token-2'].indexOf(token);
@@ -100,6 +100,10 @@ async function testAccounts(){
  }
  assert.equal((await sharedCall('gemini/models','GET',undefined,'',1)).status,401);
  assert.equal(geminiCalls,4);
+ const legacyKey='synthetic_legacy_key_only_for_test';
+ assert.equal((await call('gemini-credential','POST',{remember:true,key:legacyKey},a.cookie,1)).status,200);
+ assert.deepEqual((await call('gemini-credential','GET',undefined,a.cookie,1)).output,{remembered:true});
+ assert.equal((await call('gemini-credential','POST',{remember:false},a.cookie,1)).status,200);
  const badGateway=createAccountGateway({...env,WOODSTOCK_GEMINI_API_KEY:'invalid'},fake,()=>now,library);
  const badLogin=await call('login','POST',{slot:1,password:passwords[0]},'',1,origin,badGateway);
  assert.equal(badLogin.status,200);
