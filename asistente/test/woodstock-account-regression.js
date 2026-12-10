@@ -9,9 +9,16 @@ async function testAccounts(){
  const profiles=ids.map((user_id,i)=>({user_id,slot:i+1,display_name:'User '+(i+1),avatar_jpeg:null}));
  const env={WOODSTOCK_ACCOUNT_URL:url,WOODSTOCK_ACCOUNT_PUBLIC_KEY:'sb_publishable_test_key_only_for_tests',WOODSTOCK_ACCOUNT_ORIGIN:origin,WOODSTOCK_MEMORY_STORE_KEY:'f'.repeat(64)};
  let now=Date.now(),calls=[],rows=[],pendingEmail=null,passwords=['FirstPassword123','SecondPassword123'];
+ const mockGeminiKey='synthetic_gemini_key_only_for_test';let geminiCalls=0;
  const response=(payload,status=200)=>({ok:status<400,status,text:async()=>payload===null?'':JSON.stringify(payload)});
  const fake=async(uri,o)=>{
   const p=new URL(uri),b=o.body?JSON.parse(o.body):null,token=o.headers.Authorization?.slice(7),i=['mock-token-1','mock-token-2'].indexOf(token);
+  if(p.origin==='https://generativelanguage.googleapis.com'){
+    geminiCalls++;assert.equal(o.headers['x-goog-api-key'],mockGeminiKey);assert.equal(o.redirect,'error');
+    if(p.pathname==='/v1beta/models')return response({models:[{name:'models/gemini-test',supportedGenerationMethods:['generateContent']}]});
+    assert.equal(p.pathname,'/v1beta/models/gemini-test:generateContent');assert.equal(b.contents[0].parts[0].text,'test');
+    return response({candidates:[{content:{parts:[{text:'OK'}]}}]});
+  }
   calls.push({path:p.pathname,method:o.method,token,body:b});
   if(p.pathname==='/rest/v1/woodstock_account_directory'){assert.equal(o.headers['x-woodstock-store-key'],env.WOODSTOCK_MEMORY_STORE_KEY);const n=Number(p.searchParams.get('slot').slice(3))-1;return response([{slot:n+1,user_id:ids[n],email:emails[n],display_name:profiles[n].display_name,avatar_jpeg:profiles[n].avatar_jpeg}]);}
   if(p.pathname==='/auth/v1/token'){const n=emails.indexOf(b.email);return n>=0&&b.password===passwords[n]?response({access_token:'mock-token-'+(n+1),expires_in:3600}):response(null,400);}
@@ -68,6 +75,18 @@ async function testAccounts(){
  assert(!JSON.stringify(a.output).includes('mock-token'));assert.equal(a.output.profile.slot,1);
  const b=await call('login','POST',{slot:2,password:passwords[1]});assert.equal(b.status,200);
  assert.notEqual(a.cookie,b.cookie);
+ assert.equal((await call('gemini/models','GET',undefined,'',1)).status,401);
+ assert.equal((await call('gemini/models','GET',undefined,a.cookie,2)).status,409);
+ assert.equal((await call('gemini-credential','POST',{remember:true,key:mockGeminiKey},a.cookie,1)).status,200);
+ assert.equal((await call('gemini/models','GET',undefined,b.cookie,2)).status,400);
+ assert.equal((await call('gemini/models','GET',undefined,a.cookie,1)).output.models[0].name,'models/gemini-test');
+ const geminiRequest={model:'gemini-test',request:{contents:[{parts:[{text:'test'}]}]}};
+ assert.equal((await call('gemini/generate','POST',geminiRequest,a.cookie,1,'https://evil.test')).status,403);
+ assert.equal((await call('gemini/generate','POST',{...geminiRequest,model:'../other'},a.cookie,1)).status,400);
+ const generated=await call('gemini/generate','POST',geminiRequest,a.cookie,1);
+ assert.equal(generated.status,200);assert.equal(generated.output.candidates[0].content.parts[0].text,'OK');
+ assert.equal(JSON.stringify(generated.output).includes(mockGeminiKey),false);assert.equal(geminiCalls,2);
+ assert.equal((await call('gemini-credential','POST',{remember:false},a.cookie,1)).status,200);
  assert.equal((await call('collection')).status,401);
  assert.equal((await call('collection','GET',undefined,a.cookie,2)).status,409);
  const getCollection=async(cookie,slot)=>(await call('collection','GET',undefined,cookie,slot)).output.collection;
